@@ -20,7 +20,7 @@ services:
       context: .
       dockerfile: Dockerfile
     container_name: autoseller-db-bootstrap
-    command: ["python", "scripts/migrate_sqlite_to_postgres.py"]
+    command: ["sh", "-c", "python scripts/migrate_sqlite_to_postgres.py && python scripts/upgrade_database_schema.py"]
     volumes:
       - ./data:/legacy:ro
       - sqlite-data:/sqlite:ro
