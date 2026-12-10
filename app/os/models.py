@@ -28,6 +28,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
+from app.os.saas_models import DEFAULT_TENANT_ID
 
 
 def _utcnow() -> datetime:
@@ -53,6 +54,12 @@ class OSProduct(Base):
     __tablename__ = "os_products"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    tenant_id: Mapped[int] = mapped_column(
+        ForeignKey("os_tenants.id", ondelete="CASCADE"),
+        default=DEFAULT_TENANT_ID,
+        server_default=str(DEFAULT_TENANT_ID),
+        index=True,
+    )
     sku: Mapped[str] = mapped_column(String(140), unique=True, index=True)
     name: Mapped[str] = mapped_column(String(400))
     brand: Mapped[str] = mapped_column(String(160), default="", index=True)
@@ -90,6 +97,11 @@ class OSSupplierOffer(Base):
     __tablename__ = "os_supplier_offers"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    supplier_account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("os_supplier_accounts.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     supplier_id: Mapped[int] = mapped_column(ForeignKey("os_suppliers.id"), index=True)
     product_id: Mapped[int] = mapped_column(ForeignKey("os_products.id", ondelete="CASCADE"), index=True)
     variant_id: Mapped[int | None] = mapped_column(ForeignKey("os_product_variants.id", ondelete="CASCADE"), nullable=True, index=True)
@@ -120,6 +132,17 @@ class OSListing(Base):
     __tablename__ = "os_listings"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    tenant_id: Mapped[int] = mapped_column(
+        ForeignKey("os_tenants.id", ondelete="CASCADE"),
+        default=DEFAULT_TENANT_ID,
+        server_default=str(DEFAULT_TENANT_ID),
+        index=True,
+    )
+    marketplace_account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("os_marketplace_accounts.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     product_id: Mapped[int] = mapped_column(ForeignKey("os_products.id", ondelete="CASCADE"), index=True)
     platform: Mapped[str] = mapped_column(String(40), index=True)
     account_key: Mapped[str] = mapped_column(String(80), default="default", index=True)
@@ -161,6 +184,17 @@ class OSSalesOrder(Base):
     __tablename__ = "os_sales_orders"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    tenant_id: Mapped[int] = mapped_column(
+        ForeignKey("os_tenants.id", ondelete="CASCADE"),
+        default=DEFAULT_TENANT_ID,
+        server_default=str(DEFAULT_TENANT_ID),
+        index=True,
+    )
+    marketplace_account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("os_marketplace_accounts.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     platform: Mapped[str] = mapped_column(String(40), index=True)
     account_key: Mapped[str] = mapped_column(String(80), default="default", index=True)
     external_order_id: Mapped[str] = mapped_column(String(220), index=True)
@@ -208,6 +242,12 @@ class OSApprovalRequest(Base):
     __tablename__ = "os_approval_requests"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    tenant_id: Mapped[int] = mapped_column(
+        ForeignKey("os_tenants.id", ondelete="CASCADE"),
+        default=DEFAULT_TENANT_ID,
+        server_default=str(DEFAULT_TENANT_ID),
+        index=True,
+    )
     action_type: Mapped[str] = mapped_column(String(80), index=True)
     entity_type: Mapped[str] = mapped_column(String(80), index=True)
     entity_id: Mapped[str] = mapped_column(String(120), index=True)
@@ -232,6 +272,12 @@ class OSOperationExecution(Base):
     __tablename__ = "os_operation_executions"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    tenant_id: Mapped[int] = mapped_column(
+        ForeignKey("os_tenants.id", ondelete="CASCADE"),
+        default=DEFAULT_TENANT_ID,
+        server_default=str(DEFAULT_TENANT_ID),
+        index=True,
+    )
     action_type: Mapped[str] = mapped_column(String(80), index=True)
     entity_type: Mapped[str] = mapped_column(String(80), index=True)
     entity_id: Mapped[str] = mapped_column(String(120), index=True)
@@ -251,6 +297,11 @@ class OSFulfillment(Base):
     __tablename__ = "os_fulfillments"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    supplier_account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("os_supplier_accounts.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     order_item_id: Mapped[int] = mapped_column(ForeignKey("os_sales_order_items.id", ondelete="CASCADE"), unique=True, index=True)
     supplier_offer_id: Mapped[int | None] = mapped_column(ForeignKey("os_supplier_offers.id", ondelete="SET NULL"), nullable=True, index=True)
     supplier_code: Mapped[str] = mapped_column(String(50), default="", index=True)
@@ -276,6 +327,12 @@ class OSSettlementLine(Base):
     __tablename__ = "os_settlement_lines"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    tenant_id: Mapped[int] = mapped_column(
+        ForeignKey("os_tenants.id", ondelete="CASCADE"),
+        default=DEFAULT_TENANT_ID,
+        server_default=str(DEFAULT_TENANT_ID),
+        index=True,
+    )
     order_item_id: Mapped[int] = mapped_column(ForeignKey("os_sales_order_items.id", ondelete="CASCADE"), unique=True, index=True)
     platform: Mapped[str] = mapped_column(String(40), index=True)
     gross_revenue_krw: Mapped[int] = mapped_column(Integer, default=0)
@@ -297,6 +354,12 @@ class OSLearningSignal(Base):
     __tablename__ = "os_learning_signals"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    tenant_id: Mapped[int] = mapped_column(
+        ForeignKey("os_tenants.id", ondelete="CASCADE"),
+        default=DEFAULT_TENANT_ID,
+        server_default=str(DEFAULT_TENANT_ID),
+        index=True,
+    )
     product_id: Mapped[int | None] = mapped_column(ForeignKey("os_products.id", ondelete="CASCADE"), nullable=True, index=True)
     variant_id: Mapped[int | None] = mapped_column(ForeignKey("os_product_variants.id", ondelete="CASCADE"), nullable=True, index=True)
     listing_id: Mapped[int | None] = mapped_column(ForeignKey("os_listings.id", ondelete="CASCADE"), nullable=True, index=True)
@@ -310,6 +373,12 @@ class OSBackgroundTask(Base):
     __tablename__ = "os_background_tasks"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    tenant_id: Mapped[int] = mapped_column(
+        ForeignKey("os_tenants.id", ondelete="CASCADE"),
+        default=DEFAULT_TENANT_ID,
+        server_default=str(DEFAULT_TENANT_ID),
+        index=True,
+    )
     task_key: Mapped[str] = mapped_column(String(160), unique=True, index=True)
     task_type: Mapped[str] = mapped_column(String(80), index=True)
     queue_name: Mapped[str] = mapped_column(String(40), default="default", index=True)
@@ -329,6 +398,12 @@ class OSSyncCursor(Base):
     __tablename__ = "os_sync_cursors"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    tenant_id: Mapped[int] = mapped_column(
+        ForeignKey("os_tenants.id", ondelete="CASCADE"),
+        default=DEFAULT_TENANT_ID,
+        server_default=str(DEFAULT_TENANT_ID),
+        index=True,
+    )
     source: Mapped[str] = mapped_column(String(60), index=True)
     scope: Mapped[str] = mapped_column(String(100), index=True)
     cursor_value: Mapped[str] = mapped_column(Text, default="")
@@ -346,6 +421,12 @@ class OSAuditEvent(Base):
     __tablename__ = "os_audit_events"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    tenant_id: Mapped[int] = mapped_column(
+        ForeignKey("os_tenants.id", ondelete="CASCADE"),
+        default=DEFAULT_TENANT_ID,
+        server_default=str(DEFAULT_TENANT_ID),
+        index=True,
+    )
     actor: Mapped[str] = mapped_column(String(120), default="system", index=True)
     action: Mapped[str] = mapped_column(String(100), index=True)
     entity_type: Mapped[str] = mapped_column(String(80), default="", index=True)

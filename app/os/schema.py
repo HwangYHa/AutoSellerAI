@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.db import Base, _get_engine, get_db
+import app.os.saas_models  # noqa: F401  # tenant/account/outbox foundation
 import app.os.models  # noqa: F401  # register canonical tables on shared metadata
 import app.os.quality_models  # noqa: F401  # supplier commercial fact verification
 import app.os.model_events  # noqa: F401  # register persistence invariants
@@ -24,12 +25,34 @@ from app.os.models import (
     OSSupplierOffer,
 )
 from app.os.quality_models import OSOfferVerification
+from app.os.saas_models import (
+    DEFAULT_TENANT_ID,
+    DEFAULT_TENANT_SLUG,
+    OSMarketplaceAccount,
+    OSOutboxEvent,
+    OSSupplierAccount,
+    OSTenant,
+)
 
 
 def ensure_os_schema() -> None:
-    """Create only canonical OS tables that are currently missing."""
+    """Create canonical OS tables and guarantee the backward-compatible owner tenant."""
     tables = [table for name, table in Base.metadata.tables.items() if name.startswith("os_")]
     Base.metadata.create_all(_get_engine(), tables=tables)
+
+    with get_db() as db:
+        tenant = db.get(OSTenant, DEFAULT_TENANT_ID)
+        if tenant is None:
+            tenant = OSTenant(
+                id=DEFAULT_TENANT_ID,
+                slug=DEFAULT_TENANT_SLUG,
+                name="AutoSellerAI Owner",
+                status="active",
+                plan_code="owner",
+                settings_json="{}",
+            )
+            db.add(tenant)
+            db.commit()
 
 
 def get_os_health() -> dict[str, Any]:
@@ -57,6 +80,12 @@ def get_os_health() -> dict[str, Any]:
         else:
             unverified_offers = db.query(OSSupplierOffer).filter_by(status="active").count()
         return {
+            "tenants": db.query(OSTenant).count(),
+            "marketplace_accounts": db.query(OSMarketplaceAccount).count(),
+            "supplier_accounts": db.query(OSSupplierAccount).count(),
+            "outbox_pending": db.query(OSOutboxEvent).filter(
+                OSOutboxEvent.status.in_(["pending", "retry"])
+            ).count(),
             "suppliers": db.query(OSSupplier).count(),
             "products": db.query(OSProduct).count(),
             "variants": db.query(OSProductVariant).count(),
