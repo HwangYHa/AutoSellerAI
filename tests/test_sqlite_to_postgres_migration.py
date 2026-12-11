@@ -99,3 +99,39 @@ def test_migration_tables_are_ordered_by_foreign_key_dependencies(tmp_path, monk
     ordered = [table.name for table in migration._migration_tables(metadata)]
 
     assert ordered.index("zz_parent") < ordered.index("aa_child")
+
+
+
+def test_oversized_sqlite_varchar_is_promoted_to_text(tmp_path, monkeypatch):
+    migration = _migration_module(monkeypatch)
+    db_path = tmp_path / "legacy-width.db"
+    source = create_engine(f"sqlite:///{db_path}", future=True)
+
+    with source.begin() as conn:
+        conn.exec_driver_sql(
+            """
+            CREATE TABLE legacy_width_fixture (
+                id INTEGER PRIMARY KEY,
+                payload VARCHAR(5) NOT NULL,
+                short_value VARCHAR(10) NOT NULL
+            )
+            """
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO legacy_width_fixture(id, payload, short_value) "
+            "VALUES (1, '0123456789ABCDEF', 'ok')"
+        )
+
+    metadata = migration._reflect_portable_metadata(source)
+    tables = migration._migration_tables(metadata)
+    overflows = migration._string_overflows(source, tables)
+
+    assert overflows[("legacy_width_fixture", "payload")] == 16
+    assert ("legacy_width_fixture", "short_value") not in overflows
+
+    migration._promote_overflow_columns(metadata, overflows)
+    table = metadata.tables["legacy_width_fixture"]
+    ddl = str(CreateTable(table).compile(dialect=postgresql.dialect())).upper()
+
+    assert "PAYLOAD TEXT" in ddl
+    assert "SHORT_VALUE VARCHAR(10)" in ddl

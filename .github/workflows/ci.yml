@@ -119,6 +119,15 @@ jobs:
               """
           )
           conn.execute(
+              """
+              CREATE TABLE legacy_width_fixture (
+                  id INTEGER PRIMARY KEY,
+                  payload VARCHAR(5) NOT NULL,
+                  short_value VARCHAR(10) NOT NULL
+              )
+              """
+          )
+          conn.execute(
               "INSERT INTO migration_datetime_fixture(id, created_at, payload, note) "
               "VALUES (?, ?, ?, ?)",
               (1, "2026-12-11 16:00:00", sqlite3.Binary(b"portable"), "docker-smoke"),
@@ -128,6 +137,11 @@ jobs:
               "INSERT INTO aa_child(id, parent_id, note) VALUES (?, ?, ?)",
               (1, 1, "child"),
           )
+          conn.execute(
+              "INSERT INTO legacy_width_fixture(id, payload, short_value) "
+              "VALUES (?, ?, ?)",
+              (1, "0123456789ABCDEF", "ok"),
+          )
           conn.commit()
           conn.close()
           PY
@@ -135,6 +149,18 @@ jobs:
         run: docker compose config
       - name: Build services
         run: docker compose build
+      - name: Start database dependencies
+        run: docker compose up -d postgres redis
+      - name: Seed partial PostgreSQL retry schema
+        run: |
+          set -e
+          for i in {1..30}; do
+            if docker compose exec -T postgres pg_isready -U autoseller -d autoseller >/dev/null 2>&1; then
+              break
+            fi
+            sleep 2
+          done
+          docker compose exec -T postgres psql -U autoseller -d autoseller -v ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS legacy_width_fixture (id INTEGER PRIMARY KEY, payload VARCHAR(5) NOT NULL, short_value VARCHAR(10) NOT NULL);"
       - name: Start services
         run: docker compose up -d
       - name: Wait for Seller OS, Seller API and Social API
@@ -160,6 +186,9 @@ jobs:
           docker compose exec -T postgres psql -U autoseller -d autoseller -tAc "SELECT created_at FROM migration_datetime_fixture WHERE id=1" | grep "2026-12-11"
           test "$(docker compose exec -T postgres psql -U autoseller -d autoseller -tAc "SELECT COUNT(*) FROM zz_parent")" = "1"
           test "$(docker compose exec -T postgres psql -U autoseller -d autoseller -tAc "SELECT COUNT(*) FROM aa_child WHERE parent_id=1")" = "1"
+          test "$(docker compose exec -T postgres psql -U autoseller -d autoseller -tAc "SELECT payload FROM legacy_width_fixture WHERE id=1")" = "0123456789ABCDEF"
+          test "$(docker compose exec -T postgres psql -U autoseller -d autoseller -tAc "SELECT data_type FROM information_schema.columns WHERE table_name='legacy_width_fixture' AND column_name='payload'")" = "text"
+          test "$(docker compose exec -T postgres psql -U autoseller -d autoseller -tAc "SELECT data_type FROM information_schema.columns WHERE table_name='legacy_width_fixture' AND column_name='short_value'")" = "character varying"
       - name: Verify Redis
         run: docker compose exec -T redis redis-cli ping | grep PONG
       - name: Verify Seller workers
