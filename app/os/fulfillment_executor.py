@@ -18,7 +18,7 @@ from app.os.models import OSApprovalRequest, OSFulfillment, OSSalesOrder, OSSale
 from app.os.ports import SupplierOrderCommand, SupplierPaymentPort
 from app.os.quality_models import OSOfferVerification
 from app.os.schema import ensure_os_schema
-from app.os.state import FULFILLMENT_STATES, ORDER_ITEM_STATES
+from app.os.state import FULFILLMENT_STATES, ORDER_ITEM_STATES, transition_status
 
 
 def _order_is_blocked(db, item_id: int) -> tuple[bool, str]:
@@ -126,12 +126,36 @@ def execute_supplier_order(approval_id: int, *, actor: str = "worker") -> dict:
 
         if fulfillment.status in {"approved", "failed"}:
             if fulfillment.status == "failed":
-                FULFILLMENT_STATES.require("failed", "pending_approval")
-                fulfillment.status = "pending_approval"
-                FULFILLMENT_STATES.require("pending_approval", "approved")
-                fulfillment.status = "approved"
-            FULFILLMENT_STATES.require(fulfillment.status, "ordering")
-            fulfillment.status = "ordering"
+                transition_status(
+                    db,
+                    fulfillment,
+                    FULFILLMENT_STATES,
+                    "pending_approval",
+                    entity_type="fulfillment",
+                    actor=actor,
+                    reason="retry supplier order after previous failure",
+                    metadata={"approval_id": int(approval_id)},
+                )
+                transition_status(
+                    db,
+                    fulfillment,
+                    FULFILLMENT_STATES,
+                    "approved",
+                    entity_type="fulfillment",
+                    actor=actor,
+                    reason="retry revalidated against approved command",
+                    metadata={"approval_id": int(approval_id)},
+                )
+            transition_status(
+                db,
+                fulfillment,
+                FULFILLMENT_STATES,
+                "ordering",
+                entity_type="fulfillment",
+                actor=actor,
+                reason="supplier order side effect starting",
+                metadata={"approval_id": int(approval_id), "supplier_code": supplier_code},
+            )
             fulfillment.failure_code = ""
             fulfillment.failure_message = ""
             db.commit()
@@ -202,13 +226,20 @@ def execute_supplier_order(approval_id: int, *, actor: str = "worker") -> dict:
             if execution.get("ok"):
                 response = execution.get("response") or {}
                 if response.get("payment_pending"):
-                    fulfillment.status = "ordering"
                     if response.get("supplier_order_id"):
                         fulfillment.supplier_order_id = str(response.get("supplier_order_id"))
                 else:
                     if fulfillment.status == "ordering":
-                        FULFILLMENT_STATES.require("ordering", "ordered")
-                    fulfillment.status = "ordered"
+                        transition_status(
+                            db,
+                            fulfillment,
+                            FULFILLMENT_STATES,
+                            "ordered",
+                            entity_type="fulfillment",
+                            actor=actor,
+                            reason="supplier order accepted",
+                            metadata={"approval_id": int(approval_id)},
+                        )
                     fulfillment.supplier_order_id = str(response.get("supplier_order_id") or "")
                     fulfillment.ordered_at = datetime.utcnow()
                     fulfillment.delivery_company = str(response.get("delivery_company") or "")
@@ -217,15 +248,41 @@ def execute_supplier_order(approval_id: int, *, actor: str = "worker") -> dict:
                     if actual > 0:
                         fulfillment.supply_cost_krw = actual
                     if item and item.status == "approved":
-                        ORDER_ITEM_STATES.require("approved", "ordered")
-                        item.status = "ordered"
+                        transition_status(
+                            db,
+                            item,
+                            ORDER_ITEM_STATES,
+                            "ordered",
+                            entity_type="order_item",
+                            actor=actor,
+                            reason="supplier order accepted",
+                            metadata={"fulfillment_id": int(fulfillment.id)},
+                        )
             else:
-                fulfillment.status = "failed"
+                if fulfillment.status != "failed":
+                    transition_status(
+                        db,
+                        fulfillment,
+                        FULFILLMENT_STATES,
+                        "failed",
+                        entity_type="fulfillment",
+                        actor=actor,
+                        reason="supplier order execution failed",
+                        metadata={"approval_id": int(approval_id)},
+                    )
                 fulfillment.failure_code = "SUPPLIER_ORDER_FAILED"
                 fulfillment.failure_message = str(execution.get("error") or "")[:1000]
                 if item and item.status == "approved":
-                    ORDER_ITEM_STATES.require("approved", "exception")
-                    item.status = "exception"
+                    transition_status(
+                        db,
+                        item,
+                        ORDER_ITEM_STATES,
+                        "exception",
+                        entity_type="order_item",
+                        actor=actor,
+                        reason="supplier order execution failed",
+                        metadata={"fulfillment_id": int(fulfillment.id)},
+                    )
                     item.exception_code = "SUPPLIER_ORDER_FAILED"
             db.commit()
     return execution
