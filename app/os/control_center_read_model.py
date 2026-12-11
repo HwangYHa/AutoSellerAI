@@ -7,7 +7,7 @@ from typing import Any
 from app.config import get_settings
 from app.db import get_db
 from app.integrations.marketplaces import list_marketplace_adapters
-from app.os.automation_engine import list_ai_action_proposals, list_automation_rules
+from app.os.automation_engine import list_ai_action_proposals, list_automation_rules, list_automation_runs
 from app.os.commerce_automation_models import OSSchedulerRule
 from app.os.live_ops_read_model import inventory_board, pricing_board, settlement_board
 from app.os.models import OSApprovalRequest, OSBackgroundTask, OSSupplier
@@ -29,6 +29,7 @@ def automation_board(tenant_id: int) -> dict[str, Any]:
     tid = int(tenant_id)
     rules = list_automation_rules(tid)
     proposals = list_ai_action_proposals(tid, limit=100)
+    runs = list_automation_runs(tid, limit=100)
     with get_db() as db:
         schedulers = db.query(OSSchedulerRule).order_by(OSSchedulerRule.task_type.asc()).all()
         pending_approvals = db.query(OSApprovalRequest).filter(
@@ -43,6 +44,9 @@ def automation_board(tenant_id: int) -> dict[str, Any]:
             "enabled_schedulers": sum(1 for row in schedulers if row.enabled),
             "action_proposals": len(proposals),
             "pending_approvals": int(pending_approvals),
+            "workflow_runs": len(runs),
+            "failed_runs": sum(1 for row in runs if row["status"] == "failed"),
+            "partial_runs": sum(1 for row in runs if row["status"] == "partial"),
         },
         "rules": rules,
         "schedulers": [{
@@ -57,6 +61,7 @@ def automation_board(tenant_id: int) -> dict[str, Any]:
             "scope": "legacy_global",
         } for row in schedulers],
         "proposals": proposals,
+        "runs": runs,
     }
 
 

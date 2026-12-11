@@ -282,6 +282,7 @@ def evaluate_automation_event(
             tenant_id=tid,
             event_type=body.event_type,
             facts=body.facts,
+            source_event_id="api-manual",
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

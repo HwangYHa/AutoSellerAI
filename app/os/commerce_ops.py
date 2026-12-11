@@ -15,6 +15,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from app.db import get_db
+from app.os.domain_events import stage_workflow_event
 from app.os.commerce_ops_models import OSOrderClaim, OSOrderOpsState, OSProductMatchRule
 from app.os.models import OSFulfillment, OSProduct, OSProductVariant, OSSalesOrder, OSSalesOrderItem, OSSupplierOffer
 from app.os.schema import ensure_os_schema
@@ -138,49 +139,122 @@ def set_shipment_deadline(order_item_ids: list[int], *, hours_from_now: int = 24
 
 
 def ingest_claims(claims: list[dict[str, Any]]) -> dict[str, Any]:
-    """Normalize claims collected by marketplace-specific adapters.
-
-    This function is intentionally adapter-agnostic. Platform collectors can feed
-    cancel/return/exchange records here without UI code depending on raw API shapes.
-    """
+    """Normalize claims and publish material claim changes as Workflow events."""
     ensure_os_schema()
     inserted = 0
     updated = 0
     blocked = 0
+    events = 0
     with get_db() as db:
         for c in claims:
             platform = str(c.get("platform") or "").strip().lower()
             external_claim_id = str(c.get("external_claim_id") or "").strip()
             if not platform or not external_claim_id:
                 continue
-            row = db.query(OSOrderClaim).filter_by(platform=platform, external_claim_id=external_claim_id).first()
+
+            row = db.query(OSOrderClaim).filter_by(
+                platform=platform,
+                external_claim_id=external_claim_id,
+            ).first()
+            created = row is None
+            before = None
             if not row:
-                row = OSOrderClaim(platform=platform, external_claim_id=external_claim_id, claim_type=str(c.get("claim_type") or "cancel"))
+                row = OSOrderClaim(
+                    platform=platform,
+                    external_claim_id=external_claim_id,
+                    claim_type=str(c.get("claim_type") or "cancel"),
+                )
                 db.add(row)
+                db.flush()
                 inserted += 1
             else:
+                before = (
+                    str(row.claim_type or ""),
+                    str(row.status or ""),
+                    str(row.reason or ""),
+                    str(row.external_order_id or ""),
+                    str(row.external_item_id or ""),
+                )
                 updated += 1
+
             row.external_order_id = str(c.get("external_order_id") or "")
             row.external_item_id = str(c.get("external_item_id") or "")
             row.claim_type = str(c.get("claim_type") or row.claim_type or "cancel")
             row.status = str(c.get("status") or "requested")
             row.reason = str(c.get("reason") or "")[:500]
             row.raw_json = json.dumps(c.get("raw") or c, ensure_ascii=False, default=str)
-            if row.status in {"requested", "approved", "processing"} and row.external_item_id:
-                order = db.query(OSSalesOrder).filter_by(platform=platform, external_order_id=row.external_order_id).first()
-                item = db.query(OSSalesOrderItem).filter_by(order_id=order.id, external_item_id=row.external_item_id).first() if order else None
-                if item:
-                    state = db.query(OSOrderOpsState).filter_by(order_item_id=item.id).first()
-                    if not state:
-                        state = OSOrderOpsState(order_item_id=item.id)
-                        db.add(state)
-                    state.claim_blocked = True
-                    state.shipment_hold = True
-                    state.hold_reason = f"{row.claim_type.upper()} CLAIM: {row.reason}"[:500]
-                    blocked += 1
-        db.commit()
-    return {"ok": True, "inserted": inserted, "updated": updated, "blocked_order_items": blocked}
 
+            order = None
+            item = None
+            if row.external_order_id:
+                order = (
+                    db.query(OSSalesOrder)
+                    .filter_by(
+                        platform=platform,
+                        external_order_id=row.external_order_id,
+                    )
+                    .order_by(OSSalesOrder.id.asc())
+                    .first()
+                )
+            if order and row.external_item_id:
+                item = db.query(OSSalesOrderItem).filter_by(
+                    order_id=order.id,
+                    external_item_id=row.external_item_id,
+                ).first()
+
+            active = row.status in {"requested", "approved", "processing"}
+            if active and item:
+                state = db.query(OSOrderOpsState).filter_by(order_item_id=item.id).first()
+                if not state:
+                    state = OSOrderOpsState(order_item_id=item.id)
+                    db.add(state)
+                state.claim_blocked = True
+                state.shipment_hold = True
+                state.hold_reason = f"{row.claim_type.upper()} CLAIM: {row.reason}"[:500]
+                blocked += 1
+
+            after = (
+                str(row.claim_type or ""),
+                str(row.status or ""),
+                str(row.reason or ""),
+                str(row.external_order_id or ""),
+                str(row.external_item_id or ""),
+            )
+            if created or before != after:
+                tenant_id = int(getattr(order, "tenant_id", 1) or 1)
+                event_type = "claim.received" if created else "claim.status.changed"
+                stage_workflow_event(
+                    db,
+                    tenant_id=tenant_id,
+                    workflow_event_type=event_type,
+                    aggregate_type="claim",
+                    aggregate_id=int(row.id),
+                    facts={
+                        "claim_id": int(row.id),
+                        "platform": platform,
+                        "external_claim_id": external_claim_id,
+                        "external_order_id": str(row.external_order_id or ""),
+                        "external_item_id": str(row.external_item_id or ""),
+                        "claim_type": str(row.claim_type or ""),
+                        "status": str(row.status or ""),
+                        "previous_status": before[1] if before else None,
+                        "reason": str(row.reason or ""),
+                        "active": active,
+                        "order_id": int(order.id) if order else None,
+                        "order_item_id": int(item.id) if item else None,
+                        "shipment_blocked": bool(active and item),
+                    },
+                )
+                events += 1
+
+        db.commit()
+    return {
+        "ok": True,
+        "inserted": inserted,
+        "updated": updated,
+        "blocked_order_items": blocked,
+        "workflow_events": events,
+    }
 
 def get_commerce_ops_dashboard(limit: int = 500) -> dict[str, Any]:
     ensure_os_schema()

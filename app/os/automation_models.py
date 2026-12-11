@@ -82,3 +82,41 @@ class OSAIActionProposal(Base):
             "tenant_id", "status", "risk_level", "created_at",
         ),
     )
+
+
+
+class OSAutomationRun(Base):
+    """Immutable-ish execution journal for one matched Workflow rule."""
+
+    __tablename__ = "os_automation_runs"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    tenant_id: Mapped[int] = mapped_column(
+        ForeignKey("os_tenants.id", ondelete="CASCADE"),
+        default=DEFAULT_TENANT_ID,
+        server_default=str(DEFAULT_TENANT_ID),
+        index=True,
+    )
+    rule_id: Mapped[int | None] = mapped_column(
+        ForeignKey("os_automation_rules.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    rule_name: Mapped[str] = mapped_column(String(180), default="")
+    event_type: Mapped[str] = mapped_column(String(120), index=True)
+    source_event_id: Mapped[str] = mapped_column(String(160), default="", index=True)
+    facts_json: Mapped[str] = mapped_column(Text, default="{}")
+    status: Mapped[str] = mapped_column(String(30), default="running", index=True)
+    action_count: Mapped[int] = mapped_column(Integer, default=0)
+    result_json: Mapped[str] = mapped_column(Text, default="{}")
+    error: Mapped[str] = mapped_column(Text, default="")
+    started_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+    __table_args__ = (
+        Index(
+            "ix_os_automation_run_work",
+            "tenant_id", "status", "event_type", "started_at",
+        ),
+    )

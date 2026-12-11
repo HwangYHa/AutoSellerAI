@@ -144,3 +144,63 @@ def transition_status(
         event_key=f"workflow:state-transition:{transition.id}",
     )
     return target
+
+
+
+def transition_to_reachable_status(
+    db,
+    row: Any,
+    machine: StateMachine,
+    target: str,
+    *,
+    entity_type: str,
+    actor: str = "system",
+    reason: str = "",
+    metadata: dict[str, Any] | None = None,
+) -> list[str]:
+    """Advance through the shortest valid state-machine path to an observed state.
+
+    Marketplace collection can skip intermediate states between polling cycles.
+    Rather than directly assigning a later state, this helper records every valid
+    canonical transition. If no forward path exists, the caller gets ValueError
+    and may preserve the current state while recording an observation conflict.
+    """
+    current = str(getattr(row, "status", "") or "")
+    target = str(target or "")
+    if current == target:
+        return [current]
+
+    queue: list[list[str]] = [[current]]
+    visited = {current}
+    path: list[str] | None = None
+    while queue:
+        candidate = queue.pop(0)
+        state = candidate[-1]
+        for next_state in machine.transitions.get(state, frozenset()):
+            if next_state in visited:
+                continue
+            next_path = [*candidate, next_state]
+            if next_state == target:
+                path = next_path
+                queue = []
+                break
+            visited.add(next_state)
+            queue.append(next_path)
+
+    if not path:
+        raise ValueError(f"도달 가능한 상태 전이 경로가 없습니다: {current} -> {target}")
+
+    base_metadata = dict(metadata or {})
+    base_metadata["observed_target"] = target
+    for next_state in path[1:]:
+        transition_status(
+            db,
+            row,
+            machine,
+            next_state,
+            entity_type=entity_type,
+            actor=actor,
+            reason=reason,
+            metadata=base_metadata,
+        )
+    return path

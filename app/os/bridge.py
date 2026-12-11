@@ -18,6 +18,7 @@ from app.db import (
     SupplierRawProduct,
     get_db,
 )
+from app.os.domain_events import stage_workflow_event
 from app.os.models import (
     OSFulfillment,
     OSListing,
@@ -31,6 +32,12 @@ from app.os.models import (
     OSSupplierOffer,
 )
 from app.os.schema import ensure_os_schema
+from app.os.state import (
+    FULFILLMENT_STATES,
+    ORDER_ITEM_STATES,
+    ORDER_STATES,
+    transition_to_reachable_status,
+)
 
 
 def _loads(value: str, default: Any) -> Any:
@@ -244,21 +251,57 @@ def _find_os_listing(db, platform: str, product_id: int | None) -> OSListing | N
 def _sync_orders(db, product_map: dict[int, OSProduct], variant_map: dict[int, OSProductVariant]) -> tuple[int, int]:
     orders_changed = items_changed = 0
     status_map = {
-        "new": "new", "fulfilling": "fulfilling", "shipped": "shipped",
-        "completed": "completed", "cancelled": "cancelled",
+        "new": "new",
+        "fulfilling": "fulfilling",
+        "shipped": "shipped",
+        "completed": "completed",
+        "cancelled": "cancelled",
     }
+
+    def reconcile_state(row, machine, target: str, *, entity_type: str, metadata: dict[str, Any]) -> None:
+        if str(row.status or "") == str(target or ""):
+            return
+        try:
+            transition_to_reachable_status(
+                db,
+                row,
+                machine,
+                target,
+                entity_type=entity_type,
+                actor="legacy-order-sync",
+                reason="marketplace order observation",
+                metadata=metadata,
+            )
+        except ValueError as exc:
+            tenant_id = int(getattr(row, "tenant_id", 1) or 1)
+            stage_workflow_event(
+                db,
+                tenant_id=tenant_id,
+                workflow_event_type=f"{entity_type}.observation.conflict",
+                aggregate_type=entity_type,
+                aggregate_id=int(row.id),
+                facts={
+                    **metadata,
+                    "current_state": str(row.status or ""),
+                    "observed_state": str(target or ""),
+                    "error": str(exc),
+                },
+            )
+
     for legacy in db.query(PlatformOrder).all():
+        observed_order_status = status_map.get(str(legacy.status or ""), "new")
         order = db.query(OSSalesOrder).filter_by(
             platform=legacy.platform,
             account_key="default",
             external_order_id=str(legacy.platform_order_id),
         ).first()
+        created_order = order is None
         if not order:
             order = OSSalesOrder(
                 platform=legacy.platform,
                 account_key="default",
                 external_order_id=str(legacy.platform_order_id),
-                status=status_map.get(legacy.status, "new"),
+                status=observed_order_status,
                 buyer_name=legacy.buyer_name or "",
                 receiver_name=legacy.receiver_name or "",
                 receiver_phone=legacy.receiver_phone or "",
@@ -269,6 +312,38 @@ def _sync_orders(db, product_map: dict[int, OSProduct], variant_map: dict[int, O
             db.add(order)
             db.flush()
             orders_changed += 1
+            stage_workflow_event(
+                db,
+                tenant_id=int(order.tenant_id or 1),
+                workflow_event_type="order.collected",
+                aggregate_type="order",
+                aggregate_id=int(order.id),
+                facts={
+                    "order_id": int(order.id),
+                    "platform": str(order.platform or ""),
+                    "external_order_id": str(order.external_order_id or ""),
+                    "status": str(order.status or ""),
+                    "ordered_at": order.ordered_at,
+                },
+                event_key=f"workflow:order-collected:{int(order.id)}",
+            )
+        else:
+            order.buyer_name = legacy.buyer_name or order.buyer_name
+            order.receiver_name = legacy.receiver_name or order.receiver_name
+            order.receiver_phone = legacy.receiver_phone or order.receiver_phone
+            order.shipping_address = legacy.shipping_address or order.shipping_address
+            order.shipping_message = legacy.shipping_message or order.shipping_message
+            reconcile_state(
+                order,
+                ORDER_STATES,
+                observed_order_status,
+                entity_type="order",
+                metadata={
+                    "platform": str(order.platform or ""),
+                    "external_order_id": str(order.external_order_id or ""),
+                    "legacy_status": str(legacy.status or ""),
+                },
+            )
 
         os_product = product_map.get(legacy.product_id or -1)
         variant = variant_map.get(legacy.product_id or -1)
@@ -276,7 +351,24 @@ def _sync_orders(db, product_map: dict[int, OSProduct], variant_map: dict[int, O
         external_item_id = str(
             legacy.platform_item_id or legacy.vendor_item_id or legacy.origin_product_no or legacy.id
         )
-        item = db.query(OSSalesOrderItem).filter_by(order_id=order.id, external_item_id=external_item_id).first()
+
+        if observed_order_status == "cancelled":
+            desired_item_status = "cancelled"
+        elif observed_order_status == "completed":
+            desired_item_status = "completed"
+        elif legacy.tracking_number or observed_order_status == "shipped":
+            desired_item_status = "shipped"
+        elif legacy.supplier_order_id:
+            desired_item_status = "ordered"
+        elif os_product:
+            desired_item_status = "ready"
+        else:
+            desired_item_status = "exception"
+
+        item = db.query(OSSalesOrderItem).filter_by(
+            order_id=order.id,
+            external_item_id=external_item_id,
+        ).first()
         if not item:
             item = OSSalesOrderItem(
                 order_id=order.id,
@@ -287,25 +379,66 @@ def _sync_orders(db, product_map: dict[int, OSProduct], variant_map: dict[int, O
                 product_name=legacy.product_name or (os_product.name if os_product else ""),
                 quantity=max(1, int(legacy.quantity or 1)),
                 unit_sale_price_krw=int(round(float(legacy.unit_price or 0))),
-                status="exception" if not os_product else "ordered" if legacy.supplier_order_id else "ready",
+                status=desired_item_status,
                 exception_code="UNLINKED_PRODUCT" if not os_product else "",
             )
             db.add(item)
             db.flush()
             items_changed += 1
+            stage_workflow_event(
+                db,
+                tenant_id=int(order.tenant_id or 1),
+                workflow_event_type="order_item.collected",
+                aggregate_type="order_item",
+                aggregate_id=int(item.id),
+                facts={
+                    "order_item_id": int(item.id),
+                    "order_id": int(order.id),
+                    "platform": str(order.platform or ""),
+                    "external_order_id": str(order.external_order_id or ""),
+                    "external_item_id": str(item.external_item_id or ""),
+                    "product_id": int(item.product_id) if item.product_id else None,
+                    "quantity": int(item.quantity or 0),
+                    "unit_sale_price_krw": int(item.unit_sale_price_krw or 0),
+                    "status": str(item.status or ""),
+                    "exception_code": str(item.exception_code or ""),
+                },
+                event_key=f"workflow:order-item-collected:{int(item.id)}",
+            )
         else:
             item.product_id = os_product.id if os_product else None
             item.variant_id = variant.id if variant else None
             item.listing_id = listing.id if listing else None
+            item.product_name = legacy.product_name or item.product_name
+            item.quantity = max(1, int(legacy.quantity or item.quantity or 1))
+            item.unit_sale_price_krw = int(round(float(legacy.unit_price or item.unit_sale_price_krw or 0)))
+            if os_product and item.exception_code == "UNLINKED_PRODUCT":
+                item.exception_code = ""
+            reconcile_state(
+                item,
+                ORDER_ITEM_STATES,
+                desired_item_status,
+                entity_type="order_item",
+                metadata={
+                    "order_id": int(order.id),
+                    "platform": str(order.platform or ""),
+                    "external_order_id": str(order.external_order_id or ""),
+                    "external_item_id": str(item.external_item_id or ""),
+                },
+            )
 
         if os_product:
             supplier = _supplier(db, legacy.supplier or "") if legacy.supplier else None
             offer = None
             if supplier:
-                offer = db.query(OSSupplierOffer).filter_by(supplier_id=supplier.id, product_id=os_product.id).first()
+                offer = db.query(OSSupplierOffer).filter_by(
+                    supplier_id=supplier.id,
+                    product_id=os_product.id,
+                ).first()
                 if offer:
                     item.supplier_offer_id = offer.id
             if legacy.supplier_order_id or legacy.tracking_number:
+                desired_fulfillment_status = "shipped" if legacy.tracking_number else "ordered"
                 fulfillment = db.query(OSFulfillment).filter_by(order_item_id=item.id).first()
                 if not fulfillment:
                     fulfillment = OSFulfillment(
@@ -313,7 +446,7 @@ def _sync_orders(db, product_map: dict[int, OSProduct], variant_map: dict[int, O
                         supplier_offer_id=offer.id if offer else None,
                         supplier_code=legacy.supplier or "",
                         supplier_order_id=legacy.supplier_order_id or "",
-                        status="shipped" if legacy.tracking_number else "ordered",
+                        status=desired_fulfillment_status,
                         quantity=item.quantity,
                         delivery_company=legacy.delivery_company or "",
                         tracking_number=legacy.tracking_number or "",
@@ -322,13 +455,41 @@ def _sync_orders(db, product_map: dict[int, OSProduct], variant_map: dict[int, O
                         shipped_at=legacy.shipped_at,
                     )
                     db.add(fulfillment)
+                    db.flush()
+                    stage_workflow_event(
+                        db,
+                        tenant_id=int(order.tenant_id or 1),
+                        workflow_event_type="fulfillment.collected",
+                        aggregate_type="fulfillment",
+                        aggregate_id=int(fulfillment.id),
+                        facts={
+                            "fulfillment_id": int(fulfillment.id),
+                            "order_item_id": int(item.id),
+                            "supplier_code": str(fulfillment.supplier_code or ""),
+                            "supplier_order_id": str(fulfillment.supplier_order_id or ""),
+                            "status": str(fulfillment.status or ""),
+                            "tracking_number_present": bool(fulfillment.tracking_number),
+                        },
+                        event_key=f"workflow:fulfillment-collected:{int(fulfillment.id)}",
+                    )
                 else:
                     fulfillment.supplier_order_id = legacy.supplier_order_id or fulfillment.supplier_order_id
                     fulfillment.delivery_company = legacy.delivery_company or fulfillment.delivery_company
                     fulfillment.tracking_number = legacy.tracking_number or fulfillment.tracking_number
                     fulfillment.invoice_registered = bool(legacy.invoice_registered)
+                    fulfillment.shipped_at = legacy.shipped_at or fulfillment.shipped_at
+                    reconcile_state(
+                        fulfillment,
+                        FULFILLMENT_STATES,
+                        desired_fulfillment_status,
+                        entity_type="fulfillment",
+                        metadata={
+                            "order_item_id": int(item.id),
+                            "supplier_code": str(fulfillment.supplier_code or ""),
+                            "supplier_order_id": str(fulfillment.supplier_order_id or ""),
+                        },
+                    )
     return orders_changed, items_changed
-
 
 def _sync_financials(db, product_map: dict[int, OSProduct]) -> int:
     changed = 0
