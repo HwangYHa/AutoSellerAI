@@ -106,7 +106,7 @@ services:
       context: .
       dockerfile: Dockerfile
     container_name: autoseller-worker
-    command: ["rq", "worker", "sync", "automation", "--url", "redis://redis:6379/0"]
+    command: ["rq", "worker", "marketplace.sync", "order.collect", "procurement", "fulfillment", "inventory", "pricing", "settlement", "notification", "sync", "automation", "--url", "redis://redis:6379/0"]
     volumes:
       - ./data:/app/data
       - sqlite-data:/app/sqlite
@@ -170,6 +170,33 @@ services:
       DB_PATH: /app/sqlite/autoseller.db
       DATABASE_URL: postgresql+psycopg://autoseller:${POSTGRES_PASSWORD:-autoseller_local}@postgres:5432/autoseller
       REDIS_URL: redis://redis:6379/0
+    depends_on:
+      db-bootstrap:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  outbox-dispatcher:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: autoseller-outbox-dispatcher
+    command: ["python", "-m", "app.os.outbox_dispatcher"]
+    volumes:
+      - ./data:/app/data
+      - sqlite-data:/app/sqlite
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DB_PATH: /app/sqlite/autoseller.db
+      DATABASE_URL: postgresql+psycopg://autoseller:${POSTGRES_PASSWORD:-autoseller_local}@postgres:5432/autoseller
+      REDIS_URL: redis://redis:6379/0
+      OUTBOX_POLL_SECONDS: ${OUTBOX_POLL_SECONDS:-1.0}
+      OUTBOX_CLAIM_LIMIT: ${OUTBOX_CLAIM_LIMIT:-50}
     depends_on:
       db-bootstrap:
         condition: service_completed_successfully
