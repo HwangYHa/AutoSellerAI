@@ -1,5 +1,6 @@
 import { PageShell } from "@/components/page-shell";
-import { commerceGet, type Collection, type JobRow, type OutboxRow, type RuntimeHealth, type TransitionRow } from "@/lib/api";\nimport { recoverSafeTasks } from "./actions";
+import { commerceGet, type Collection, type JobRow, type OutboxRow, type RuntimeHealth, type TransitionRow } from "@/lib/api";
+import { recoverSafeTasks } from "./actions";
 
 export default async function OperationsPage() {
   const [jobs, outbox, transitions, runtime] = await Promise.all([
