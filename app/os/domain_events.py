@@ -7,6 +7,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from app.db import get_db
 from app.os.outbox import stage_outbox_event
 from app.os.saas_models import DEFAULT_TENANT_ID
 
@@ -53,3 +54,31 @@ def stage_workflow_event(
         payload=payload,
         event_key=key,
     )
+
+
+def emit_workflow_event(
+    *,
+    workflow_event_type: str,
+    aggregate_type: str,
+    aggregate_id: str | int,
+    facts: dict[str, Any],
+    tenant_id: int = DEFAULT_TENANT_ID,
+    event_key: str = "",
+) -> dict[str, Any]:
+    """Persist and commit a Workflow event when no caller transaction exists."""
+    with get_db() as db:
+        row = stage_workflow_event(
+            db,
+            tenant_id=int(tenant_id),
+            workflow_event_type=workflow_event_type,
+            aggregate_type=aggregate_type,
+            aggregate_id=aggregate_id,
+            facts=facts,
+            event_key=event_key,
+        )
+        db.commit()
+        return {
+            "outbox_event_id": int(row.id),
+            "event_key": str(row.event_key),
+            "status": str(row.status),
+        }
