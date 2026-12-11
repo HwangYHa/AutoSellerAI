@@ -5,16 +5,22 @@ from uuid import uuid4
 from app.db import get_db
 from app.os.automation_engine import (
     list_ai_action_proposals,
+    list_automation_runs,
     process_automation_event,
     save_automation_rule,
 )
-from app.os.automation_models import OSAIActionProposal, OSAutomationRule
+from app.os.automation_models import OSAIActionProposal, OSAutomationRule, OSAutomationRun
 from app.os.models import OSApprovalRequest
 from app.os.schema import ensure_os_schema
 
 
 def _cleanup(rule_id: int) -> None:
     with get_db() as db:
+        runs = db.query(OSAutomationRun).filter(
+            OSAutomationRun.rule_id == int(rule_id)
+        ).all()
+        for run in runs:
+            db.delete(run)
         proposals = db.query(OSAIActionProposal).filter(
             OSAIActionProposal.evidence_json.contains(f'"rule_id":{int(rule_id)}')
         ).all()
@@ -74,6 +80,10 @@ def test_workflow_approval_mode_creates_idempotent_action_proposal():
 
         proposals = list_ai_action_proposals(1)
         assert any(row["id"] == first_action["proposal_id"] for row in proposals)
+        runs = [row for row in list_automation_runs(1) if row["rule_id"] == rule_id]
+        assert len(runs) == 2
+        assert all(row["status"] in {"succeeded", "partial"} for row in runs)
+        assert all(row["action_count"] == 1 for row in runs)
     finally:
         _cleanup(rule_id)
 
@@ -177,5 +187,34 @@ def test_workflow_auto_safe_never_executes_dangerous_task(monkeypatch):
         action = evaluated["results"][0]["actions"][0]
         assert action["kind"] == "proposal"
         assert action["status"] == "approval_required"
+    finally:
+        _cleanup(rule_id)
+
+
+
+def test_workflow_run_records_source_event_identity():
+    ensure_os_schema()
+    result = save_automation_rule(
+        tenant_id=1,
+        name=f"pytest-run-source-{uuid4().hex}",
+        trigger_type="order.collected",
+        conditions=[],
+        actions=[],
+        risk_mode="suggest",
+    )
+    rule_id = int(result["rule_id"])
+    try:
+        evaluated = process_automation_event(
+            tenant_id=1,
+            event_type="order.collected",
+            facts={"order_id": 123},
+            source_event_id="98765",
+        )
+        assert evaluated["matched_rules"] == 1
+        runs = [row for row in list_automation_runs(1) if row["rule_id"] == rule_id]
+        assert len(runs) == 1
+        assert runs[0]["source_event_id"] == "98765"
+        assert runs[0]["event_type"] == "order.collected"
+        assert runs[0]["status"] == "succeeded"
     finally:
         _cleanup(rule_id)
