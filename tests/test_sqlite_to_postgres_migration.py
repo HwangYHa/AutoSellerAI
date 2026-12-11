@@ -1,0 +1,69 @@
+from __future__ import annotations
+
+import importlib
+
+from sqlalchemy import create_engine
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.schema import CreateTable
+
+
+def _migration_module(monkeypatch):
+    monkeypatch.setenv(
+        "DATABASE_URL",
+        "postgresql+psycopg://autoseller:test@localhost:5432/autoseller",
+    )
+    return importlib.import_module("scripts.migrate_sqlite_to_postgres")
+
+
+def test_reflected_sqlite_datetime_is_genericized_for_postgresql(tmp_path, monkeypatch):
+    migration = _migration_module(monkeypatch)
+    db_path = tmp_path / "legacy.db"
+    source = create_engine(f"sqlite:///{db_path}", future=True)
+
+    with source.begin() as conn:
+        conn.exec_driver_sql(
+            """
+            CREATE TABLE migration_datetime_fixture (
+                id INTEGER PRIMARY KEY,
+                created_at DATETIME NOT NULL,
+                payload BLOB,
+                amount NUMERIC(12, 2),
+                note TEXT
+            )
+            """
+        )
+
+    metadata = migration._reflect_portable_metadata(source)
+    table = metadata.tables["migration_datetime_fixture"]
+    ddl = str(CreateTable(table).compile(dialect=postgresql.dialect())).upper()
+
+    assert "CREATED_AT DATETIME" not in ddl
+    assert "CREATED_AT TIMESTAMP" in ddl
+    assert "BYTEA" in ddl
+    assert table.c.created_at.type.__class__.__module__.startswith("sqlalchemy.sql.sqltypes")
+    assert table.c.payload.type.__class__.__module__.startswith("sqlalchemy.sql.sqltypes")
+
+
+def test_portable_reflection_keeps_sqlite_rows_readable(tmp_path, monkeypatch):
+    migration = _migration_module(monkeypatch)
+    db_path = tmp_path / "legacy-rows.db"
+    source = create_engine(f"sqlite:///{db_path}", future=True)
+
+    with source.begin() as conn:
+        conn.exec_driver_sql(
+            "CREATE TABLE migration_datetime_fixture "
+            "(id INTEGER PRIMARY KEY, created_at DATETIME NOT NULL, note TEXT)"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO migration_datetime_fixture(id, created_at, note) "
+            "VALUES (1, '2026-12-11 16:00:00', 'portable')"
+        )
+
+    metadata = migration._reflect_portable_metadata(source)
+    table = metadata.tables["migration_datetime_fixture"]
+    with source.connect() as conn:
+        row = conn.execute(table.select()).mappings().one()
+
+    assert row["id"] == 1
+    assert row["created_at"].year == 2026
+    assert row["note"] == "portable"

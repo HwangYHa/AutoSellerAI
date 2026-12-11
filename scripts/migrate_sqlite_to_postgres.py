@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from sqlalchemy import MetaData, create_engine, inspect, select, text
+from sqlalchemy import MetaData, create_engine, event, inspect, select, text
 
 TARGET_URL = os.environ["DATABASE_URL"]
 SOURCE_CANDIDATES = (
@@ -13,6 +13,35 @@ SOURCE_CANDIDATES = (
 )
 MARKER_TABLE = "autoseller_migration_meta"
 MARKER_KEY = "sqlite_to_postgres_v1"
+
+
+def _reflect_portable_metadata(source_engine) -> MetaData:
+    """Reflect SQLite using database-agnostic SQLAlchemy column types.
+
+    SQLite reflection returns dialect-specific types such as SQLite DATETIME.
+    Re-emitting those objects against PostgreSQL can generate invalid DDL such
+    as created_at DATETIME. SQLAlchemy recommends TypeEngine.as_generic() in a
+    column_reflect listener when reflected metadata is emitted on another
+    database dialect.
+    """
+    metadata = MetaData()
+
+    @event.listens_for(metadata, "column_reflect")
+    def _genericize_type(_inspector, table_name, column_info):
+        reflected_type = column_info.get("type")
+        if reflected_type is None:
+            return
+        try:
+            column_info["type"] = reflected_type.as_generic()
+        except Exception as exc:
+            column_name = str(column_info.get("name") or "")
+            raise RuntimeError(
+                "SQLite -> PostgreSQL migration cannot genericize reflected type "
+                f"{reflected_type!r} for {table_name}.{column_name}"
+            ) from exc
+
+    metadata.reflect(bind=source_engine)
+    return metadata
 
 
 def _source_path() -> Path | None:
@@ -104,8 +133,7 @@ def migrate() -> None:
         connect_args={"check_same_thread": False, "timeout": 60},
         future=True,
     )
-    metadata = MetaData()
-    metadata.reflect(bind=source)
+    metadata = _reflect_portable_metadata(source)
     tables = [
         table for name, table in metadata.tables.items()
         if not name.startswith("sqlite_") and name != MARKER_TABLE
