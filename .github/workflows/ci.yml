@@ -210,6 +210,11 @@ jobs:
           docker compose ps seller-dangerous-worker | grep autoseller-dangerous-worker
           docker compose ps outbox-dispatcher | grep autoseller-outbox-dispatcher
           docker compose ps web-console | grep autoseller-web
+          if docker compose ps | grep -qi "unhealthy"; then
+            echo "Unexpected unhealthy container"
+            docker compose ps
+            exit 1
+          fi
       - name: Show service status
         run: docker compose ps
       - name: Logs on failure
