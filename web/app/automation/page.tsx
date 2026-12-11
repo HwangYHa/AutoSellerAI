@@ -1,0 +1,2 @@
+import { PlaceholderPage } from "@/components/placeholder-page";
+export default function Page(){return <PlaceholderPage eyebrow="AUTOMATION" title="자동화" description="이벤트·조건·승인정책·작업을 연결하는 Commerce Workflow를 관리합니다." cards={[["Workflow","WHEN / IF / THEN 규칙을 구성합니다."],["Scheduler","정기 수집·가격감시·정산 작업 주기를 관리합니다."],["Approval","위험도에 따라 자동실행·승인필요 정책을 분리합니다."]]}/>}
