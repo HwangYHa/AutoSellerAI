@@ -294,6 +294,9 @@ export type AutomationBoard = {
     enabled_schedulers: number;
     action_proposals: number;
     pending_approvals: number;
+    workflow_runs: number;
+    failed_runs: number;
+    partial_runs: number;
   };
   rules: Array<{
     id: number;
@@ -322,6 +325,20 @@ export type AutomationBoard = {
     scope: string;
   }>;
   proposals: AIActionProposal[];
+  runs: Array<{
+    id: number;
+    rule_id: number | null;
+    rule_name: string;
+    event_type: string;
+    source_event_id: string;
+    status: string;
+    action_count: number;
+    facts: Record<string, unknown>;
+    result: Record<string, unknown>;
+    error: string;
+    started_at: string;
+    finished_at: string | null;
+  }>;
 };
 
 export type IntegrationBoard = {
