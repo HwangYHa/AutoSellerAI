@@ -161,3 +161,77 @@ td strong { color: #f1f4f8; }
 @media (max-width: 620px) {
   .formGrid { grid-template-columns: 1fr; }
 }
+
+
+.roadmapPanel { overflow: hidden; }
+.roadmapPercent { font-size: 34px; letter-spacing: -.04em; color: var(--accent); }
+.progressTrack,
+.miniProgressTrack {
+  width: 100%;
+  overflow: hidden;
+  background: #0a0f15;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+.progressTrack { height: 12px; }
+.miniProgressTrack { height: 6px; margin: 10px 0; }
+.progressFill,
+.miniProgressFill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent), #b7f1d9);
+}
+.roadmapSummary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  color: var(--muted);
+  font-size: 11px;
+  margin: 12px 0 20px;
+}
+.roadmapGrid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+.roadmapPhase {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px;
+  background: rgba(255,255,255,.012);
+}
+.roadmapPhaseHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.roadmapPhaseHead strong { font-size: 12px; line-height: 1.45; }
+.roadmapPhase small { color: var(--muted); line-height: 1.45; }
+.nextTaskBox {
+  margin-top: 18px;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.nextTaskBox > div {
+  display: grid;
+  grid-template-columns: 26px 1fr;
+  gap: 8px;
+  padding: 8px 0;
+  color: #c8d0da;
+  font-size: 12px;
+}
+.nextTaskBox b {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+@media (max-width: 1200px) {
+  .roadmapGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 620px) {
+  .roadmapGrid { grid-template-columns: 1fr; }
+}
