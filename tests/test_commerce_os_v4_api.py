@@ -115,3 +115,19 @@ def test_v4_rejects_unknown_tenant():
 def test_v4_command_requires_existing_approved_request():
     response = client.post("/api/v4/commands/listing-publish/99999999")
     assert response.status_code == 404
+
+
+
+def test_v4_fulfillment_and_pricing_boards_are_tenant_scoped_contracts():
+    fulfillment = client.get("/api/v4/fulfillment", params={"limit": 20})
+    assert fulfillment.status_code == 200
+    fbody = fulfillment.json()
+    assert set(fbody) == {"metrics", "items"}
+    assert "approval_wait" in fbody["metrics"]
+
+    pricing = client.get("/api/v4/pricing", params={"limit": 20})
+    assert pricing.status_code == 200
+    pbody = pricing.json()
+    assert set(pbody) == {"metrics", "policy", "items"}
+    assert pbody["policy"]["fee_estimated"] is True
+    assert "target_margin_rate" in pbody["policy"]

@@ -11,6 +11,7 @@ from app.integrations.marketplaces import list_marketplace_adapters
 from app.os.approvals import decide_approval
 from app.os.commands import COMMAND_ROUTES, stage_command
 from app.os.models import OSApprovalRequest
+from app.os.live_ops_read_model import fulfillment_board, pricing_board
 from app.os.read_model_v4 import (
     approvals,
     jobs,
@@ -128,6 +129,22 @@ def get_orders(
 ) -> dict[str, Any]:
     rows = orders(tid, status=status, limit=limit, offset=offset)
     return CollectionResponse(items=rows, count=len(rows), limit=limit, offset=offset).model_dump()
+
+
+@router.get("/fulfillment")
+def get_fulfillment(
+    limit: int = Query(default=300, ge=1, le=500),
+    tid: int = Depends(tenant_id),
+) -> dict[str, Any]:
+    return fulfillment_board(tid, limit=limit)
+
+
+@router.get("/pricing")
+def get_pricing(
+    limit: int = Query(default=300, ge=1, le=500),
+    tid: int = Depends(tenant_id),
+) -> dict[str, Any]:
+    return pricing_board(tid, limit=limit)
 
 
 @router.get("/approvals")
