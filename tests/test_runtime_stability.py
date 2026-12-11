@@ -5,6 +5,7 @@ from app.db import get_db
 from app.os.models import OSBackgroundTask
 from app.os.runtime_health import QUEUE_NAMES, _task_journal_health, _worst, get_runtime_health
 from app.os.schema import ensure_os_schema
+from app.os.saas_models import OSTenant
 from app.os.task_recovery import recover_stale_safe_tasks
 
 
@@ -200,9 +201,19 @@ def test_recovery_can_be_scoped_to_one_tenant():
     tenant_one = _task("claim_sync", "queued", now - timedelta(minutes=30))
     tenant_two = _task("settlement_sync", "queued", now - timedelta(minutes=30))
     tenant_one.tenant_id = 1
-    tenant_two.tenant_id = 2
 
     with get_db() as db:
+        other_tenant = OSTenant(
+            slug=f"recovery-{uuid4().hex}",
+            name="recovery isolation tenant",
+            status="active",
+            plan_code="test",
+            settings_json="{}",
+        )
+        db.add(other_tenant)
+        db.flush()
+        other_tenant_id = int(other_tenant.id)
+        tenant_two.tenant_id = other_tenant_id
         db.add_all([tenant_one, tenant_two])
         db.commit()
         db.refresh(tenant_one)
@@ -228,4 +239,7 @@ def test_recovery_can_be_scoped_to_one_tenant():
                 row = db.get(OSBackgroundTask, task_id)
                 if row:
                     db.delete(row)
+            tenant = db.get(OSTenant, other_tenant_id)
+            if tenant:
+                db.delete(tenant)
             db.commit()
