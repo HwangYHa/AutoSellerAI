@@ -25,6 +25,7 @@ from app.os.commands import COMMAND_ROUTES, stage_command
 from app.os.models import OSApprovalRequest
 from app.os.live_ops_read_model import fulfillment_board, inventory_board, pricing_board, settlement_board
 from app.os.roadmap import get_roadmap
+from app.os.outbox_recovery import retry_dead_outbox_event
 from app.os.runtime_health import get_runtime_health
 from app.os.task_recovery import recover_stale_safe_tasks
 from app.os.read_model_v4 import (
@@ -103,6 +104,11 @@ class WorkflowEventRequest(BaseModel):
 class AIAgentQueryRequest(BaseModel):
     query: str
     limit: int = Field(default=20, ge=1, le=50)
+
+
+class OutboxRetryRequest(BaseModel):
+    actor: str = "user"
+    extra_attempts: int = Field(default=3, ge=1, le=10)
 
 
 def tenant_id(
@@ -423,6 +429,25 @@ def get_jobs(
 ) -> dict[str, Any]:
     rows = jobs(tid, limit=limit)
     return CollectionResponse(items=rows, count=len(rows), limit=limit).model_dump()
+
+
+@router.post("/operations/outbox/{event_id}/retry")
+def retry_dead_outbox(
+    event_id: int,
+    body: OutboxRetryRequest,
+    tid: int = Depends(tenant_id),
+) -> dict[str, Any]:
+    try:
+        return retry_dead_outbox_event(
+            tenant_id=tid,
+            event_id=event_id,
+            actor=body.actor,
+            extra_attempts=body.extra_attempts,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.get("/outbox")

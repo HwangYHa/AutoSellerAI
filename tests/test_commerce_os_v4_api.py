@@ -407,3 +407,32 @@ def test_v4_runtime_and_safe_recovery_operator_contracts(monkeypatch):
     body = recovered.json()
     assert body["tenant_id"] == 1
     assert body["orphaned"] == 2
+
+
+
+def test_v4_dead_outbox_retry_operator_contract(monkeypatch):
+    monkeypatch.setattr(
+        "app.os.api_v4.retry_dead_outbox_event",
+        lambda **kwargs: {
+            "ok": True,
+            "event_id": int(kwargs["event_id"]),
+            "event_type": "automation.event.evaluate",
+            "status": "retry",
+            "attempts": 12,
+            "max_attempts": 15,
+            "next_attempt_at": "2026-12-11T00:00:00",
+            "task_type": "automation_event",
+            "queue_name": "automation",
+            "approval_id": None,
+        },
+    )
+    response = client.post(
+        "/api/v4/operations/outbox/777/retry",
+        json={"actor": "pytest", "extra_attempts": 3},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["event_id"] == 777
+    assert body["status"] == "retry"
+    assert body["attempts"] == 12
+    assert body["max_attempts"] == 15
