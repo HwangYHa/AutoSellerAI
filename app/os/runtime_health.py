@@ -19,8 +19,10 @@ from app.config import get_settings
 from app.db import get_db
 from app.os.models import OSBackgroundTask
 from app.os.schema import ensure_os_schema
+from app.os.tasks import COMMERCE_QUEUE_NAMES
+from app.platforms.smartstore import commerce_secret_valid
 
-QUEUE_NAMES = ("sync", "automation", "dangerous", "threads")
+QUEUE_NAMES = COMMERCE_QUEUE_NAMES
 QUEUE_BACKLOG_WARN = 20
 QUEUE_BACKLOG_CRITICAL = 100
 STALE_QUEUED_MINUTES = 15
@@ -44,29 +46,51 @@ def _database_health() -> dict[str, Any]:
     try:
         with get_db() as db:
             db.execute(text("SELECT 1"))
-            journal_mode = str(db.execute(text("PRAGMA journal_mode")).scalar() or "").lower()
-            busy_timeout = int(db.execute(text("PRAGMA busy_timeout")).scalar() or 0)
-            synchronous = int(db.execute(text("PRAGMA synchronous")).scalar() or 0)
-        s = get_settings()
-        path = Path(str(s.db_path or ""))
-        reasons: list[str] = []
-        status = "ok"
-        if journal_mode != "wal":
-            status = "degraded"
-            reasons.append(f"journal_mode={journal_mode or 'unknown'}")
-        if busy_timeout < 30_000:
-            status = "degraded"
-            reasons.append(f"busy_timeout={busy_timeout}ms")
-        return {
-            "status": status,
-            "path": str(path),
-            "exists": path.exists() if str(path) else False,
-            "size_bytes": path.stat().st_size if path.exists() else 0,
-            "journal_mode": journal_mode,
-            "busy_timeout_ms": busy_timeout,
-            "synchronous": synchronous,
-            "reason": "; ".join(reasons),
-        }
+            bind = db.get_bind()
+            dialect = str(bind.dialect.name or "").lower()
+
+            if dialect == "postgresql":
+                database_name = str(db.execute(text("SELECT current_database()")).scalar() or "")
+                server_version = str(db.execute(text("SHOW server_version")).scalar() or "")
+                return {
+                    "status": "ok",
+                    "dialect": "postgresql",
+                    "database": database_name,
+                    "server_version": server_version,
+                    "reason": "",
+                }
+
+            if dialect == "sqlite":
+                journal_mode = str(db.execute(text("PRAGMA journal_mode")).scalar() or "").lower()
+                busy_timeout = int(db.execute(text("PRAGMA busy_timeout")).scalar() or 0)
+                synchronous = int(db.execute(text("PRAGMA synchronous")).scalar() or 0)
+                s = get_settings()
+                path = Path(str(s.db_path or ""))
+                reasons: list[str] = []
+                status = "ok"
+                if journal_mode != "wal":
+                    status = "degraded"
+                    reasons.append(f"journal_mode={journal_mode or 'unknown'}")
+                if busy_timeout < 30_000:
+                    status = "degraded"
+                    reasons.append(f"busy_timeout={busy_timeout}ms")
+                return {
+                    "status": status,
+                    "dialect": "sqlite",
+                    "path": str(path),
+                    "exists": path.exists() if str(path) else False,
+                    "size_bytes": path.stat().st_size if path.exists() else 0,
+                    "journal_mode": journal_mode,
+                    "busy_timeout_ms": busy_timeout,
+                    "synchronous": synchronous,
+                    "reason": "; ".join(reasons),
+                }
+
+            return {
+                "status": "ok",
+                "dialect": dialect or "unknown",
+                "reason": "",
+            }
     except Exception as exc:
         return {"status": "down", "error": f"{type(exc).__name__}: {exc}"[:300]}
 
@@ -189,21 +213,19 @@ def _task_journal_health() -> dict[str, Any]:
 
 def _configuration_health() -> dict[str, Any]:
     s = get_settings()
-    naver_secret = str(s.naver_client_secret or "").strip()
     checks = {
         "coupang": bool(s.coupang_access_key and s.coupang_secret_key and s.coupang_vendor_id),
-        "smartstore": bool(
-            s.naver_client_id
-            and len(naver_secret) == 29
-            and naver_secret.startswith(("$2a$", "$2b$", "$2y$"))
-        ),
+        "smartstore": bool(s.naver_client_id and commerce_secret_valid(s.naver_client_secret)),
         "redis": bool(s.redis_url),
+        "database": bool(str(s.database_url or "").strip() or str(s.db_path or "").strip()),
     }
     missing = [name for name, ok in checks.items() if not ok]
+    critical_missing = [name for name in ("redis", "database") if not checks[name]]
     return {
-        "status": "ok" if not missing else "degraded",
+        "status": "down" if critical_missing else ("degraded" if missing else "ok"),
         "checks": checks,
         "missing_or_invalid": missing,
+        "critical_missing": critical_missing,
     }
 
 
@@ -228,10 +250,18 @@ def get_runtime_health() -> dict[str, Any]:
         tasks.get("status", "down"),
         config.get("status", "degraded"),
     )
+    critical = (
+        database.get("status", "down"),
+        redis_health.get("status", "down"),
+        queues.get("status", "down"),
+        tasks.get("status", "down"),
+        config.get("status", "down") if config.get("critical_missing") else "ok",
+    )
+    ready = all(status != "down" for status in critical)
 
     return {
         "ok": overall != "down",
-        "ready": overall == "ok",
+        "ready": ready,
         "status": overall,
         "checked_at": datetime.utcnow().isoformat(timespec="seconds") + "Z",
         "database": database,

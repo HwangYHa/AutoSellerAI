@@ -3,7 +3,7 @@ from uuid import uuid4
 
 from app.db import get_db
 from app.os.models import OSBackgroundTask
-from app.os.runtime_health import _worst
+from app.os.runtime_health import QUEUE_NAMES, _worst, get_runtime_health
 from app.os.schema import ensure_os_schema
 from app.os.task_recovery import recover_stale_safe_tasks
 
@@ -94,3 +94,77 @@ def test_recovery_keeps_safe_task_when_rq_job_is_active():
             if row:
                 db.delete(row)
             db.commit()
+
+
+
+def test_runtime_health_tracks_commerce_os_v4_domain_queues():
+    required = {
+        "marketplace.sync",
+        "order.collect",
+        "procurement",
+        "fulfillment",
+        "inventory",
+        "pricing",
+        "settlement",
+        "notification",
+        "dangerous",
+        "threads",
+        "image",
+    }
+    assert required <= set(QUEUE_NAMES)
+
+
+def test_runtime_readiness_ignores_advisory_degradation(monkeypatch):
+    import app.os.runtime_health as runtime
+
+    class FakeRedis:
+        def ping(self):
+            return True
+
+    monkeypatch.setattr(runtime, "_database_health", lambda: {"status": "ok"})
+    monkeypatch.setattr(runtime, "_redis", lambda: FakeRedis())
+    monkeypatch.setattr(runtime, "_queue_health", lambda _redis: {"status": "ok", "queues": {}})
+    monkeypatch.setattr(
+        runtime,
+        "_task_journal_health",
+        lambda: {"status": "degraded", "reason": "recent historical failures"},
+    )
+    monkeypatch.setattr(
+        runtime,
+        "_configuration_health",
+        lambda: {
+            "status": "degraded",
+            "missing_or_invalid": ["smartstore"],
+            "critical_missing": [],
+        },
+    )
+
+    result = get_runtime_health()
+
+    assert result["status"] == "degraded"
+    assert result["ok"] is True
+    assert result["ready"] is True
+
+
+def test_runtime_readiness_fails_on_critical_component_down(monkeypatch):
+    import app.os.runtime_health as runtime
+
+    class FakeRedis:
+        def ping(self):
+            return True
+
+    monkeypatch.setattr(runtime, "_database_health", lambda: {"status": "down"})
+    monkeypatch.setattr(runtime, "_redis", lambda: FakeRedis())
+    monkeypatch.setattr(runtime, "_queue_health", lambda _redis: {"status": "ok", "queues": {}})
+    monkeypatch.setattr(runtime, "_task_journal_health", lambda: {"status": "ok"})
+    monkeypatch.setattr(
+        runtime,
+        "_configuration_health",
+        lambda: {"status": "ok", "missing_or_invalid": [], "critical_missing": []},
+    )
+
+    result = get_runtime_health()
+
+    assert result["status"] == "down"
+    assert result["ok"] is False
+    assert result["ready"] is False

@@ -49,6 +49,22 @@ QUEUE_SETTLEMENT = "settlement"
 QUEUE_NOTIFICATION = "notification"
 QUEUE_DANGEROUS = "dangerous"
 
+COMMERCE_QUEUE_NAMES = (
+    QUEUE_MARKETPLACE_SYNC,
+    QUEUE_ORDER_COLLECT,
+    QUEUE_PROCUREMENT,
+    QUEUE_FULFILLMENT,
+    QUEUE_INVENTORY,
+    QUEUE_PRICING,
+    QUEUE_SETTLEMENT,
+    QUEUE_NOTIFICATION,
+    QUEUE_DANGEROUS,
+    "image",
+    "threads",
+    "sync",
+    "automation",
+)
+
 TASK_DEFAULT_QUEUES: dict[str, str] = {
     "legacy_bridge": QUEUE_MARKETPLACE_SYNC,
     "catalog_sync": QUEUE_MARKETPLACE_SYNC,
