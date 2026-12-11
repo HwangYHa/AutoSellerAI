@@ -278,3 +278,17 @@ def test_writer_lock_is_filesystem_based_without_distributed_timeout(tmp_path):
     source = __import__("inspect").getsource(runtime._acquire_database_file_lock)
     assert "Timed out waiting for AutoSellerAI SQLite distributed writer lock" not in source
     assert "flock" in source
+
+
+
+def test_postgres_create_all_uses_transaction_advisory_lock():
+    import inspect
+    import app.sqlite_runtime as runtime
+
+    helper = inspect.getsource(runtime._create_all_with_postgres_lock)
+    wrapper = inspect.getsource(runtime._create_all_with_retry)
+
+    assert "pg_advisory_xact_lock" in helper
+    assert "_POSTGRES_SCHEMA_LOCK_KEY" in helper
+    assert 'engine.dialect.name == "postgresql"' in wrapper
+    assert "_create_all_with_postgres_lock" in wrapper
