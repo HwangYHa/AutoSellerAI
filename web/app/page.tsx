@@ -4,7 +4,10 @@ import { commerceGet, type Overview, type RoadmapBoard } from "@/lib/api";
 const won = new Intl.NumberFormat("ko-KR");
 
 export default async function OverviewPage() {
-  const [data, roadmap] = await Promise.all([\n    commerceGet<Overview>("/overview"),\n    commerceGet<RoadmapBoard>("/roadmap"),\n  ]);
+  const [data, roadmap] = await Promise.all([
+    commerceGet<Overview>("/overview"),
+    commerceGet<RoadmapBoard>("/roadmap"),
+  ]);
   const metrics = [
     ["통합 상품", won.format(data.metrics.products), "현재 운영 상품"],
     ["판매중 Listing", won.format(data.metrics.active_listings), "쿠팡·스마트스토어"],
