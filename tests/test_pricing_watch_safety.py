@@ -35,9 +35,21 @@ def test_pricing_watch_never_mutates_remote_prices(monkeypatch):
         },
     )
     monkeypatch.setattr(watch, "notify", lambda **kwargs: (_ for _ in ()).throw(AssertionError("notify should not run")))
+    emitted: list[dict] = []
+    monkeypatch.setattr(
+        watch,
+        "emit_workflow_event",
+        lambda **kwargs: emitted.append(dict(kwargs)) or {
+            "outbox_event_id": 1,
+            "event_key": "pytest",
+            "status": "pending",
+        },
+    )
 
     result = watch.run_pricing_watch(max_supplier_items=10, live=True)
 
     assert result["ok"] is True
     assert result["remote_price_mutations"] == 0
     assert result["notification_sent"] is False
+    assert emitted and emitted[0]["workflow_event_type"] == "pricing.watch.completed"
+    assert emitted[0]["facts"]["remote_price_mutations"] == 0
