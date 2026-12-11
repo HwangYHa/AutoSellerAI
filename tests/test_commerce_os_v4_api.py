@@ -239,3 +239,115 @@ def test_v4_agent_rejects_blank_query():
         json={"query": "   ", "limit": 5},
     )
     assert response.status_code == 422
+
+
+
+def test_v4_ai_proposal_approval_can_be_queued_through_outbox():
+    from app.os.automation_engine import create_ai_action_proposal
+    from app.os.automation_models import OSAIActionProposal
+    from app.os.models import OSApprovalRequest
+    from app.os.saas_models import OSOutboxEvent
+
+    token = uuid4().hex
+    proposal = create_ai_action_proposal(
+        tenant_id=1,
+        proposal_key=f"api-approval-{token}",
+        source="pytest-api",
+        title="가격 변경 승인 테스트",
+        summary="v4 approval execution contract",
+        action_type="marketplace.price.update",
+        payload={
+            "listing_id": 777001,
+            "product_id": 777002,
+            "platform": "coupang",
+            "account_key": "default",
+            "external_product_id": f"CP-{token}",
+            "price_krw": 18900,
+            "current_price_krw": 16900,
+        },
+        evidence={"pytest": True},
+        risk_level="high",
+        status="approval_required",
+    )
+    proposal_id = int(proposal["id"])
+    approval_id = int(proposal["approval_id"])
+
+    try:
+        actionable = client.get("/api/v4/approvals", params={"status": "actionable", "limit": 200})
+        assert actionable.status_code == 200
+        row = next(x for x in actionable.json()["items"] if x["id"] == approval_id)
+        assert row["status"] == "pending"
+        assert row["entity_type"] == "ai_proposal"
+
+        approved = client.post(
+            f"/api/v4/approvals/{approval_id}/decision",
+            json={"approve": True, "actor": "pytest-api"},
+        )
+        assert approved.status_code == 200
+        assert approved.json()["status"] == "approved"
+
+        queued = client.post(f"/api/v4/approvals/{approval_id}/execute", json={})
+        assert queued.status_code == 200
+        receipt = queued.json()
+        assert receipt["event_type"] == "marketplace.price.update"
+        assert receipt["approval_id"] == approval_id
+
+        with get_db() as db:
+            approval = db.get(OSApprovalRequest, approval_id)
+            proposal_row = db.get(OSAIActionProposal, proposal_id)
+            outbox = db.get(OSOutboxEvent, int(receipt["outbox_event_id"]))
+            assert approval.status == "approved"
+            assert proposal_row.status == "approved"
+            assert outbox.status == "pending"
+    finally:
+        with get_db() as db:
+            outbox_rows = db.query(OSOutboxEvent).filter(
+                OSOutboxEvent.aggregate_type == "approval",
+                OSOutboxEvent.aggregate_id == str(approval_id),
+            ).all()
+            for outbox in outbox_rows:
+                db.delete(outbox)
+            approval = db.get(OSApprovalRequest, approval_id)
+            if approval:
+                db.delete(approval)
+            proposal_row = db.get(OSAIActionProposal, proposal_id)
+            if proposal_row:
+                db.delete(proposal_row)
+            db.commit()
+
+
+def test_v4_actionable_approvals_include_approved_retry_state():
+    from app.os.approvals import request_approval
+    from app.os.models import OSApprovalRequest
+
+    token = uuid4().hex
+    created = request_approval(
+        tenant_id=1,
+        action_type="marketplace.price.update",
+        entity_type="pytest",
+        entity_id=token,
+        payload={
+            "platform": "coupang",
+            "external_product_id": f"CP-{token}",
+            "price_krw": 19900,
+        },
+        summary="approved retry state",
+        requested_by="pytest",
+    )
+    approval_id = int(created["approval_id"])
+    try:
+        assert client.post(
+            f"/api/v4/approvals/{approval_id}/decision",
+            json={"approve": True, "actor": "pytest"},
+        ).status_code == 200
+
+        actionable = client.get("/api/v4/approvals", params={"status": "actionable"})
+        assert actionable.status_code == 200
+        row = next(x for x in actionable.json()["items"] if x["id"] == approval_id)
+        assert row["status"] == "approved"
+    finally:
+        with get_db() as db:
+            row = db.get(OSApprovalRequest, approval_id)
+            if row:
+                db.delete(row)
+            db.commit()
