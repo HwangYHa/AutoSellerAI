@@ -13,6 +13,7 @@ from typing import Any, Callable
 
 from app.db import get_db
 from app.os.models import OSAuditEvent, OSApprovalRequest, OSOperationExecution
+from app.os.saas_models import DEFAULT_TENANT_ID
 from app.os.schema import ensure_os_schema
 from app.os.state import APPROVAL_STATES
 
@@ -40,6 +41,7 @@ def request_approval(
     risk_level: str = "high",
     requested_by: str = "user",
     ttl_minutes: int = 60,
+    tenant_id: int = DEFAULT_TENANT_ID,
 ) -> dict[str, Any]:
     ensure_os_schema()
     entity_id_s = str(entity_id)
@@ -49,6 +51,7 @@ def request_approval(
         existing = (
             db.query(OSApprovalRequest)
             .filter_by(
+                tenant_id=int(tenant_id),
                 action_type=action_type,
                 entity_type=entity_type,
                 entity_id=entity_id_s,
@@ -62,6 +65,7 @@ def request_approval(
             return {"ok": True, "approval_id": existing.id, "status": existing.status, "reused": True}
 
         row = OSApprovalRequest(
+            tenant_id=int(tenant_id),
             action_type=action_type,
             entity_type=entity_type,
             entity_id=entity_id_s,
@@ -77,6 +81,7 @@ def request_approval(
         db.add(row)
         db.flush()
         db.add(OSAuditEvent(
+            tenant_id=int(tenant_id),
             actor=requested_by,
             action="approval.requested",
             entity_type="approval",
@@ -87,11 +92,20 @@ def request_approval(
         return {"ok": True, "approval_id": row.id, "status": "pending", "reused": False}
 
 
-def decide_approval(approval_id: int, *, approve: bool, actor: str = "user") -> dict[str, Any]:
+def decide_approval(
+    approval_id: int,
+    *,
+    approve: bool,
+    actor: str = "user",
+    tenant_id: int | None = None,
+) -> dict[str, Any]:
     ensure_os_schema()
     now = datetime.utcnow()
     with get_db() as db:
-        row = db.query(OSApprovalRequest).filter_by(id=int(approval_id)).first()
+        query = db.query(OSApprovalRequest).filter_by(id=int(approval_id))
+        if tenant_id is not None:
+            query = query.filter(OSApprovalRequest.tenant_id == int(tenant_id))
+        row = query.first()
         if not row:
             return {"ok": False, "error": "승인 요청을 찾을 수 없습니다."}
         if row.status != "pending":
@@ -108,7 +122,19 @@ def decide_approval(approval_id: int, *, approve: bool, actor: str = "user") -> 
         row.status = target
         row.decided_at = now
         row.decided_by = actor
+        if row.entity_type == "ai_proposal":
+            from app.os.automation_models import OSAIActionProposal
+            proposal = db.query(OSAIActionProposal).filter(
+                OSAIActionProposal.id == int(row.entity_id),
+                OSAIActionProposal.tenant_id == int(row.tenant_id),
+            ).first()
+            if proposal:
+                proposal.status = "approved" if approve else "dismissed"
+                if not approve:
+                    proposal.resolved_at = now
+
         db.add(OSAuditEvent(
+            tenant_id=int(row.tenant_id),
             actor=actor,
             action=f"approval.{target}",
             entity_type="approval",
@@ -119,25 +145,34 @@ def decide_approval(approval_id: int, *, approve: bool, actor: str = "user") -> 
         return {"ok": True, "approval_id": row.id, "status": target}
 
 
-def get_pending_approvals(limit: int = 100) -> list[dict[str, Any]]:
+def get_pending_approvals(
+    limit: int = 100,
+    *,
+    tenant_id: int | None = None,
+) -> list[dict[str, Any]]:
     ensure_os_schema()
     now = datetime.utcnow()
     with get_db() as db:
         # expire stale approvals before returning the work queue
-        stale = db.query(OSApprovalRequest).filter(
+        stale_query = db.query(OSApprovalRequest).filter(
             OSApprovalRequest.status == "pending",
             OSApprovalRequest.expires_at.is_not(None),
             OSApprovalRequest.expires_at <= now,
-        ).all()
+        )
+        if tenant_id is not None:
+            stale_query = stale_query.filter(OSApprovalRequest.tenant_id == int(tenant_id))
+        stale = stale_query.all()
         for row in stale:
             row.status = "expired"
             row.decided_at = now
             row.decided_by = "system"
         if stale:
             db.commit()
+        pending_query = db.query(OSApprovalRequest).filter_by(status="pending")
+        if tenant_id is not None:
+            pending_query = pending_query.filter(OSApprovalRequest.tenant_id == int(tenant_id))
         rows = (
-            db.query(OSApprovalRequest)
-            .filter_by(status="pending")
+            pending_query
             .order_by(OSApprovalRequest.requested_at.asc())
             .limit(max(1, int(limit)))
             .all()
@@ -167,6 +202,7 @@ def execute_idempotent(
     approval_id: int | None = None,
     require_approval: bool = True,
     actor: str = "system",
+    tenant_id: int = DEFAULT_TENANT_ID,
 ) -> dict[str, Any]:
     """Execute one side effect exactly once for the logical payload.
 
@@ -179,7 +215,10 @@ def execute_idempotent(
     key = make_idempotency_key(action_type, entity_type, entity_id_s, payload)
 
     with get_db() as db:
-        existing = db.query(OSOperationExecution).filter_by(idempotency_key=key).first()
+        existing = db.query(OSOperationExecution).filter_by(
+            tenant_id=int(tenant_id),
+            idempotency_key=key,
+        ).first()
         if existing:
             try:
                 response = json.loads(existing.response_json or "{}")
@@ -198,7 +237,10 @@ def execute_idempotent(
         if require_approval:
             if not approval_id:
                 return {"ok": False, "error": "위험 작업에는 승인 ID가 필요합니다."}
-            approval = db.query(OSApprovalRequest).filter_by(id=int(approval_id)).first()
+            approval = db.query(OSApprovalRequest).filter_by(
+                id=int(approval_id),
+                tenant_id=int(tenant_id),
+            ).first()
             if not approval or approval.status != "approved":
                 return {"ok": False, "error": "승인되지 않은 작업입니다."}
             if approval.payload_hash != payload_hash(payload):
@@ -207,6 +249,7 @@ def execute_idempotent(
                 return {"ok": False, "error": "승인 유효시간이 만료되었습니다."}
 
         op = OSOperationExecution(
+            tenant_id=int(tenant_id),
             action_type=action_type,
             entity_type=entity_type,
             entity_id=entity_id_s,
@@ -232,6 +275,7 @@ def execute_idempotent(
                 op.error = f"{type(exc).__name__}: {exc}"
                 op.finished_at = datetime.utcnow()
                 db.add(OSAuditEvent(
+                    tenant_id=int(tenant_id),
                     actor=actor,
                     action="operation.failed",
                     entity_type=entity_type,
@@ -248,11 +292,15 @@ def execute_idempotent(
             op.response_json = response_json
             op.finished_at = datetime.utcnow()
         if approval_id:
-            approval = db.query(OSApprovalRequest).filter_by(id=int(approval_id)).first()
+            approval = db.query(OSApprovalRequest).filter_by(
+                id=int(approval_id),
+                tenant_id=int(tenant_id),
+            ).first()
             if approval and approval.status == "approved":
                 APPROVAL_STATES.require(approval.status, "consumed")
                 approval.status = "consumed"
         db.add(OSAuditEvent(
+            tenant_id=int(tenant_id),
             actor=actor,
             action="operation.succeeded",
             entity_type=entity_type,
