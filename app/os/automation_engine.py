@@ -231,12 +231,34 @@ def _stage_proposal(
             db.add(row)
             db.commit()
             db.refresh(row)
-        return {
-            "proposal_id": int(row.id),
-            "proposal_key": row.proposal_key,
-            "status": row.status,
-            "action_type": row.action_type,
-        }
+        proposal_id = int(row.id)
+        proposal_key = row.proposal_key
+        proposal_status = row.status
+        proposal_action_type = row.action_type
+
+    approval_id = None
+    approval_error = ""
+    if proposal_status == "approval_required":
+        from app.os.proposal_approval import SUPPORTED_PROPOSAL_ACTIONS, ensure_proposal_approval
+        if proposal_action_type in SUPPORTED_PROPOSAL_ACTIONS:
+            try:
+                approval = ensure_proposal_approval(
+                    tenant_id=int(tenant_id),
+                    proposal_id=proposal_id,
+                    requested_by="workflow",
+                )
+                approval_id = int(approval["approval_id"])
+            except Exception as exc:
+                approval_error = f"{type(exc).__name__}: {exc}"
+
+    return {
+        "proposal_id": proposal_id,
+        "proposal_key": proposal_key,
+        "status": proposal_status,
+        "action_type": proposal_action_type,
+        "approval_id": approval_id,
+        "approval_error": approval_error,
+    }
 
 
 def process_automation_event(
@@ -418,7 +440,7 @@ def create_ai_action_proposal(
             db.add(row)
             db.commit()
             db.refresh(row)
-        return {
+        result = {
             "id": int(row.id),
             "proposal_key": row.proposal_key,
             "source": row.source,
@@ -431,3 +453,18 @@ def create_ai_action_proposal(
             "status": row.status,
             "created_at": row.created_at,
         }
+
+    if result["status"] == "approval_required":
+        from app.os.proposal_approval import SUPPORTED_PROPOSAL_ACTIONS, ensure_proposal_approval
+        if result["action_type"] in SUPPORTED_PROPOSAL_ACTIONS:
+            try:
+                approval = ensure_proposal_approval(
+                    tenant_id=int(tenant_id),
+                    proposal_id=int(result["id"]),
+                    requested_by=str(source or "agent"),
+                )
+                result["approval_id"] = int(approval["approval_id"])
+                result["approval_status"] = str(approval["approval_status"])
+            except Exception as exc:
+                result["approval_error"] = f"{type(exc).__name__}: {exc}"
+    return result
