@@ -184,16 +184,26 @@ def orders(
         return result
 
 
-def approvals(tenant_id: int, *, limit: int = 100) -> list[dict[str, Any]]:
+def approvals(
+    tenant_id: int,
+    *,
+    status: str = "pending",
+    limit: int = 100,
+) -> list[dict[str, Any]]:
     ensure_os_schema()
     with get_db() as db:
+        query = db.query(OSApprovalRequest).filter(
+            OSApprovalRequest.tenant_id == int(tenant_id),
+        )
+        status_code = str(status or "pending").strip().lower()
+        if status_code == "actionable":
+            query = query.filter(OSApprovalRequest.status.in_(["pending", "approved"]))
+        elif status_code != "all":
+            query = query.filter(OSApprovalRequest.status == status_code)
+
         rows = (
-            db.query(OSApprovalRequest)
-            .filter(
-                OSApprovalRequest.tenant_id == int(tenant_id),
-                OSApprovalRequest.status == "pending",
-            )
-            .order_by(OSApprovalRequest.requested_at.asc())
+            query
+            .order_by(OSApprovalRequest.requested_at.asc(), OSApprovalRequest.id.asc())
             .limit(max(1, min(int(limit), 500)))
             .all()
         )
@@ -205,7 +215,10 @@ def approvals(tenant_id: int, *, limit: int = 100) -> list[dict[str, Any]]:
             "summary": row.summary,
             "risk_level": row.risk_level,
             "status": row.status,
+            "requested_by": row.requested_by,
+            "decided_by": row.decided_by,
             "requested_at": row.requested_at,
+            "decided_at": row.decided_at,
             "expires_at": row.expires_at,
         } for row in rows]
 
