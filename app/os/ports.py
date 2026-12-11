@@ -128,3 +128,51 @@ class MarketplaceMutationPort(Protocol):
 
     def publish(self, command: ListingPublishCommand) -> ListingPublishResult: ...
     def register_tracking(self, external_order_item_id: str, delivery_company: str, tracking_number: str) -> dict[str, Any]: ...
+
+
+@dataclass(frozen=True)
+class MarketplacePriceResult:
+    ok: bool
+    price_krw: int = 0
+    canonical_product_id: str = ""
+    raw: dict[str, Any] = field(default_factory=dict)
+    error: str = ""
+
+
+@dataclass(frozen=True)
+class MarketplaceMutationResult:
+    ok: bool
+    canonical_product_id: str = ""
+    raw: dict[str, Any] = field(default_factory=dict)
+    error: str = ""
+
+
+@runtime_checkable
+class MarketplaceAdapterPort(Protocol):
+    """Canonical marketplace contract used by Commerce OS domain services.
+
+    Marketplace-specific URLs, identifiers and payload envelopes stay behind this
+    boundary. Domain code deals only with canonical commands/results.
+    """
+
+    platform: str
+    account_key: str
+
+    def publish(self, command: ListingPublishCommand) -> ListingPublishResult: ...
+    def collect_orders(self, *, hours_back: int = 24, limit: int = 100) -> list[dict[str, Any]]: ...
+    def get_current_price(self, external_product_id: str) -> MarketplacePriceResult: ...
+    def update_price(self, external_product_id: str, price_krw: int) -> MarketplaceMutationResult: ...
+    def update_stock(
+        self,
+        external_product_id: str,
+        quantity: int,
+        *,
+        external_item_id: str = "",
+    ) -> MarketplaceMutationResult: ...
+    def register_tracking(
+        self,
+        external_order_id: str,
+        external_order_item_id: str,
+        delivery_company: str,
+        tracking_number: str,
+    ) -> MarketplaceMutationResult: ...
