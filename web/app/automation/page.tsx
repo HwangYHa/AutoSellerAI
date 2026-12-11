@@ -16,6 +16,7 @@ export default async function AutomationPage() {
         <article className="metricCard"><span>Scheduler</span><strong>{data.metrics.scheduler_rules}</strong><small>{data.metrics.enabled_schedulers} enabled</small></article>
         <article className="metricCard"><span>Action Proposal</span><strong>{data.metrics.action_proposals}</strong><small>AI/Workflow 제안</small></article>
         <article className="metricCard"><span>승인 대기</span><strong>{data.metrics.pending_approvals}</strong><small>외부 변경 전 검토</small></article>
+        <article className="metricCard"><span>Workflow Runs</span><strong>{data.metrics.workflow_runs}</strong><small>실패 {data.metrics.failed_runs} · 부분 {data.metrics.partial_runs}</small></article>
       </section>
 
       <section className="panel">
@@ -73,6 +74,33 @@ export default async function AutomationPage() {
                   </td>
                 </tr>
               ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="panel tablePanel" style={{marginTop: 18}}>
+        <div className="panelHead">
+          <h2>Workflow Run History</h2>
+          <span className="muted">Event → Rule → Action 실행 추적</span>
+        </div>
+        <div className="tableWrap">
+          <table>
+            <thead><tr><th>Run</th><th>Rule</th><th>Event</th><th>Source</th><th>상태</th><th>Actions</th><th>오류</th><th>시작</th></tr></thead>
+            <tbody>
+              {data.runs.map((row) => (
+                <tr key={row.id}>
+                  <td className="mono">#{row.id}</td>
+                  <td><strong>{row.rule_name || "삭제된 Rule"}</strong><small className="cellSub">{row.rule_id ? `rule #${row.rule_id}` : "rule removed"}</small></td>
+                  <td className="mono">{row.event_type}</td>
+                  <td className="mono">{row.source_event_id || "manual"}</td>
+                  <td><span className={row.status === "succeeded" ? "statePill" : "riskPill"}>{row.status}</span></td>
+                  <td>{row.action_count}</td>
+                  <td className={row.error ? "dangerText" : ""}>{row.error || "—"}</td>
+                  <td className="mono">{new Date(row.started_at).toLocaleString("ko-KR")}</td>
+                </tr>
+              ))}
+              {!data.runs.length ? <tr><td colSpan={8} className="emptyCell">아직 Workflow 실행 이력이 없습니다.</td></tr> : null}
             </tbody>
           </table>
         </div>
