@@ -1,15 +1,19 @@
 """Tenant-safe operational read models for Commerce OS v4."""
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import func
 
 from app.db import get_db
+from app.os.commerce_automation_models import OSInventoryAutomationState
+from app.os.commerce_ops_models import OSInventoryPolicy
 from app.os.models import (
     OSFulfillment,
     OSListing,
     OSProduct,
+    OSSettlementLine,
     OSSalesOrder,
     OSSalesOrderItem,
     OSSupplierOffer,
@@ -214,3 +218,222 @@ def pricing_board(tenant_id: int, *, limit: int = 300) -> dict[str, Any]:
             },
             "items": items,
         }
+
+
+
+def inventory_board(tenant_id: int, *, limit: int = 300) -> dict[str, Any]:
+    """Return tenant-safe supplier stock and automation state per master product."""
+    ensure_os_schema()
+    tid = int(tenant_id)
+    stale_before = datetime.utcnow() - timedelta(hours=72)
+
+    with get_db() as db:
+        products = (
+            db.query(OSProduct)
+            .filter(
+                OSProduct.tenant_id == tid,
+                OSProduct.status != "archived",
+            )
+            .order_by(OSProduct.updated_at.desc(), OSProduct.id.desc())
+            .limit(max(1, min(int(limit), 500)))
+            .all()
+        )
+
+        metrics = {
+            "products": len(products),
+            "known_stock": 0,
+            "unknown_stock": 0,
+            "low_stock": 0,
+            "sold_out": 0,
+            "stale": 0,
+            "auto_sold_out": 0,
+        }
+        items: list[dict[str, Any]] = []
+
+        for product in products:
+            offers = (
+                db.query(OSSupplierOffer)
+                .filter(
+                    OSSupplierOffer.product_id == int(product.id),
+                    OSSupplierOffer.status == "active",
+                )
+                .order_by(OSSupplierOffer.supply_price_krw.asc(), OSSupplierOffer.id.asc())
+                .all()
+            )
+            policy = db.query(OSInventoryPolicy).filter_by(product_id=int(product.id)).first()
+            state = db.query(OSInventoryAutomationState).filter_by(product_id=int(product.id)).first()
+            listings = db.query(OSListing).filter(
+                OSListing.tenant_id == tid,
+                OSListing.product_id == int(product.id),
+                OSListing.status.in_(["active", "paused"]),
+            ).all()
+
+            known_stocks = [int(x.stock_qty) for x in offers if x.stock_qty is not None]
+            observed_stock = max(known_stocks) if known_stocks else None
+            latest_sync = max(
+                (x.last_synced_at for x in offers if x.last_synced_at is not None),
+                default=None,
+            )
+            safety_stock = int(policy.safety_stock or 0) if policy else 0
+            reserved_qty = int(policy.reserved_qty or 0) if policy else 0
+            threshold = safety_stock + reserved_qty
+            is_stale = bool(latest_sync is None or latest_sync < stale_before)
+
+            if observed_stock is None:
+                risk = "UNKNOWN"
+                metrics["unknown_stock"] += 1
+            elif observed_stock <= 0:
+                risk = "SOLD_OUT"
+                metrics["known_stock"] += 1
+                metrics["sold_out"] += 1
+            elif observed_stock <= threshold:
+                risk = "LOW"
+                metrics["known_stock"] += 1
+                metrics["low_stock"] += 1
+            elif is_stale:
+                risk = "STALE"
+                metrics["known_stock"] += 1
+                metrics["stale"] += 1
+            else:
+                risk = "OK"
+                metrics["known_stock"] += 1
+
+            auto_sold_out = bool(state.auto_sold_out) if state else False
+            if auto_sold_out:
+                metrics["auto_sold_out"] += 1
+
+            best_offer = next((x for x in offers if int(x.supply_price_krw or 0) > 0), None)
+            items.append({
+                "product_id": int(product.id),
+                "sku": str(product.sku or ""),
+                "product_name": str(product.name or ""),
+                "product_status": str(product.status or ""),
+                "product_type": str(product.product_type or ""),
+                "observed_stock": observed_stock,
+                "safety_stock": safety_stock,
+                "reserved_qty": reserved_qty,
+                "sellable_stock": (
+                    max(0, observed_stock - reserved_qty)
+                    if observed_stock is not None
+                    else None
+                ),
+                "offer_count": len(offers),
+                "best_supply_price_krw": int(best_offer.supply_price_krw or 0) if best_offer else 0,
+                "best_shipping_fee_krw": int(best_offer.shipping_fee_krw or 0) if best_offer else 0,
+                "active_listing_count": sum(1 for x in listings if x.status == "active"),
+                "paused_listing_count": sum(1 for x in listings if x.status == "paused"),
+                "auto_soldout_enabled": bool(policy.auto_soldout) if policy else False,
+                "sellable": bool(policy.sellable) if policy else True,
+                "auto_sold_out": auto_sold_out,
+                "low_stock_confirmations": int(state.low_stock_confirmations or 0) if state else 0,
+                "restock_confirmations": int(state.restock_confirmations or 0) if state else 0,
+                "last_action": str(state.last_action or "") if state else "",
+                "last_error": str(state.last_error or "") if state else "",
+                "last_checked_at": state.last_checked_at if state else None,
+                "offer_last_synced_at": latest_sync,
+                "risk": risk,
+            })
+
+        return {
+            "metrics": metrics,
+            "freshness_hours": 72,
+            "items": items,
+        }
+
+
+def settlement_board(tenant_id: int, *, limit: int = 300) -> dict[str, Any]:
+    """Return the canonical tenant P&L ledger and exact accumulated costs."""
+    ensure_os_schema()
+    tid = int(tenant_id)
+
+    with get_db() as db:
+        rows = (
+            db.query(OSSettlementLine, OSSalesOrderItem, OSSalesOrder)
+            .join(OSSalesOrderItem, OSSalesOrderItem.id == OSSettlementLine.order_item_id)
+            .join(OSSalesOrder, OSSalesOrder.id == OSSalesOrderItem.order_id)
+            .filter(
+                OSSettlementLine.tenant_id == tid,
+                OSSalesOrder.tenant_id == tid,
+            )
+            .order_by(OSSettlementLine.updated_at.desc(), OSSettlementLine.id.desc())
+            .limit(max(1, min(int(limit), 500)))
+            .all()
+        )
+
+        totals = {
+            "lines": len(rows),
+            "gross_revenue_krw": 0,
+            "supply_cost_krw": 0,
+            "platform_fee_krw": 0,
+            "shipping_cost_krw": 0,
+            "ad_cost_krw": 0,
+            "return_cost_krw": 0,
+            "tax_cost_krw": 0,
+            "net_profit_krw": 0,
+            "settled_lines": 0,
+            "provisional_lines": 0,
+        }
+        items: list[dict[str, Any]] = []
+
+        for line, item, order in rows:
+            gross = int(line.gross_revenue_krw or 0)
+            supply = int(line.supply_cost_krw or 0)
+            fee = int(line.platform_fee_krw or 0)
+            shipping = int(line.shipping_cost_krw or 0)
+            ad = int(line.ad_cost_krw or 0)
+            returns = int(line.return_cost_krw or 0)
+            tax = int(line.tax_cost_krw or 0)
+            profit = int(line.net_profit_krw or 0)
+            margin_rate = (profit / gross) if gross > 0 else 0.0
+
+            totals["gross_revenue_krw"] += gross
+            totals["supply_cost_krw"] += supply
+            totals["platform_fee_krw"] += fee
+            totals["shipping_cost_krw"] += shipping
+            totals["ad_cost_krw"] += ad
+            totals["return_cost_krw"] += returns
+            totals["tax_cost_krw"] += tax
+            totals["net_profit_krw"] += profit
+            if line.status == "settled":
+                totals["settled_lines"] += 1
+            else:
+                totals["provisional_lines"] += 1
+
+            items.append({
+                "settlement_line_id": int(line.id),
+                "order_item_id": int(item.id),
+                "platform": str(line.platform or order.platform or ""),
+                "external_order_id": str(order.external_order_id or ""),
+                "external_item_id": str(item.external_item_id or ""),
+                "product_name": str(item.product_name or ""),
+                "quantity": max(1, int(item.quantity or 1)),
+                "status": str(line.status or ""),
+                "gross_revenue_krw": gross,
+                "supply_cost_krw": supply,
+                "platform_fee_krw": fee,
+                "shipping_cost_krw": shipping,
+                "ad_cost_krw": ad,
+                "return_cost_krw": returns,
+                "tax_cost_krw": tax,
+                "net_profit_krw": profit,
+                "margin_rate": margin_rate,
+                "settled_at": line.settled_at,
+                "updated_at": line.updated_at,
+            })
+
+        gross_total = int(totals["gross_revenue_krw"])
+        totals["margin_rate"] = (
+            int(totals["net_profit_krw"]) / gross_total
+            if gross_total > 0
+            else 0.0
+        )
+        totals["total_cost_krw"] = (
+            int(totals["supply_cost_krw"])
+            + int(totals["platform_fee_krw"])
+            + int(totals["shipping_cost_krw"])
+            + int(totals["ad_cost_krw"])
+            + int(totals["return_cost_krw"])
+            + int(totals["tax_cost_krw"])
+        )
+
+        return {"metrics": totals, "items": items}
