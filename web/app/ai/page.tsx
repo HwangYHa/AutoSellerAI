@@ -1,5 +1,6 @@
 import { PageShell } from "@/components/page-shell";
 import { commerceGet, type AIOperationsBoard } from "@/lib/api";
+import { AgentPanel } from "./agent-panel";
 
 export default async function AIOperationsPage() {
   const data = await commerceGet<AIOperationsBoard>("/ai/operations");
@@ -17,7 +18,9 @@ export default async function AIOperationsPage() {
         <article className="metricCard"><span>실패 Tasks</span><strong>{data.metrics.failed_tasks}</strong><small>운영 관제</small></article>
       </section>
 
-      <section className="panel">
+      <AgentPanel />
+
+      <section className="panel" style={{marginTop: 18}}>
         <div className="panelHead">
           <div><span className="eyebrow">AI PROVIDERS</span><h2>Provider 상태</h2></div>
         </div>

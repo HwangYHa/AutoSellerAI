@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from app.notify.events import EventType, NotifyLevel, notify
+from app.os.domain_events import emit_workflow_event
 from app.pricing.approval_queue import sync_approval_queue
 from app.pricing.service import get_policy, load_price_rows
 from app.pricing.supply_monitor import rebuild_supplier_mappings, refresh_supplier_prices
@@ -39,6 +41,31 @@ def run_pricing_watch(*, max_supplier_items: int = 500, live: bool = True) -> di
             event_type=EventType.PRICE_MARGIN_ALERT,
         )
 
+    bucket = datetime.utcnow().strftime("%Y%m%d%H")
+    workflow = emit_workflow_event(
+        workflow_event_type="pricing.watch.completed",
+        aggregate_type="pricing_watch",
+        aggregate_id=bucket,
+        facts={
+            "market_rows": len(rows),
+            "pending": int(queue.get("pending") or 0),
+            "created": int(queue.get("created") or 0),
+            "escalated": int(queue.get("escalated") or 0),
+            "resolved": int(queue.get("resolved") or 0),
+            "critical": len(critical),
+            "high": len(high),
+            "warning": len(warning),
+            "target_margin_rate": float(policy.target_margin_rate),
+            "remote_price_mutations": 0,
+        },
+        event_key=(
+            f"workflow:pricing-watch:{bucket}:"
+            f"{int(queue.get('pending') or 0)}:{int(queue.get('created') or 0)}:"
+            f"{int(queue.get('escalated') or 0)}:{int(queue.get('resolved') or 0)}:"
+            f"{len(critical)}:{len(high)}:{len(warning)}"
+        ),
+    )
+
     return {
         "ok": True,
         "remote_price_mutations": 0,
@@ -47,4 +74,5 @@ def run_pricing_watch(*, max_supplier_items: int = 500, live: bool = True) -> di
         "market_rows": len(rows),
         "approval_queue": queue,
         "notification_sent": bool(notified),
+        "workflow_event": workflow,
     }

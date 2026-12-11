@@ -400,3 +400,34 @@ export type AIOperationsBoard = {
     settlement: Record<string, number>;
   };
 };
+
+
+export type RoadmapBoard = {
+  overall_percent: number;
+  updated_at: string;
+  completed_phases: number;
+  phase_count: number;
+  phases: Array<{
+    key: string;
+    name: string;
+    weight: number;
+    completion: number;
+    status: string;
+    done: string[];
+    remaining: string[];
+  }>;
+  next_tasks: Array<{ phase: string; task: string }>;
+  note: string;
+};
+
+
+export type AgentQueryResult = {
+  ok: boolean;
+  intent: string;
+  query: string;
+  answer: string;
+  rows: Array<Record<string, unknown>>;
+  proposals: AIActionProposal[];
+  requires_approval: boolean;
+  grounded_on: string[];
+};

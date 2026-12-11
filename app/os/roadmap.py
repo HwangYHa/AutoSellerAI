@@ -1,0 +1,126 @@
+"""Engineering roadmap exposed by Commerce OS for project monitoring.
+
+Percentages are weighted engineering completion estimates, not business KPIs.
+Update this file whenever a milestone materially changes.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+
+ROADMAP_UPDATED_AT = "2026-12-11"
+
+_PHASES: tuple[dict[str, Any], ...] = (
+    {
+        "key": "architecture",
+        "name": "Commerce OS 아키텍처 기반",
+        "weight": 12,
+        "completion": 100,
+        "status": "complete",
+        "done": ["PostgreSQL source of truth", "Modular Monolith", "tenant foundation"],
+        "remaining": [],
+    },
+    {
+        "key": "migration_runtime",
+        "name": "실데이터 마이그레이션·Runtime",
+        "weight": 10,
+        "completion": 100,
+        "status": "complete",
+        "done": ["SQLite→PostgreSQL", "Alembic", "runtime health ready", "Docker CI"],
+        "remaining": [],
+    },
+    {
+        "key": "integration_fabric",
+        "name": "Adapter·Outbox·Queue 실행망",
+        "weight": 10,
+        "completion": 100,
+        "status": "complete",
+        "done": ["Marketplace Adapter", "Transactional Outbox", "domain queues", "dangerous isolation"],
+        "remaining": [],
+    },
+    {
+        "key": "commerce_domains",
+        "name": "상품·주문·발주·배송·가격·재고·정산",
+        "weight": 14,
+        "completion": 90,
+        "status": "in_progress",
+        "done": ["canonical product/order", "fulfillment", "inventory", "pricing", "P&L ledger"],
+        "remaining": ["claims end-to-end state machine", "tracking command full migration"],
+    },
+    {
+        "key": "web_console",
+        "name": "Next.js 운영 콘솔 전환",
+        "weight": 10,
+        "completion": 85,
+        "status": "in_progress",
+        "done": ["overview", "products", "orders", "fulfillment", "inventory", "pricing", "settlement", "operations"],
+        "remaining": ["approval execution UX", "detail drawers", "bulk actions", "Streamlit retirement plan"],
+    },
+    {
+        "key": "automation",
+        "name": "Workflow·도메인 이벤트 자동화",
+        "weight": 10,
+        "completion": 95,
+        "status": "in_progress",
+        "done": ["WHEN/IF/THEN rules", "safe task boundary", "state events", "inventory/settlement/pricing events"],
+        "remaining": ["order/claim event coverage", "workflow run history UI"],
+    },
+    {
+        "key": "ai_operations",
+        "name": "AI Operations Agent",
+        "weight": 10,
+        "completion": 65,
+        "status": "in_progress",
+        "done": ["operational insights", "action proposals", "grounded natural-language query v1"],
+        "remaining": ["LLM planner abstraction", "proposal→approval conversion", "multi-turn context"],
+    },
+    {
+        "key": "security_saas",
+        "name": "상용 SaaS 보안·인증·권한",
+        "weight": 8,
+        "completion": 35,
+        "status": "in_progress",
+        "done": ["tenant/account schema", "credential references", "control token"],
+        "remaining": ["real user auth", "RBAC", "tenant uniqueness migration", "secret manager", "PII encryption"],
+    },
+    {
+        "key": "resilience",
+        "name": "관측성·백업·복구·장애대응",
+        "weight": 8,
+        "completion": 55,
+        "status": "in_progress",
+        "done": ["health checks", "audit/state history", "retry/dead outbox", "CI runtime smoke"],
+        "remaining": ["OpenTelemetry/Sentry", "PostgreSQL backup/restore drill", "DLQ operator recovery UX"],
+    },
+    {
+        "key": "release",
+        "name": "성능·QA·상용 출시",
+        "weight": 8,
+        "completion": 20,
+        "status": "planned",
+        "done": ["automated pytest/CI baseline"],
+        "remaining": ["load tests", "E2E marketplace sandbox tests", "billing/plan enforcement", "docs/onboarding", "production deployment"],
+    },
+)
+
+
+def get_roadmap() -> dict[str, Any]:
+    weighted = sum(float(row["weight"]) * float(row["completion"]) / 100.0 for row in _PHASES)
+    total_weight = sum(float(row["weight"]) for row in _PHASES) or 100.0
+    overall = round(weighted / total_weight * 100.0, 1)
+    phases = [dict(row) for row in _PHASES]
+    remaining = [
+        {"phase": row["name"], "task": task}
+        for row in phases
+        for task in row["remaining"]
+    ]
+    next_tasks = remaining[:8]
+    return {
+        "overall_percent": overall,
+        "updated_at": ROADMAP_UPDATED_AT,
+        "completed_phases": sum(1 for row in phases if row["completion"] >= 100),
+        "phase_count": len(phases),
+        "phases": phases,
+        "next_tasks": next_tasks,
+        "note": "가중 엔지니어링 완성도 추정치이며 매출/사업 성과 지표가 아닙니다.",
+    }

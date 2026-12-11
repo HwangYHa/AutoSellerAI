@@ -1,10 +1,13 @@
 import { PageShell } from "@/components/page-shell";
-import { commerceGet, type Overview } from "@/lib/api";
+import { commerceGet, type Overview, type RoadmapBoard } from "@/lib/api";
 
 const won = new Intl.NumberFormat("ko-KR");
 
 export default async function OverviewPage() {
-  const data = await commerceGet<Overview>("/overview");
+  const [data, roadmap] = await Promise.all([
+    commerceGet<Overview>("/overview"),
+    commerceGet<RoadmapBoard>("/roadmap"),
+  ]);
   const metrics = [
     ["통합 상품", won.format(data.metrics.products), "현재 운영 상품"],
     ["판매중 Listing", won.format(data.metrics.active_listings), "쿠팡·스마트스토어"],
@@ -55,6 +58,51 @@ export default async function OverviewPage() {
             <span>DB</span><i>→</i><span>Outbox</span><i>→</i><span>Queue</span><i>→</i><span>Worker</span>
           </div>
         </article>
+      </section>
+
+      <section className="panel roadmapPanel" style={{marginTop: 18}}>
+        <div className="panelHead">
+          <div>
+            <span className="eyebrow">BUILD PROGRESS</span>
+            <h2>AutoSellerAI 개발 진행률</h2>
+          </div>
+          <strong className="roadmapPercent">{roadmap.overall_percent.toFixed(1)}%</strong>
+        </div>
+        <div className="progressTrack" aria-label="AutoSellerAI 개발 진행률">
+          <div className="progressFill" style={{width: `${roadmap.overall_percent}%`}} />
+        </div>
+        <div className="roadmapSummary">
+          <span>{roadmap.completed_phases}/{roadmap.phase_count} 단계 완료</span>
+          <span>기준일 {roadmap.updated_at}</span>
+          <span>{roadmap.note}</span>
+        </div>
+
+        <div className="roadmapGrid">
+          {roadmap.phases.map((phase) => (
+            <article className="roadmapPhase" key={phase.key}>
+              <div className="roadmapPhaseHead">
+                <strong>{phase.name}</strong>
+                <span className={phase.completion >= 100 ? "statePill" : "riskPill"}>
+                  {phase.completion}%
+                </span>
+              </div>
+              <div className="miniProgressTrack">
+                <div className="miniProgressFill" style={{width: `${phase.completion}%`}} />
+              </div>
+              <small>{phase.remaining[0] ? `다음: ${phase.remaining[0]}` : "완료"}</small>
+            </article>
+          ))}
+        </div>
+
+        <div className="nextTaskBox">
+          <span className="eyebrow">NEXT WORK</span>
+          {roadmap.next_tasks.slice(0, 6).map((item, index) => (
+            <div key={`${item.phase}:${item.task}`}>
+              <b>{index + 1}</b>
+              <span><strong>{item.phase}</strong> · {item.task}</span>
+            </div>
+          ))}
+        </div>
       </section>
     </PageShell>
   );

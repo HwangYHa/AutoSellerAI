@@ -29,6 +29,7 @@ def test_command_routes_keep_dangerous_actions_isolated():
     assert command_route("marketplace.price.update") == ("marketplace_command", "pricing")
     assert command_route("marketplace.stock.update") == ("marketplace_command", "inventory")
     assert command_route("marketplace.tracking.register") == ("marketplace_command", "fulfillment")
+    assert command_route("automation.event.evaluate") == ("automation_event", "automation")
 
 
 def test_stage_command_is_durable_and_idempotent_by_event_key():
@@ -161,6 +162,14 @@ def test_transition_status_writes_domain_row_and_audit_event_atomically():
         )
         assert event is not None
         assert event.actor == "pytest"
+        workflow_events = db.query(OSOutboxEvent).filter_by(
+            event_type="automation.event.evaluate",
+            aggregate_type="product",
+            aggregate_id=str(product_id),
+        ).all()
+        assert workflow_events
+        for workflow_event in workflow_events:
+            db.delete(workflow_event)
         db.delete(event)
         db.delete(product)
         db.commit()

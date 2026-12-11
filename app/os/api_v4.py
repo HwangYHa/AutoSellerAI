@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from app.db import get_db
 from app.integrations.marketplaces import list_marketplace_adapters
+from app.os.ai_agent import query_operations_agent
 from app.os.approvals import decide_approval
 from app.os.automation_engine import (
     process_automation_event,
@@ -22,6 +23,7 @@ from app.os.control_center_read_model import (
 from app.os.commands import COMMAND_ROUTES, stage_command
 from app.os.models import OSApprovalRequest
 from app.os.live_ops_read_model import fulfillment_board, inventory_board, pricing_board, settlement_board
+from app.os.roadmap import get_roadmap
 from app.os.read_model_v4 import (
     approvals,
     jobs,
@@ -95,6 +97,11 @@ class WorkflowEventRequest(BaseModel):
     facts: dict[str, Any] = Field(default_factory=dict)
 
 
+class AIAgentQueryRequest(BaseModel):
+    query: str
+    limit: int = Field(default=20, ge=1, le=50)
+
+
 def tenant_id(
     x_autoseller_tenant: int | None = Header(
         default=None,
@@ -136,6 +143,14 @@ def meta(tid: int = Depends(tenant_id)) -> ApiMeta:
 @router.get("/overview")
 def get_overview(tid: int = Depends(tenant_id)) -> dict[str, Any]:
     return overview(tid)
+
+
+@router.get("/roadmap")
+def roadmap(tid: int = Depends(tenant_id)) -> dict[str, Any]:
+    # Tenant dependency intentionally applies authentication/tenant validation
+    # even though the engineering roadmap itself is repository-global.
+    _ = tid
+    return get_roadmap()
 
 
 @router.get("/products")
@@ -279,6 +294,21 @@ def get_integrations(tid: int = Depends(tenant_id)) -> dict[str, Any]:
 @router.get("/ai/operations")
 def get_ai_operations(tid: int = Depends(tenant_id)) -> dict[str, Any]:
     return ai_operations_board(tid)
+
+
+@router.post("/ai/agent/query")
+def query_ai_agent(
+    body: AIAgentQueryRequest,
+    tid: int = Depends(tenant_id),
+) -> dict[str, Any]:
+    try:
+        return query_operations_agent(
+            tenant_id=tid,
+            query=body.query,
+            limit=body.limit,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.get("/approvals")

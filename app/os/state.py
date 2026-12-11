@@ -109,18 +109,38 @@ def transition_status(
     machine.require(current, target)
     setattr(row, "status", target)
 
+    from app.os.domain_events import stage_workflow_event
     from app.os.outbox import record_state_transition
     from app.os.saas_models import DEFAULT_TENANT_ID
 
-    record_state_transition(
+    tenant_id = int(getattr(row, "tenant_id", DEFAULT_TENANT_ID) or DEFAULT_TENANT_ID)
+    entity_id = str(getattr(row, "id", ""))
+    transition = record_state_transition(
         db,
-        tenant_id=int(getattr(row, "tenant_id", DEFAULT_TENANT_ID) or DEFAULT_TENANT_ID),
+        tenant_id=tenant_id,
         entity_type=entity_type,
-        entity_id=str(getattr(row, "id", "")),
+        entity_id=entity_id,
         from_state=current,
         to_state=target,
         reason=reason,
         actor=actor,
         metadata=metadata or {},
+    )
+    stage_workflow_event(
+        db,
+        tenant_id=tenant_id,
+        workflow_event_type=f"{entity_type}.state.changed",
+        aggregate_type=entity_type,
+        aggregate_id=entity_id,
+        facts={
+            "entity_type": entity_type,
+            "entity_id": entity_id,
+            "from_state": current,
+            "to_state": target,
+            "reason": reason,
+            "actor": actor,
+            "metadata": metadata or {},
+        },
+        event_key=f"workflow:state-transition:{transition.id}",
     )
     return target
