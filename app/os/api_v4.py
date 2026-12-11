@@ -314,10 +314,11 @@ def query_ai_agent(
 
 @router.get("/approvals")
 def get_approvals(
+    status: str = Query(default="pending"),
     limit: int = Query(default=100, ge=1, le=500),
     tid: int = Depends(tenant_id),
 ) -> dict[str, Any]:
-    rows = approvals(tid, limit=limit)
+    rows = approvals(tid, status=status, limit=limit)
     return CollectionResponse(items=rows, count=len(rows), limit=limit).model_dump()
 
 
