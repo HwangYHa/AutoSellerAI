@@ -225,3 +225,50 @@ def test_marketplace_worker_blocks_payload_tampering_before_adapter_call(monkeyp
             assert approval.status == "approved"
     finally:
         _cleanup(proposal_id, approval_id)
+
+
+
+def test_marketplace_worker_blocks_action_type_reuse(monkeypatch):
+    proposal = _create_price_proposal(price_krw=22900)
+    proposal_id = int(proposal["id"])
+    approval_id = int(proposal["approval_id"])
+    calls: list[str] = []
+
+    class FakeAdapter:
+        def update_stock(self, external_product_id: str, quantity: int, *, external_item_id: str = ""):
+            calls.append("update_stock")
+            return SimpleNamespace(
+                ok=True,
+                canonical_product_id=external_product_id,
+                raw={},
+                error="",
+            )
+
+    monkeypatch.setattr(
+        "app.integrations.marketplaces.get_marketplace_adapter",
+        lambda platform, account_key="default": FakeAdapter(),
+    )
+
+    try:
+        assert decide_approval(
+            approval_id,
+            approve=True,
+            actor="pytest",
+            tenant_id=1,
+        )["ok"] is True
+
+        worker = _task_callable("marketplace_command")
+        reused_for_different_action = {
+            **proposal["payload"],
+            "quantity": 3,
+            "approval_id": approval_id,
+            "_tenant_id": 1,
+            "_command_event_type": "marketplace.stock.update",
+        }
+
+        with pytest.raises(RuntimeError, match="승인한 작업 유형과 실행할 작업 유형이 다릅니다"):
+            worker(reused_for_different_action)
+
+        assert calls == []
+    finally:
+        _cleanup(proposal_id, approval_id)
