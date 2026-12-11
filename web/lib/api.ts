@@ -5,6 +5,32 @@ const baseUrl =
 const tenantId = process.env.AUTOSELLER_TENANT_ID ?? "1";
 const token = process.env.SELLER_API_TOKEN ?? "";
 
+export async function commerceWrite<T>(
+  path: string,
+  body: unknown,
+  method: "POST" | "PUT" = "POST",
+): Promise<T> {
+  const headers: Record<string, string> = {
+    "X-AutoSeller-Tenant": tenantId,
+    "Content-Type": "application/json",
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const response = await fetch(`${baseUrl}/api/v4${path}`, {
+    method,
+    headers,
+    body: JSON.stringify(body),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error(`Commerce API ${response.status}: ${detail.slice(0, 500)}`);
+  }
+  return (await response.json()) as T;
+}
+
 export async function commerceGet<T>(path: string): Promise<T> {
   const headers: Record<string, string> = {
     "X-AutoSeller-Tenant": tenantId,
@@ -257,4 +283,120 @@ export type SettlementBoard = {
     settled_at: string | null;
     updated_at: string;
   }>;
+};
+
+
+export type AutomationBoard = {
+  metrics: {
+    workflow_rules: number;
+    enabled_rules: number;
+    scheduler_rules: number;
+    enabled_schedulers: number;
+    action_proposals: number;
+    pending_approvals: number;
+  };
+  rules: Array<{
+    id: number;
+    name: string;
+    description: string;
+    trigger_type: string;
+    conditions: Array<Record<string, unknown>>;
+    actions: Array<Record<string, unknown>>;
+    risk_mode: string;
+    enabled: boolean;
+    priority: number;
+    trigger_count: number;
+    last_triggered_at: string | null;
+    last_result: Record<string, unknown>;
+    updated_at: string;
+  }>;
+  schedulers: Array<{
+    id: number;
+    task_type: string;
+    enabled: boolean;
+    interval_minutes: number;
+    queue_name: string;
+    payload: Record<string, unknown>;
+    description: string;
+    last_enqueued_at: string | null;
+    scope: string;
+  }>;
+  proposals: AIActionProposal[];
+};
+
+export type IntegrationBoard = {
+  metrics: {
+    marketplaces: number;
+    marketplaces_configured: number;
+    suppliers: number;
+    suppliers_configured: number;
+  };
+  marketplaces: Array<{
+    id: number | null;
+    platform: string;
+    account_key: string;
+    display_name: string;
+    status: string;
+    configured: boolean;
+    credentials_ref: string;
+    capabilities: string[];
+    last_checked_at: string | null;
+    source: string;
+  }>;
+  suppliers: Array<{
+    id: number | null;
+    supplier_id: number;
+    code: string;
+    name: string;
+    account_key: string;
+    status: string;
+    configured: boolean;
+    connection_status: string;
+    capabilities: string[];
+    last_checked_at: string | null;
+    source: string;
+  }>;
+};
+
+export type AIActionProposal = {
+  id: number;
+  proposal_key: string;
+  source: string;
+  title: string;
+  summary: string;
+  action_type: string;
+  payload: Record<string, unknown>;
+  evidence: Record<string, unknown>;
+  risk_level: string;
+  status: string;
+  created_at: string;
+};
+
+export type AIOperationsBoard = {
+  providers: {
+    claude_configured: boolean;
+    openai_configured: boolean;
+    image_ai_enabled: boolean;
+  };
+  metrics: {
+    insights: number;
+    critical: number;
+    warnings: number;
+    proposals: number;
+    pending_approvals: number;
+    failed_tasks: number;
+  };
+  insights: Array<{
+    severity: string;
+    code: string;
+    title: string;
+    detail: string;
+    count: number;
+  }>;
+  proposals: AIActionProposal[];
+  snapshot: {
+    inventory: Record<string, number>;
+    pricing: Record<string, number>;
+    settlement: Record<string, number>;
+  };
 };
