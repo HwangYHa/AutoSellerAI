@@ -154,8 +154,9 @@ def test_v4_automation_integrations_and_ai_operations_contracts():
     automation = client.get("/api/v4/automation")
     assert automation.status_code == 200
     abody = automation.json()
-    assert set(abody) == {"metrics", "rules", "schedulers", "proposals"}
+    assert set(abody) == {"metrics", "rules", "schedulers", "proposals", "runs"}
     assert "workflow_rules" in abody["metrics"]
+    assert "workflow_runs" in abody["metrics"]
 
     integrations = client.get("/api/v4/integrations")
     assert integrations.status_code == 200
