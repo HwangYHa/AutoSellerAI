@@ -160,6 +160,8 @@ def command_listing_publish(
     approval = _require_tenant_approval(approval_id, tid)
     if approval.action_type != "marketplace.publish":
         raise HTTPException(status_code=409, detail="상품등록 승인 요청이 아닙니다.")
+    if approval.status != "approved":
+        raise HTTPException(status_code=409, detail=f"승인 완료 후 실행할 수 있습니다: {approval.status}")
     result = stage_command(
         tenant_id=tid,
         event_type="marketplace.listing.publish",
@@ -179,6 +181,8 @@ def command_supplier_order(
     approval = _require_tenant_approval(approval_id, tid)
     if approval.action_type != "supplier.order":
         raise HTTPException(status_code=409, detail="공급처 발주 승인 요청이 아닙니다.")
+    if approval.status != "approved":
+        raise HTTPException(status_code=409, detail=f"승인 완료 후 실행할 수 있습니다: {approval.status}")
     result = stage_command(
         tenant_id=tid,
         event_type="supplier.order.create",
