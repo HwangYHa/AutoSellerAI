@@ -248,40 +248,92 @@ def _task_callable(task_type: str) -> Callable[[dict[str, Any]], Any]:
     if task_type == "marketplace_command":
         def execute_marketplace_command(payload: dict[str, Any]) -> Any:
             from app.integrations.marketplaces import get_marketplace_adapter
+            from app.os.approvals import execute_idempotent
+            from app.os.proposal_approval import mark_proposal_executed
+
             event_type = str(payload.get("_command_event_type") or "")
-            platform = str(payload.get("platform") or "").lower()
-            account_key = str(payload.get("account_key") or "default")
+            approval_id = int(payload.get("approval_id") or 0)
+            tenant_id = int(payload.get("_tenant_id") or 1)
+            if approval_id <= 0:
+                raise ValueError("marketplace_command 작업에는 approval_id가 필요합니다.")
+
+            command_payload = {
+                key: value
+                for key, value in payload.items()
+                if key not in {
+                    "approval_id",
+                    "_tenant_id",
+                    "_command_event_type",
+                    "_outbox_event_id",
+                }
+            }
+            platform = str(command_payload.get("platform") or "").lower()
+            account_key = str(command_payload.get("account_key") or "default")
+            external_product_id = str(command_payload.get("external_product_id") or "")
             adapter = get_marketplace_adapter(platform, account_key=account_key)
 
-            if event_type == "marketplace.price.update":
-                result = adapter.update_price(
-                    str(payload.get("external_product_id") or ""),
-                    int(payload.get("price_krw") or 0),
-                )
-            elif event_type == "marketplace.stock.update":
-                result = adapter.update_stock(
-                    str(payload.get("external_product_id") or ""),
-                    int(payload.get("quantity") or 0),
-                    external_item_id=str(payload.get("external_item_id") or ""),
-                )
-            elif event_type == "marketplace.tracking.register":
-                result = adapter.register_tracking(
-                    str(payload.get("external_order_id") or ""),
-                    str(payload.get("external_order_item_id") or ""),
-                    str(payload.get("delivery_company") or ""),
-                    str(payload.get("tracking_number") or ""),
-                )
-            else:
-                raise ValueError(f"지원하지 않는 marketplace command: {event_type}")
+            def mutate() -> dict[str, Any]:
+                if event_type == "marketplace.price.update":
+                    result = adapter.update_price(
+                        external_product_id,
+                        int(command_payload.get("price_krw") or 0),
+                    )
+                elif event_type == "marketplace.stock.update":
+                    result = adapter.update_stock(
+                        external_product_id,
+                        int(command_payload.get("quantity") or 0),
+                        external_item_id=str(command_payload.get("external_item_id") or ""),
+                    )
+                elif event_type == "marketplace.tracking.register":
+                    result = adapter.register_tracking(
+                        str(command_payload.get("external_order_id") or ""),
+                        str(command_payload.get("external_order_item_id") or ""),
+                        str(command_payload.get("delivery_company") or ""),
+                        str(command_payload.get("tracking_number") or ""),
+                    )
+                else:
+                    raise ValueError(f"지원하지 않는 marketplace command: {event_type}")
 
-            if not result.ok:
-                raise RuntimeError(result.error or f"{event_type} 실행 실패")
+                if not result.ok:
+                    raise RuntimeError(result.error or f"{event_type} 실행 실패")
+                return {
+                    "platform": platform,
+                    "event_type": event_type,
+                    "canonical_product_id": result.canonical_product_id,
+                    "raw": result.raw,
+                }
+
+            entity_id = str(
+                command_payload.get("listing_id")
+                or command_payload.get("external_product_id")
+                or command_payload.get("external_order_item_id")
+                or approval_id
+            )
+            execution = execute_idempotent(
+                tenant_id=tenant_id,
+                action_type=event_type,
+                entity_type="marketplace_command",
+                entity_id=entity_id,
+                payload=command_payload,
+                executor=mutate,
+                approval_id=approval_id,
+                require_approval=True,
+                actor="worker",
+            )
+            if not execution.get("ok"):
+                raise RuntimeError(execution.get("error") or f"{event_type} 승인 실행 실패")
+
+            mark_proposal_executed(
+                tenant_id=tenant_id,
+                approval_id=approval_id,
+            )
             return {
                 "ok": True,
                 "platform": platform,
                 "event_type": event_type,
-                "canonical_product_id": result.canonical_product_id,
-                "raw": result.raw,
+                "operation_id": execution.get("operation_id"),
+                "reused": bool(execution.get("reused")),
+                "response": execution.get("response") or {},
             }
         return execute_marketplace_command
 

@@ -9,6 +9,7 @@ from app.os.automation_engine import (
     save_automation_rule,
 )
 from app.os.automation_models import OSAIActionProposal, OSAutomationRule
+from app.os.models import OSApprovalRequest
 from app.os.schema import ensure_os_schema
 
 
@@ -17,6 +18,14 @@ def _cleanup(rule_id: int) -> None:
         proposals = db.query(OSAIActionProposal).filter(
             OSAIActionProposal.evidence_json.contains(f'"rule_id":{int(rule_id)}')
         ).all()
+        proposal_ids = [str(row.id) for row in proposals]
+        if proposal_ids:
+            approvals = db.query(OSApprovalRequest).filter(
+                OSApprovalRequest.entity_type == "ai_proposal",
+                OSApprovalRequest.entity_id.in_(proposal_ids),
+            ).all()
+            for approval in approvals:
+                db.delete(approval)
         for row in proposals:
             db.delete(row)
         rule = db.get(OSAutomationRule, int(rule_id))

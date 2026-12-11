@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from app.db import get_db
 from app.integrations.marketplaces import list_marketplace_adapters
 from app.os.ai_agent import query_operations_agent
+from app.os.approval_execution import stage_approved_action
 from app.os.approvals import decide_approval
 from app.os.automation_engine import (
     process_automation_event,
@@ -313,10 +314,11 @@ def query_ai_agent(
 
 @router.get("/approvals")
 def get_approvals(
+    status: str = Query(default="pending"),
     limit: int = Query(default=100, ge=1, le=500),
     tid: int = Depends(tenant_id),
 ) -> dict[str, Any]:
-    rows = approvals(tid, limit=limit)
+    rows = approvals(tid, status=status, limit=limit)
     return CollectionResponse(items=rows, count=len(rows), limit=limit).model_dump()
 
 
@@ -327,10 +329,28 @@ def decide(
     tid: int = Depends(tenant_id),
 ) -> dict[str, Any]:
     _require_tenant_approval(approval_id, tid)
-    result = decide_approval(approval_id, approve=body.approve, actor=body.actor)
+    result = decide_approval(approval_id, approve=body.approve, actor=body.actor, tenant_id=tid)
     if not result.get("ok"):
         raise HTTPException(status_code=409, detail=result.get("error") or "승인 처리 실패")
     return result
+
+
+@router.post("/approvals/{approval_id}/execute")
+def execute_approved_action(
+    approval_id: int,
+    tid: int = Depends(tenant_id),
+) -> dict[str, Any]:
+    _require_tenant_approval(approval_id, tid)
+    try:
+        return stage_approved_action(
+            tenant_id=tid,
+            approval_id=approval_id,
+            actor="user",
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.post("/commands/listing-publish/{approval_id}", response_model=CommandReceipt)

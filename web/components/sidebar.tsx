@@ -8,6 +8,7 @@ const sections = [
   ["📊", "재고", "/inventory"],
   ["💰", "가격·마진", "/pricing"],
   ["💳", "정산", "/settlement"],
+  ["✅", "승인", "/approvals"],
   ["🤖", "AI", "/ai"],
   ["⚡", "자동화", "/automation"],
   ["🔌", "연동", "/integrations"],

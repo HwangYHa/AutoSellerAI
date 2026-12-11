@@ -5,7 +5,7 @@ from uuid import uuid4
 from app.db import get_db
 from app.os.ai_agent import query_operations_agent
 from app.os.automation_models import OSAIActionProposal
-from app.os.models import OSListing, OSProduct, OSSupplier, OSSupplierOffer
+from app.os.models import OSApprovalRequest, OSListing, OSProduct, OSSupplier, OSSupplierOffer
 from app.os.schema import ensure_os_schema
 
 
@@ -72,6 +72,12 @@ def _cleanup(seed_ids, proposal_ids=()):
     supplier_id, product_id, offer_id, listing_id = seed_ids
     with get_db() as db:
         for proposal_id in proposal_ids:
+            approvals = db.query(OSApprovalRequest).filter(
+                OSApprovalRequest.entity_type == "ai_proposal",
+                OSApprovalRequest.entity_id == str(int(proposal_id)),
+            ).all()
+            for approval in approvals:
+                db.delete(approval)
             row = db.get(OSAIActionProposal, int(proposal_id))
             if row:
                 db.delete(row)
