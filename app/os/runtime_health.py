@@ -19,16 +19,10 @@ from app.config import get_settings
 from app.db import get_db
 from app.os.models import OSBackgroundTask
 from app.os.schema import ensure_os_schema
-from app.os.tasks import TASK_DEFAULT_QUEUES
+from app.os.tasks import COMMERCE_QUEUE_NAMES
 from app.platforms.smartstore import commerce_secret_valid
 
-QUEUE_NAMES = tuple(dict.fromkeys([
-    *TASK_DEFAULT_QUEUES.values(),
-    "sync",
-    "automation",
-    "threads",
-    "image",
-]))
+QUEUE_NAMES = COMMERCE_QUEUE_NAMES
 QUEUE_BACKLOG_WARN = 20
 QUEUE_BACKLOG_CRITICAL = 100
 STALE_QUEUED_MINUTES = 15
