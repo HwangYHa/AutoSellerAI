@@ -1,0 +1,2 @@
+import { PlaceholderPage } from "@/components/placeholder-page";
+export default function Page(){return <PlaceholderPage eyebrow="PROCUREMENT · FULFILLMENT" title="발주·배송" description="고객 주문에서 공급처 발주, 송장 수신, 마켓 출고까지 상태 머신으로 추적합니다." cards={[["발주 대기","승인 완료 후 공급처 Command를 Outbox로 전달합니다."],["송장 대기","공급처 Tracking을 수집하고 판매채널 Adapter로 전송합니다."],["예외","공급가·재고·MOQ·클레임 변경으로 차단된 주문을 검토합니다."]]}/>}

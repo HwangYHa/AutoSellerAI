@@ -1,0 +1,2 @@
+import { PlaceholderPage } from "@/components/placeholder-page";
+export default function Page(){return <PlaceholderPage eyebrow="FINANCE" title="정산" description="채널 정산원장과 실제 공급비용을 연결해 매출이 아니라 순이익을 관리합니다." cards={[["매출","판매채널별 매출과 정산예정액을 확인합니다."],["비용","공급가·수수료·배송비·광고비·반품비를 추적합니다."],["순이익","상품·채널·기간별 실제 수익성을 비교합니다."]]}/>}

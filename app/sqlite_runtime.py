@@ -40,6 +40,9 @@ _SCHEMA_RETRY_DELAYS = (0.05, 0.10, 0.20, 0.40, 0.80, 1.60)
 _WRITE_RETRY_DELAYS = (0.05, 0.10, 0.20, 0.40, 0.80)
 _WAL_RETRY_DELAYS = (0.10, 0.20, 0.40, 0.80, 1.60)
 _SESSION_LOCK_KEY = "_autoseller_sqlite_writer_lock"
+# "AUTOSELL" encoded as a positive signed 64-bit integer. PostgreSQL advisory
+# transaction locks serialize runtime schema bootstrap across Docker services.
+_POSTGRES_SCHEMA_LOCK_KEY = 0x4155544F53454C4C
 _installed = False
 _original_create_all = MetaData.create_all
 
@@ -352,19 +355,70 @@ def sqlite_writer_guard(session: Session):
         _release_writer_lock(session)
 
 
+def _create_all_with_postgres_lock(
+    self: MetaData,
+    bind: Connection | Engine,
+    *,
+    tables: Any = None,
+    checkfirst: bool = True,
+) -> None:
+    """Serialize PostgreSQL create_all() across concurrently starting services.
+
+    Runtime services still contain compatibility schema bootstraps while the
+    application transitions fully to Alembic-owned migrations. PostgreSQL's
+    checkfirst query is not atomic with CREATE TABLE: two containers can both
+    observe a missing table and then race to create the same pg_type entry.
+
+    A transaction-scoped advisory lock makes the check-and-create sequence one
+    critical section. The second process acquires the lock only after the first
+    transaction finishes, then re-runs checkfirst and observes the table.
+    """
+    if isinstance(bind, Connection):
+        bind.exec_driver_sql(
+            f"SELECT pg_advisory_xact_lock({_POSTGRES_SCHEMA_LOCK_KEY})"
+        )
+        return _original_create_all(
+            self,
+            bind,
+            tables=tables,
+            checkfirst=checkfirst,
+        )
+
+    with bind.begin() as connection:
+        connection.exec_driver_sql(
+            f"SELECT pg_advisory_xact_lock({_POSTGRES_SCHEMA_LOCK_KEY})"
+        )
+        return _original_create_all(
+            self,
+            connection,
+            tables=tables,
+            checkfirst=checkfirst,
+        )
+
+
 def _create_all_with_retry(
     self: MetaData,
     bind: Any,
     tables: Any = None,
     checkfirst: bool = True,
 ) -> None:
-    """Make schema bootstrap tolerant of concurrent SQLite writers/processes.
+    """Make runtime schema bootstrap safe on PostgreSQL and SQLite.
 
-    DDL is serialized with the same database-file writer mutex used by ORM
-    flushes. This prevents Streamlit/API/worker startup from racing a table
-    create/check against a long-running application write.
+    PostgreSQL DDL is serialized with a transaction-scoped advisory lock.
+    SQLite DDL keeps using the database-file writer mutex and bounded retries.
+    Long term, Alembic remains the authoritative schema migration mechanism;
+    this wrapper protects compatibility create_all() paths during that migration.
     """
     engine = getattr(bind, "engine", bind)
+    if isinstance(engine, Engine) and engine.dialect.name == "postgresql":
+        postgres_bind = bind if isinstance(bind, Connection) else engine
+        return _create_all_with_postgres_lock(
+            self,
+            postgres_bind,
+            tables=tables,
+            checkfirst=checkfirst,
+        )
+
     database_path = _engine_database_path(engine) if isinstance(engine, Engine) else None
 
     for attempt, delay in enumerate(_SCHEMA_RETRY_DELAYS):

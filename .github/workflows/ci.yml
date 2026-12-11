@@ -91,11 +91,12 @@ jobs:
       - name: Wait for Seller OS, Seller API and Social API
         run: |
           set -e
-          for i in {1..40}; do
+          for i in {1..50}; do
             if curl -fsS http://localhost:8501/_stcore/health >/dev/null \
               && curl -fsS http://localhost:8001/health >/dev/null \
-              && curl -fsS http://localhost:8000/health >/dev/null; then
-              echo "Seller OS, Seller API and Social API are healthy"
+              && curl -fsS http://localhost:8000/health >/dev/null \
+              && curl -fsS http://localhost:3000 >/dev/null; then
+              echo "Seller OS, Seller API, Social API and Commerce Web are healthy"
               exit 0
             fi
             sleep 5
@@ -111,6 +112,7 @@ jobs:
           docker compose ps seller-worker | grep autoseller-worker
           docker compose ps seller-dangerous-worker | grep autoseller-dangerous-worker
           docker compose ps outbox-dispatcher | grep autoseller-outbox-dispatcher
+          docker compose ps web-console | grep autoseller-web
       - name: Show service status
         run: docker compose ps
       - name: Logs on failure

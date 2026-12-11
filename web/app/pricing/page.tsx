@@ -1,0 +1,2 @@
+import { PlaceholderPage } from "@/components/placeholder-page";
+export default function Page(){return <PlaceholderPage eyebrow="PRICING INTELLIGENCE" title="가격·마진" description="공급가·수수료·배송비·광고비를 반영해 안전한 권장가격과 순마진을 계산합니다." cards={[["가격 비교","쿠팡·스마트스토어 현재가와 공급가를 비교합니다."],["승인 대기","위험 가격변경은 사람의 승인 이후에만 실행됩니다."],["변경 이력","전후 가격·마진·원인·Rollback 이력을 추적합니다."]]}/>}

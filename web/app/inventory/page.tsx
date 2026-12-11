@@ -1,0 +1,2 @@
+import { PlaceholderPage } from "@/components/placeholder-page";
+export default function Page(){return <PlaceholderPage eyebrow="INVENTORY" title="재고" description="공급처 재고와 채널 재고를 SKU 기준으로 연결하고 품절 위험을 관리합니다." cards={[["통합 재고","Master SKU별 판매가능 재고를 집계합니다."],["품절 위험","공급처 재고 변화와 주문속도를 기반으로 위험을 표시합니다."],["동기화","채널별 재고 Command를 승인·큐 기반으로 처리합니다."]]}/>}

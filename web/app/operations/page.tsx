@@ -1,0 +1,2 @@
+import { PlaceholderPage } from "@/components/placeholder-page";
+export default function Page(){return <PlaceholderPage eyebrow="OPERATIONS" title="운영" description="Queue·Outbox·Worker·상태전이·오류를 한 곳에서 관제합니다." cards={[["Jobs","도메인 Queue 작업의 실행 상태와 오류를 확인합니다."],["Outbox","Command 전달 상태·재시도·Dead Letter를 확인합니다."],["Audit","승인·외부변경·상태전이 이력을 추적합니다."]]}/>}
