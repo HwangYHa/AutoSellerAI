@@ -7,6 +7,7 @@ from app.db import get_db
 from app.os.commands import command_route, stage_command
 from app.os.models import OSProduct
 from app.os.outbox_dispatcher import dispatch_once, recover_stale_claims
+from app.os.outbox_recovery import retry_dead_outbox_event
 from app.os.saas_models import OSOutboxEvent, OSStateTransitionEvent
 from app.os.schema import ensure_os_schema
 from app.os.state import PRODUCT_STATES, transition_status
@@ -173,3 +174,104 @@ def test_transition_status_writes_domain_row_and_audit_event_atomically():
         db.delete(event)
         db.delete(product)
         db.commit()
+
+
+
+def test_dead_outbox_operator_retry_preserves_attempt_history_and_audits():
+    ensure_os_schema()
+    key = f"pytest:dead-retry:{uuid4().hex}"
+    staged = stage_command(
+        event_type="automation.event.evaluate",
+        aggregate_type="workflow",
+        aggregate_id="pytest",
+        payload={
+            "tenant_id": 1,
+            "workflow_event_type": "pytest.event",
+            "facts": {"value": 1},
+        },
+        event_key=key,
+    )
+    event_id = int(staged["outbox_event_id"])
+
+    with get_db() as db:
+        row = db.get(OSOutboxEvent, event_id)
+        row.status = "dead"
+        row.attempts = 12
+        row.max_attempts = 12
+        row.last_error = "simulated broker outage"
+        db.commit()
+
+    try:
+        retried = retry_dead_outbox_event(
+            tenant_id=1,
+            event_id=event_id,
+            actor="pytest",
+            extra_attempts=3,
+        )
+        assert retried["status"] == "retry"
+        assert retried["attempts"] == 12
+        assert retried["max_attempts"] == 15
+        assert retried["queue_name"] == "automation"
+
+        with get_db() as db:
+            row = db.get(OSOutboxEvent, event_id)
+            assert row.status == "retry"
+            assert row.attempts == 12
+            assert row.max_attempts == 15
+            assert row.last_error == ""
+            transition = (
+                db.query(OSStateTransitionEvent)
+                .filter_by(
+                    entity_type="outbox",
+                    entity_id=str(event_id),
+                    from_state="dead",
+                    to_state="retry",
+                )
+                .order_by(OSStateTransitionEvent.id.desc())
+                .first()
+            )
+            assert transition is not None
+            assert transition.actor == "pytest"
+    finally:
+        with get_db() as db:
+            transitions = db.query(OSStateTransitionEvent).filter_by(
+                entity_type="outbox",
+                entity_id=str(event_id),
+            ).all()
+            for transition in transitions:
+                db.delete(transition)
+            row = db.get(OSOutboxEvent, event_id)
+            if row:
+                db.delete(row)
+            db.commit()
+
+
+def test_outbox_operator_retry_refuses_non_dead_event():
+    ensure_os_schema()
+    key = f"pytest:not-dead:{uuid4().hex}"
+    staged = stage_command(
+        event_type="automation.event.evaluate",
+        aggregate_type="workflow",
+        aggregate_id="pytest",
+        payload={
+            "tenant_id": 1,
+            "workflow_event_type": "pytest.event",
+            "facts": {},
+        },
+        event_key=key,
+    )
+    event_id = int(staged["outbox_event_id"])
+    try:
+        import pytest
+        with pytest.raises(ValueError, match="dead 상태"):
+            retry_dead_outbox_event(
+                tenant_id=1,
+                event_id=event_id,
+                actor="pytest",
+            )
+    finally:
+        with get_db() as db:
+            row = db.get(OSOutboxEvent, event_id)
+            if row:
+                db.delete(row)
+            db.commit()
