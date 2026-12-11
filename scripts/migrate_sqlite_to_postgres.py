@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from sqlalchemy import MetaData, create_engine, event, inspect, select, text
+from sqlalchemy import MetaData, String, Text, cast, create_engine, event, func, inspect, select, text
 
 TARGET_URL = os.environ["DATABASE_URL"]
 SOURCE_CANDIDATES = (
@@ -43,6 +43,89 @@ def _reflect_portable_metadata(source_engine) -> MetaData:
     metadata.reflect(bind=source_engine)
     return metadata
 
+
+def _string_overflows(source_engine, tables) -> dict[tuple[str, str], int]:
+    """Find SQLite strings that exceed their declared VARCHAR length.
+
+    SQLite treats VARCHAR(N) as an affinity hint and does not enforce N, while
+    PostgreSQL enforces it. Legacy AutoSellerAI databases therefore may contain
+    valid long JSON/text values in columns declared VARCHAR(200), even though
+    the current ORM model correctly uses TEXT.
+    """
+    overflows: dict[tuple[str, str], int] = {}
+    with source_engine.connect() as conn:
+        for table in tables:
+            candidates = [
+                column
+                for column in table.columns
+                if isinstance(column.type, String)
+                and getattr(column.type, "length", None)
+            ]
+            if not candidates:
+                continue
+
+            expressions = [
+                func.max(func.length(cast(column, Text))).label(column.name)
+                for column in candidates
+            ]
+            maxima = conn.execute(select(*expressions)).mappings().one()
+            for column in candidates:
+                declared = int(column.type.length or 0)
+                actual = int(maxima.get(column.name) or 0)
+                if declared > 0 and actual > declared:
+                    overflows[(table.name, column.name)] = actual
+    return overflows
+
+
+def _promote_overflow_columns(metadata: MetaData, overflows: dict[tuple[str, str], int]) -> None:
+    """Promote overflowing reflected VARCHAR columns to TEXT in target metadata."""
+    for (table_name, column_name), _actual in overflows.items():
+        table = metadata.tables.get(table_name)
+        if table is None or column_name not in table.c:
+            continue
+        table.c[column_name].type = Text()
+
+
+def _widen_existing_target_columns(target_engine, overflows: dict[tuple[str, str], int]) -> None:
+    """Repair VARCHAR columns left by an earlier failed PostgreSQL bootstrap.
+
+    create_all(checkfirst=True) never alters an existing column, so a prior
+    failed attempt may have already created VARCHAR(200). Widen those specific
+    overflow columns to TEXT before retrying data copy. This is lossless.
+    """
+    if not overflows or target_engine.dialect.name != "postgresql":
+        return
+
+    with target_engine.begin() as conn:
+        inspector = inspect(conn)
+        existing_tables = set(inspector.get_table_names())
+        preparer = conn.dialect.identifier_preparer
+
+        for (table_name, column_name), actual in sorted(overflows.items()):
+            if table_name not in existing_tables:
+                continue
+            columns = {column["name"]: column for column in inspector.get_columns(table_name)}
+            target_column = columns.get(column_name)
+            if target_column is None:
+                continue
+
+            target_type = target_column.get("type")
+            if isinstance(target_type, Text) and getattr(target_type, "length", None) is None:
+                continue
+
+            qtable = preparer.quote(table_name)
+            qcolumn = preparer.quote(column_name)
+            conn.execute(
+                text(
+                    f"ALTER TABLE {qtable} ALTER COLUMN {qcolumn} "
+                    f"TYPE TEXT USING {qcolumn}::text"
+                )
+            )
+            print(
+                "[db-bootstrap] widened "
+                f"{table_name}.{column_name} to TEXT "
+                f"(source max length={actual})"
+            )
 
 def _migration_tables(metadata: MetaData):
     """Return source tables in foreign-key dependency order.
@@ -150,6 +233,9 @@ def migrate() -> None:
     )
     metadata = _reflect_portable_metadata(source)
     tables = _migration_tables(metadata)
+    overflows = _string_overflows(source, tables)
+    _promote_overflow_columns(metadata, overflows)
+    tables = _migration_tables(metadata)
 
     if _has_existing_rows(target, [table.name for table in tables]):
         raise RuntimeError(
@@ -157,6 +243,7 @@ def migrate() -> None:
         )
 
     metadata.create_all(target)
+    _widen_existing_target_columns(target, overflows)
     print(f"[db-bootstrap] migrating {source_path} to PostgreSQL")
 
     with source.connect() as src, target.begin() as dst:
