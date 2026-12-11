@@ -370,6 +370,9 @@ export type AIActionProposal = {
   risk_level: string;
   status: string;
   created_at: string;
+  approval_id?: number;
+  approval_status?: string;
+  approval_error?: string;
 };
 
 export type AIOperationsBoard = {
@@ -430,4 +433,20 @@ export type AgentQueryResult = {
   proposals: AIActionProposal[];
   requires_approval: boolean;
   grounded_on: string[];
+};
+
+
+export type ApprovalRow = {
+  id: number;
+  action_type: string;
+  entity_type: string;
+  entity_id: string;
+  summary: string;
+  risk_level: string;
+  status: string;
+  requested_by: string;
+  decided_by: string;
+  requested_at: string;
+  decided_at: string | null;
+  expires_at: string | null;
 };
