@@ -14,7 +14,7 @@ from datetime import datetime
 from typing import Any
 
 from app.db import get_db
-from app.os.automation_models import OSAIActionProposal, OSAutomationRule
+from app.os.automation_models import OSAIActionProposal, OSAutomationRule, OSAutomationRun
 from app.os.saas_models import DEFAULT_TENANT_ID
 from app.os.schema import ensure_os_schema
 from app.os.tasks import TASK_DEFAULT_QUEUES, enqueue_task
@@ -266,22 +266,26 @@ def process_automation_event(
     tenant_id: int,
     event_type: str,
     facts: dict[str, Any],
+    source_event_id: str = "",
 ) -> dict[str, Any]:
-    """Evaluate an event and either enqueue safe work or create action proposals."""
+    """Evaluate an event, journal each matched rule, and execute only safe actions."""
     ensure_os_schema()
     tid = int(tenant_id)
+    event_code = str(event_type or "").strip()
+    source_id = str(source_event_id or "")
+
     with get_db() as db:
         rules = (
             db.query(OSAutomationRule)
             .filter(
                 OSAutomationRule.tenant_id == tid,
                 OSAutomationRule.enabled.is_(True),
-                OSAutomationRule.trigger_type == str(event_type),
+                OSAutomationRule.trigger_type == event_code,
             )
             .order_by(OSAutomationRule.priority.asc(), OSAutomationRule.id.asc())
             .all()
         )
-        matched = [row for row in rules if _rule_matches(row, event_type, facts)]
+        matched = [row for row in rules if _rule_matches(row, event_code, facts)]
         rule_snapshots = [{
             "id": int(row.id),
             "risk_mode": row.risk_mode,
@@ -295,67 +299,147 @@ def process_automation_event(
         rule_id = int(snapshot["id"])
         mode = str(snapshot["risk_mode"])
         actions = snapshot["actions"] if isinstance(snapshot["actions"], list) else []
+
+        with get_db() as db:
+            run = OSAutomationRun(
+                tenant_id=tid,
+                rule_id=rule_id,
+                rule_name=str(snapshot["name"] or ""),
+                event_type=event_code,
+                source_event_id=source_id,
+                facts_json=_dumps(facts or {}),
+                status="running",
+                action_count=0,
+                result_json="{}",
+                error="",
+                started_at=datetime.utcnow(),
+            )
+            db.add(run)
+            db.commit()
+            db.refresh(run)
+            run_id = int(run.id)
+
         rule_result: dict[str, Any] = {
+            "run_id": run_id,
             "rule_id": rule_id,
             "rule_name": snapshot["name"],
             "mode": mode,
             "actions": [],
         }
+        run_status = "succeeded"
+        run_error = ""
+
+        try:
+            with get_db() as db:
+                rule = db.query(OSAutomationRule).filter_by(id=rule_id, tenant_id=tid).first()
+                if rule is None:
+                    raise LookupError("workflow rule disappeared during execution")
+
+                for index, action in enumerate(actions):
+                    if not isinstance(action, dict):
+                        continue
+                    action_type = str(action.get("type") or "proposal")
+                    task_type = str(action.get("task_type") or "")
+                    payload = action.get("payload") if isinstance(action.get("payload"), dict) else {}
+
+                    if (
+                        mode == "auto_safe"
+                        and action_type == "task"
+                        and task_type in TASK_DEFAULT_QUEUES
+                        and task_type not in _DANGEROUS_TASK_TYPES
+                    ):
+                        action_result = enqueue_task(
+                            task_type,
+                            payload,
+                            queue_name="auto",
+                            dedupe_key=(
+                                f"workflow:{rule_id}:{event_code}:{index}:"
+                                f"{hashlib.sha1(_dumps(facts).encode()).hexdigest()[:16]}"
+                            ),
+                        )
+                        rule_result["actions"].append({
+                            "kind": "task",
+                            "task_type": task_type,
+                            "result": action_result,
+                        })
+                        if not action_result.get("ok"):
+                            run_status = "partial"
+                            run_error = str(action_result.get("error") or "safe task enqueue failed")
+                    else:
+                        proposal = _stage_proposal(
+                            tenant_id=tid,
+                            rule=rule,
+                            event_type=event_code,
+                            facts=facts,
+                            action=action,
+                            action_index=index,
+                            status="draft" if mode == "suggest" else "approval_required",
+                        )
+                        rule_result["actions"].append({"kind": "proposal", **proposal})
+                        if proposal.get("approval_error"):
+                            run_status = "partial"
+                            run_error = str(proposal["approval_error"])
+
+                rule.trigger_count = int(rule.trigger_count or 0) + 1
+                rule.last_triggered_at = datetime.utcnow()
+                rule.last_result_json = _dumps(rule_result)
+                db.commit()
+        except Exception as exc:
+            run_status = "failed"
+            run_error = f"{type(exc).__name__}: {exc}"
+            rule_result["error"] = run_error
 
         with get_db() as db:
-            rule = db.query(OSAutomationRule).filter_by(id=rule_id, tenant_id=tid).first()
-            if rule is None:
-                continue
+            run = db.get(OSAutomationRun, run_id)
+            if run:
+                run.status = run_status
+                run.action_count = len(rule_result["actions"])
+                run.result_json = _dumps(rule_result)
+                run.error = run_error[:4000]
+                run.finished_at = datetime.utcnow()
+                db.commit()
 
-            for index, action in enumerate(actions):
-                if not isinstance(action, dict):
-                    continue
-                action_type = str(action.get("type") or "proposal")
-                task_type = str(action.get("task_type") or "")
-                payload = action.get("payload") if isinstance(action.get("payload"), dict) else {}
-
-                if (
-                    mode == "auto_safe"
-                    and action_type == "task"
-                    and task_type in TASK_DEFAULT_QUEUES
-                    and task_type not in _DANGEROUS_TASK_TYPES
-                ):
-                    result = enqueue_task(
-                        task_type,
-                        payload,
-                        queue_name="auto",
-                        dedupe_key=f"workflow:{rule_id}:{event_type}:{index}:{hashlib.sha1(_dumps(facts).encode()).hexdigest()[:16]}",
-                    )
-                    rule_result["actions"].append({
-                        "kind": "task",
-                        "task_type": task_type,
-                        "result": result,
-                    })
-                else:
-                    proposal = _stage_proposal(
-                        tenant_id=tid,
-                        rule=rule,
-                        event_type=event_type,
-                        facts=facts,
-                        action=action,
-                        action_index=index,
-                        status="draft" if mode == "suggest" else "approval_required",
-                    )
-                    rule_result["actions"].append({"kind": "proposal", **proposal})
-
-            rule.trigger_count = int(rule.trigger_count or 0) + 1
-            rule.last_triggered_at = datetime.utcnow()
-            rule.last_result_json = _dumps(rule_result)
-            db.commit()
-        results.append(rule_result)
+        results.append({**rule_result, "status": run_status})
+        if run_status == "failed":
+            raise RuntimeError(run_error)
 
     return {
         "ok": True,
-        "event_type": str(event_type),
+        "event_type": event_code,
+        "source_event_id": source_id,
         "matched_rules": len(results),
         "results": results,
     }
 
+
+def list_automation_runs(
+    tenant_id: int,
+    *,
+    limit: int = 100,
+) -> list[dict[str, Any]]:
+    ensure_os_schema()
+    with get_db() as db:
+        rows = (
+            db.query(OSAutomationRun)
+            .filter(OSAutomationRun.tenant_id == int(tenant_id))
+            .order_by(OSAutomationRun.id.desc())
+            .limit(max(1, min(int(limit), 500)))
+            .all()
+        )
+        return [{
+            "id": int(row.id),
+            "rule_id": int(row.rule_id) if row.rule_id is not None else None,
+            "rule_name": row.rule_name,
+            "event_type": row.event_type,
+            "source_event_id": row.source_event_id,
+            "status": row.status,
+            "action_count": int(row.action_count or 0),
+            "facts": _loads(row.facts_json, {}),
+            "result": _loads(row.result_json, {}),
+            "error": row.error,
+            "started_at": row.started_at,
+            "finished_at": row.finished_at,
+        } for row in rows]
 
 def list_ai_action_proposals(
     tenant_id: int,
