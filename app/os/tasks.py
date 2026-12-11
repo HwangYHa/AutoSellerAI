@@ -143,6 +143,7 @@ def _task_callable(task_type: str) -> Callable[[dict[str, Any]], Any]:
                 tenant_id=tenant_id,
                 event_type=event_type,
                 facts=facts,
+                source_event_id=str(payload.get("_outbox_event_id") or ""),
             )
         return automation_event
 
