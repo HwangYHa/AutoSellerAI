@@ -312,3 +312,48 @@ td strong { color: #f1f4f8; }
   .agentAnswer { grid-template-columns: 1fr; }
   .agentAnswer small { grid-column: 1; }
 }
+
+
+.approvalSafety p {
+  color: var(--muted);
+  line-height: 1.7;
+  max-width: 980px;
+}
+.approvalActions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 220px;
+}
+.approvalActions form { margin: 0; }
+.dangerButton {
+  border: 1px solid rgba(255,126,134,.28);
+  background: rgba(255,126,134,.08);
+  color: var(--danger);
+  border-radius: 9px;
+  padding: 9px 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.noticeBanner,
+.errorBanner {
+  margin-bottom: 18px;
+  padding: 12px 15px;
+  border-radius: 10px;
+  font-size: 12px;
+}
+.noticeBanner {
+  border: 1px solid rgba(121,226,183,.28);
+  background: var(--accent-soft);
+  color: #c9f4e1;
+}
+.errorBanner {
+  border: 1px solid rgba(255,126,134,.28);
+  background: rgba(255,126,134,.08);
+  color: #ffc2c6;
+}
+.emptyCell {
+  text-align: center;
+  color: var(--muted);
+  padding: 32px 18px;
+}
