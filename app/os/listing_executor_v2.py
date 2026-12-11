@@ -74,14 +74,15 @@ def execute_listing_publish_v2(approval_id: int, *, actor: str = "worker") -> di
             reason="approved marketplace publish execution started",
             metadata={"approval_id": int(approval_id), "platform": platform},
         )
-        db.commit()
+        account_key = str(listing.account_key or "default")
         legacy_product_id = int(legacy.id)
         base_product = _legacy_payload(legacy)
+        db.commit()
 
     prepared = apply_channel_template(base_product, platform)
 
     def executor() -> dict[str, Any]:
-        adapter = get_marketplace_adapter(platform, account_key=str(listing.account_key or "default"))
+        adapter = get_marketplace_adapter(platform, account_key=account_key)
         result = adapter.publish(
             ListingPublishCommand(
                 product_id=int(payload["product_id"]),
