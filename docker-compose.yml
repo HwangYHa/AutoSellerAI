@@ -101,6 +101,28 @@ services:
       retries: 3
       start_period: 10s
 
+  web-console:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    container_name: autoseller-web
+    ports:
+      - "3000:3000"
+    environment:
+      SELLER_API_INTERNAL_URL: http://seller-api:8001
+      AUTOSELLER_TENANT_ID: ${AUTOSELLER_TENANT_ID:-1}
+      SELLER_API_TOKEN: ${SELLER_API_TOKEN:-}
+    depends_on:
+      seller-api:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000 >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
   seller-worker:
     build:
       context: .
