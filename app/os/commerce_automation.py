@@ -21,6 +21,7 @@ from app.os.commerce_automation_models import (
     OSSchedulerRule,
 )
 from app.os.commerce_ops import ingest_claims
+from app.os.domain_events import stage_workflow_event
 from app.os.commerce_ops_models import OSChannelTemplate, OSInventoryPolicy
 from app.os.models import (
     OSFulfillment,
@@ -32,6 +33,7 @@ from app.os.models import (
     OSSupplierOffer,
 )
 from app.os.schema import ensure_os_schema
+from app.os.state import LISTING_STATES, transition_status
 from app.platforms.commerce_ops_api import (
     answer_coupang_inquiry,
     answer_naver_product_inquiry,
@@ -312,11 +314,32 @@ def reconcile_channel_settlements() -> dict[str, int]:
             if not item:
                 stats["unmatched"] += 1
                 continue
-            line = db.query(OSSettlementLine).filter_by(order_item_id=item.id).first()
+            tenant_id = int(getattr(order, "tenant_id", 1) or 1)
+            line = db.query(OSSettlementLine).filter_by(
+                tenant_id=tenant_id,
+                order_item_id=item.id,
+            ).first()
             created = line is None
+            before = None
             if not line:
-                line = OSSettlementLine(order_item_id=item.id, platform=ch.platform)
+                line = OSSettlementLine(
+                    tenant_id=tenant_id,
+                    order_item_id=item.id,
+                    platform=ch.platform,
+                )
                 db.add(line)
+            else:
+                before = (
+                    int(line.gross_revenue_krw or 0),
+                    int(line.supply_cost_krw or 0),
+                    int(line.platform_fee_krw or 0),
+                    int(line.shipping_cost_krw or 0),
+                    int(line.ad_cost_krw or 0),
+                    int(line.return_cost_krw or 0),
+                    int(line.tax_cost_krw or 0),
+                    int(line.net_profit_krw or 0),
+                    str(line.status or ""),
+                )
             fulfillment = db.query(OSFulfillment).filter_by(order_item_id=item.id).first()
             line.gross_revenue_krw = int(ch.gross_revenue_krw or line.gross_revenue_krw or 0)
             line.platform_fee_krw = int(ch.platform_fee_krw or 0)
@@ -336,6 +359,41 @@ def reconcile_channel_settlements() -> dict[str, int]:
                     line.settled_at = datetime.fromisoformat(ch.settlement_date[:10])
                 except Exception:
                     line.settled_at = line.settled_at or datetime.utcnow()
+
+            after = (
+                int(line.gross_revenue_krw or 0),
+                int(line.supply_cost_krw or 0),
+                int(line.platform_fee_krw or 0),
+                int(line.shipping_cost_krw or 0),
+                int(line.ad_cost_krw or 0),
+                int(line.return_cost_krw or 0),
+                int(line.tax_cost_krw or 0),
+                int(line.net_profit_krw or 0),
+                str(line.status or ""),
+            )
+            if created or before != after:
+                stage_workflow_event(
+                    db,
+                    tenant_id=tenant_id,
+                    workflow_event_type="settlement.updated",
+                    aggregate_type="order_item",
+                    aggregate_id=int(item.id),
+                    facts={
+                        "order_item_id": int(item.id),
+                        "order_id": int(order.id),
+                        "platform": str(ch.platform or order.platform or ""),
+                        "external_order_id": str(order.external_order_id or ""),
+                        "gross_revenue_krw": after[0],
+                        "supply_cost_krw": after[1],
+                        "platform_fee_krw": after[2],
+                        "shipping_cost_krw": after[3],
+                        "ad_cost_krw": after[4],
+                        "return_cost_krw": after[5],
+                        "tax_cost_krw": after[6],
+                        "net_profit_krw": after[7],
+                        "status": after[8],
+                    },
+                )
             stats["matched"] += 1
             stats["created" if created else "updated"] += 1
         db.commit()
@@ -409,18 +467,38 @@ def run_inventory_automation(confirmations_required: int = 2) -> dict[str, Any]:
         result["checked"] += 1
         with get_db() as db:
             policy = db.query(OSInventoryPolicy).filter_by(product_id=product_id).first()
+            product = db.query(OSProduct).filter_by(id=product_id).first()
+            tenant_id = int(getattr(product, "tenant_id", 1) or 1)
             state = db.query(OSInventoryAutomationState).filter_by(product_id=product_id).first()
             if not state:
                 state = OSInventoryAutomationState(product_id=product_id)
                 db.add(state)
+            previous_stock = state.last_observed_stock
             state.last_observed_stock = stock
             state.last_checked_at = datetime.utcnow()
+            threshold = int(policy.safety_stock or 0) + int(policy.reserved_qty or 0)
             if stock is None:
                 state.low_stock_confirmations = 0
                 state.restock_confirmations = 0
+                if previous_stock is not None:
+                    stage_workflow_event(
+                        db,
+                        tenant_id=tenant_id,
+                        workflow_event_type="inventory.observed.changed",
+                        aggregate_type="product",
+                        aggregate_id=int(product_id),
+                        facts={
+                            "product_id": int(product_id),
+                            "sku": str(getattr(product, "sku", "") or ""),
+                            "previous_stock": previous_stock,
+                            "stock": None,
+                            "threshold": threshold,
+                            "risk": "UNKNOWN",
+                            "auto_sold_out": bool(state.auto_sold_out),
+                        },
+                    )
                 db.commit(); result["skipped"] += 1
                 continue
-            threshold = int(policy.safety_stock or 0) + int(policy.reserved_qty or 0)
             if stock <= threshold:
                 state.low_stock_confirmations += 1
                 state.restock_confirmations = 0
@@ -429,6 +507,25 @@ def run_inventory_automation(confirmations_required: int = 2) -> dict[str, Any]:
                 state.low_stock_confirmations = 0
             should_soldout = not state.auto_sold_out and state.low_stock_confirmations >= confirmations_required
             should_restore = state.auto_sold_out and state.restock_confirmations >= confirmations_required
+            if previous_stock != stock:
+                stage_workflow_event(
+                    db,
+                    tenant_id=tenant_id,
+                    workflow_event_type="inventory.observed.changed",
+                    aggregate_type="product",
+                    aggregate_id=int(product_id),
+                    facts={
+                        "product_id": int(product_id),
+                        "sku": str(getattr(product, "sku", "") or ""),
+                        "previous_stock": previous_stock,
+                        "stock": int(stock),
+                        "threshold": threshold,
+                        "risk": "SOLD_OUT" if stock <= 0 else ("LOW" if stock <= threshold else "OK"),
+                        "low_stock_confirmations": int(state.low_stock_confirmations or 0),
+                        "restock_confirmations": int(state.restock_confirmations or 0),
+                        "auto_sold_out": bool(state.auto_sold_out),
+                    },
+                )
             db.commit()
         if not (should_soldout or should_restore):
             continue
@@ -476,6 +573,8 @@ def run_inventory_automation(confirmations_required: int = 2) -> dict[str, Any]:
         if listing_rows and action_ok:
             with get_db() as db:
                 state = db.query(OSInventoryAutomationState).filter_by(product_id=product_id).first()
+                product = db.query(OSProduct).filter_by(id=product_id).first()
+                tenant_id = int(getattr(product, "tenant_id", 1) or 1)
                 state.auto_sold_out = should_soldout
                 state.last_action = "sold_out" if should_soldout else "restored"
                 state.last_action_at = datetime.utcnow()
@@ -483,7 +582,37 @@ def run_inventory_automation(confirmations_required: int = 2) -> dict[str, Any]:
                 for listing_id, _, _ in listing_rows:
                     listing = db.query(OSListing).filter_by(id=listing_id).first()
                     if listing:
-                        listing.status = "paused" if should_soldout else "active"
+                        target_status = "paused" if should_soldout else "active"
+                        if listing.status != target_status:
+                            transition_status(
+                                db,
+                                listing,
+                                LISTING_STATES,
+                                target_status,
+                                entity_type="listing",
+                                actor="inventory-automation",
+                                reason="supplier stock automation",
+                                metadata={
+                                    "product_id": int(product_id),
+                                    "observed_stock": int(stock),
+                                    "target_qty": int(target_qty),
+                                },
+                            )
+                stage_workflow_event(
+                    db,
+                    tenant_id=tenant_id,
+                    workflow_event_type="inventory.automation.action",
+                    aggregate_type="product",
+                    aggregate_id=int(product_id),
+                    facts={
+                        "product_id": int(product_id),
+                        "sku": str(getattr(product, "sku", "") or ""),
+                        "action": "sold_out" if should_soldout else "restored",
+                        "stock": int(stock),
+                        "target_qty": int(target_qty),
+                        "listing_count": len(listing_rows),
+                    },
+                )
                 db.commit()
             result["sold_out" if should_soldout else "restored"] += 1
     return result
