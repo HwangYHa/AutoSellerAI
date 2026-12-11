@@ -67,3 +67,35 @@ def test_portable_reflection_keeps_sqlite_rows_readable(tmp_path, monkeypatch):
     assert row["id"] == 1
     assert row["created_at"].year == 2026
     assert row["note"] == "portable"
+
+
+
+def test_migration_tables_are_ordered_by_foreign_key_dependencies(tmp_path, monkeypatch):
+    migration = _migration_module(monkeypatch)
+    db_path = tmp_path / "legacy-fk-order.db"
+    source = create_engine(f"sqlite:///{db_path}", future=True)
+
+    with source.begin() as conn:
+        conn.exec_driver_sql(
+            """
+            CREATE TABLE zz_parent (
+                id INTEGER PRIMARY KEY,
+                name TEXT NOT NULL
+            )
+            """
+        )
+        conn.exec_driver_sql(
+            """
+            CREATE TABLE aa_child (
+                id INTEGER PRIMARY KEY,
+                parent_id INTEGER NOT NULL,
+                note TEXT,
+                FOREIGN KEY(parent_id) REFERENCES zz_parent(id)
+            )
+            """
+        )
+
+    metadata = migration._reflect_portable_metadata(source)
+    ordered = [table.name for table in migration._migration_tables(metadata)]
+
+    assert ordered.index("zz_parent") < ordered.index("aa_child")

@@ -101,9 +101,32 @@ jobs:
               """
           )
           conn.execute(
+              """
+              CREATE TABLE zz_parent (
+                  id INTEGER PRIMARY KEY,
+                  name TEXT NOT NULL
+              )
+              """
+          )
+          conn.execute(
+              """
+              CREATE TABLE aa_child (
+                  id INTEGER PRIMARY KEY,
+                  parent_id INTEGER NOT NULL,
+                  note TEXT,
+                  FOREIGN KEY(parent_id) REFERENCES zz_parent(id)
+              )
+              """
+          )
+          conn.execute(
               "INSERT INTO migration_datetime_fixture(id, created_at, payload, note) "
               "VALUES (?, ?, ?, ?)",
               (1, "2026-12-11 16:00:00", sqlite3.Binary(b"portable"), "docker-smoke"),
+          )
+          conn.execute("INSERT INTO zz_parent(id, name) VALUES (?, ?)", (1, "parent"))
+          conn.execute(
+              "INSERT INTO aa_child(id, parent_id, note) VALUES (?, ?, ?)",
+              (1, 1, "child"),
           )
           conn.commit()
           conn.close()
@@ -135,6 +158,8 @@ jobs:
         run: |
           test "$(docker compose exec -T postgres psql -U autoseller -d autoseller -tAc "SELECT COUNT(*) FROM migration_datetime_fixture")" = "1"
           docker compose exec -T postgres psql -U autoseller -d autoseller -tAc "SELECT created_at FROM migration_datetime_fixture WHERE id=1" | grep "2026-12-11"
+          test "$(docker compose exec -T postgres psql -U autoseller -d autoseller -tAc "SELECT COUNT(*) FROM zz_parent")" = "1"
+          test "$(docker compose exec -T postgres psql -U autoseller -d autoseller -tAc "SELECT COUNT(*) FROM aa_child WHERE parent_id=1")" = "1"
       - name: Verify Redis
         run: docker compose exec -T redis redis-cli ping | grep PONG
       - name: Verify Seller workers
