@@ -20,6 +20,7 @@ from app.orchestration.campaign_director_models import ensure_campaign_director_
 from app.orchestration.product_growth_api import router as product_growth_router
 from app.orchestration.product_growth_models import ensure_product_growth_schema
 from app.os.approvals import decide_approval, get_pending_approvals
+from app.os.api_v4 import router as commerce_v4_router
 from app.os.bridge import migrate_legacy_to_os
 from app.os.dashboard import get_dashboard, list_orders, list_products
 from app.os.commands import stage_command
@@ -29,7 +30,7 @@ from app.os.schema import ensure_os_schema, get_os_health
 from app.os.tasks import enqueue_task, get_task, list_tasks
 from app.social.threads.migrations import ensure_threads_schema
 
-app = FastAPI(title="AutoSellerAI Seller OS API", version="3.3")
+app = FastAPI(title="AutoSellerAI Commerce OS API", version="4.0")
 
 
 def _require_control_token(authorization: str | None = Header(default=None)) -> None:
@@ -211,3 +212,4 @@ router.include_router(body_profiles_router)
 router.include_router(product_growth_router)
 router.include_router(campaign_director_router)
 app.include_router(router)
+app.include_router(commerce_v4_router, dependencies=[Depends(_require_control_token)])
