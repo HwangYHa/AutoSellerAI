@@ -357,3 +357,39 @@ td strong { color: #f1f4f8; }
   color: var(--muted);
   padding: 32px 18px;
 }
+
+
+.runtimePanel { margin-bottom: 18px; }
+.runtimeStatus {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.runtimeStatus h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0 5px;
+}
+.runtimeAttention {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 7px 12px;
+  margin-top: 16px;
+  padding: 12px 14px;
+  border: 1px solid rgba(255,126,134,.22);
+  background: rgba(255,126,134,.06);
+  border-radius: 10px;
+  font-size: 12px;
+}
+.runtimeAttention strong { color: var(--danger); }
+.runtimeAttention small {
+  grid-column: 2;
+  color: var(--muted);
+}
+@media (max-width: 760px) {
+  .runtimeStatus { align-items: flex-start; flex-direction: column; }
+  .runtimeAttention { grid-template-columns: 1fr; }
+  .runtimeAttention small { grid-column: 1; }
+}
