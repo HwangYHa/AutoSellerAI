@@ -1,0 +1,2 @@
+import { PlaceholderPage } from "@/components/placeholder-page";
+export default function Page(){return <PlaceholderPage eyebrow="AI OPERATIONS" title="AI" description="AI는 분석과 제안을 담당하고, 외부 변경은 Command·Approval 계층이 실행합니다." cards={[["상품 분석","상품성·마진·경쟁·재고 위험을 분석합니다."],["SEO·콘텐츠","상품명·키워드·상세페이지 개선안을 생성합니다."],["운영 Agent","자연어 질의를 Query Plan과 승인 가능한 Action Proposal로 변환합니다."]]}/>}
