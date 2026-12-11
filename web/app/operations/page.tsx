@@ -1,6 +1,6 @@
 import { PageShell } from "@/components/page-shell";
 import { commerceGet, type Collection, type JobRow, type OutboxRow, type RuntimeHealth, type TransitionRow } from "@/lib/api";
-import { recoverSafeTasks } from "./actions";
+import { recoverSafeTasks, retryDeadOutbox } from "./actions";
 
 export default async function OperationsPage() {
   const [jobs, outbox, transitions, runtime] = await Promise.all([
@@ -64,7 +64,7 @@ export default async function OperationsPage() {
           <div className="panelHead"><h2>Outbox Commands</h2><span className="muted">DB → Dispatcher → RQ</span></div>
           <div className="tableWrap">
             <table>
-              <thead><tr><th>Event</th><th>대상</th><th>상태</th><th>시도</th><th>오류</th></tr></thead>
+              <thead><tr><th>Event</th><th>대상</th><th>상태</th><th>시도</th><th>오류</th><th>조치</th></tr></thead>
               <tbody>
                 {outbox.items.map((row) => (
                   <tr key={row.id}>
@@ -73,6 +73,14 @@ export default async function OperationsPage() {
                     <td><span className={row.status === "dead" ? "riskPill" : "statePill"}>{row.status}</span></td>
                     <td>{row.attempts}/{row.max_attempts}</td>
                     <td className={row.last_error ? "dangerText" : ""}>{row.last_error || "—"}</td>
+                    <td>
+                      {row.status === "dead" ? (
+                        <form action={retryDeadOutbox}>
+                          <input type="hidden" name="event_id" value={row.id} />
+                          <button className="ghostButton" type="submit">재시도</button>
+                        </form>
+                      ) : "—"}
+                    </td>
                   </tr>
                 ))}
               </tbody>
