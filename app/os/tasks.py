@@ -39,6 +39,42 @@ TASK_TIMEOUT_SECONDS: dict[str, int] = {
 RQ_RESULT_TTL_SECONDS = 24 * 60 * 60
 RQ_FAILURE_TTL_SECONDS = 7 * 24 * 60 * 60
 
+QUEUE_MARKETPLACE_SYNC = "marketplace.sync"
+QUEUE_ORDER_COLLECT = "order.collect"
+QUEUE_PROCUREMENT = "procurement"
+QUEUE_FULFILLMENT = "fulfillment"
+QUEUE_INVENTORY = "inventory"
+QUEUE_PRICING = "pricing"
+QUEUE_SETTLEMENT = "settlement"
+QUEUE_NOTIFICATION = "notification"
+QUEUE_DANGEROUS = "dangerous"
+
+TASK_DEFAULT_QUEUES: dict[str, str] = {
+    "legacy_bridge": QUEUE_MARKETPLACE_SYNC,
+    "catalog_sync": QUEUE_MARKETPLACE_SYNC,
+    "order_sync": QUEUE_ORDER_COLLECT,
+    "claim_sync": QUEUE_MARKETPLACE_SYNC,
+    "inquiry_sync": QUEUE_MARKETPLACE_SYNC,
+    "settlement_sync": QUEUE_SETTLEMENT,
+    "inventory_automation": QUEUE_INVENTORY,
+    "payment_sync": QUEUE_PROCUREMENT,
+    "fulfillment_cycle": QUEUE_FULFILLMENT,
+    "pricing_watch": QUEUE_PRICING,
+    "data_reconcile": QUEUE_MARKETPLACE_SYNC,
+    "image_repair": "image",
+    "listing_publish": QUEUE_DANGEROUS,
+    "supplier_order": QUEUE_DANGEROUS,
+    "marketplace_command": QUEUE_DANGEROUS,
+}
+
+
+def queue_for_task(task_type: str, requested: str = "auto") -> str:
+    requested = str(requested or "auto").strip()
+    if requested and requested != "auto":
+        return requested
+    return TASK_DEFAULT_QUEUES.get(str(task_type), "automation")
+
+
 
 def _dumps(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, default=str)
@@ -169,12 +205,52 @@ def _task_callable(task_type: str) -> Callable[[dict[str, Any]], Any]:
             approval_id = int(payload.get("approval_id") or 0)
             if approval_id <= 0:
                 raise ValueError("listing_publish 작업에는 approval_id가 필요합니다.")
-            from app.os.operations import execute_listing_publish
-            result = execute_listing_publish(approval_id, actor="worker")
+            from app.os.listing_executor_v2 import execute_listing_publish_v2
+            result = execute_listing_publish_v2(approval_id, actor="worker")
             if not result.get("ok"):
                 raise RuntimeError(result.get("error") or "승인된 상품등록 실행 실패")
             return result
         return publish_listing
+
+    if task_type == "marketplace_command":
+        def execute_marketplace_command(payload: dict[str, Any]) -> Any:
+            from app.integrations.marketplaces import get_marketplace_adapter
+            event_type = str(payload.get("_command_event_type") or "")
+            platform = str(payload.get("platform") or "").lower()
+            account_key = str(payload.get("account_key") or "default")
+            adapter = get_marketplace_adapter(platform, account_key=account_key)
+
+            if event_type == "marketplace.price.update":
+                result = adapter.update_price(
+                    str(payload.get("external_product_id") or ""),
+                    int(payload.get("price_krw") or 0),
+                )
+            elif event_type == "marketplace.stock.update":
+                result = adapter.update_stock(
+                    str(payload.get("external_product_id") or ""),
+                    int(payload.get("quantity") or 0),
+                    external_item_id=str(payload.get("external_item_id") or ""),
+                )
+            elif event_type == "marketplace.tracking.register":
+                result = adapter.register_tracking(
+                    str(payload.get("external_order_id") or ""),
+                    str(payload.get("external_order_item_id") or ""),
+                    str(payload.get("delivery_company") or ""),
+                    str(payload.get("tracking_number") or ""),
+                )
+            else:
+                raise ValueError(f"지원하지 않는 marketplace command: {event_type}")
+
+            if not result.ok:
+                raise RuntimeError(result.error or f"{event_type} 실행 실패")
+            return {
+                "ok": True,
+                "platform": platform,
+                "event_type": event_type,
+                "canonical_product_id": result.canonical_product_id,
+                "raw": result.raw,
+            }
+        return execute_marketplace_command
 
     if task_type == "supplier_order":
         def create_supplier_order(payload: dict[str, Any]) -> Any:
@@ -251,8 +327,9 @@ def run_task(task_id: int) -> dict[str, Any]:
     return {"ok": True, "result": result}
 
 
-def enqueue_task(task_type: str, payload: dict[str, Any] | None = None, *, queue_name: str = "sync", dedupe_key: str = "") -> dict[str, Any]:
+def enqueue_task(task_type: str, payload: dict[str, Any] | None = None, *, queue_name: str = "auto", dedupe_key: str = "") -> dict[str, Any]:
     ensure_os_schema(); payload = payload or {}
+    queue_name = queue_for_task(task_type, queue_name)
 
     def create_journal_row() -> dict[str, Any]:
         with get_db() as db:

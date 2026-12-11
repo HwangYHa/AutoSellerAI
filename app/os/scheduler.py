@@ -20,16 +20,16 @@ logger = logging.getLogger(__name__)
 MAINTENANCE_RESET_KEY = "seller-os:maintenance:reset"
 
 DEFAULT_JOBS = {
-    "order_sync": {"default_minutes": 1, "payload": {"hours": 24}, "queue": "sync", "description": "쿠팡/스마트스토어 신규 주문 수집"},
-    "claim_sync": {"default_minutes": 1, "payload": {"hours": 24}, "queue": "sync", "description": "취소·반품·교환 변경분 수집"},
-    "payment_sync": {"default_minutes": 1, "payload": {"limit": 100}, "queue": "automation", "description": "카드앱/API 결제상태 확인"},
-    "fulfillment_cycle": {"default_minutes": 1, "payload": {}, "queue": "automation", "description": "발주·송장 자동화 사이클"},
-    "inquiry_sync": {"default_minutes": 5, "payload": {}, "queue": "sync", "description": "상품/구매자 문의 수집"},
-    "inventory_automation": {"default_minutes": 5, "payload": {"confirmations": 2}, "queue": "automation", "description": "안전재고 품절·재입고 감시"},
-    "settlement_sync": {"default_minutes": 60, "payload": {"days": 7}, "queue": "sync", "description": "판매채널 정산 내역 수집"},
-    "catalog_sync": {"default_minutes": 60, "payload": {}, "queue": "sync", "description": "판매상품 동기화"},
-    "data_reconcile": {"default_minutes": 30, "payload": {"remote": False}, "queue": "sync", "description": "데이터 관계 정합성 복구"},
-    "pricing_watch": {"default_minutes": 360, "payload": {"max_supplier_items": 500, "live": True}, "queue": "sync", "description": "도매가·마진 위험 감시 → 승인대기열 + 알림", "enabled": False},
+    "order_sync": {"default_minutes": 1, "payload": {"hours": 24}, "queue": "order.collect", "description": "쿠팡/스마트스토어 신규 주문 수집"},
+    "claim_sync": {"default_minutes": 1, "payload": {"hours": 24}, "queue": "marketplace.sync", "description": "취소·반품·교환 변경분 수집"},
+    "payment_sync": {"default_minutes": 1, "payload": {"limit": 100}, "queue": "procurement", "description": "카드앱/API 결제상태 확인"},
+    "fulfillment_cycle": {"default_minutes": 1, "payload": {}, "queue": "fulfillment", "description": "발주·송장 자동화 사이클"},
+    "inquiry_sync": {"default_minutes": 5, "payload": {}, "queue": "marketplace.sync", "description": "상품/구매자 문의 수집"},
+    "inventory_automation": {"default_minutes": 5, "payload": {"confirmations": 2}, "queue": "inventory", "description": "안전재고 품절·재입고 감시"},
+    "settlement_sync": {"default_minutes": 60, "payload": {"days": 7}, "queue": "settlement", "description": "판매채널 정산 내역 수집"},
+    "catalog_sync": {"default_minutes": 60, "payload": {}, "queue": "marketplace.sync", "description": "판매상품 동기화"},
+    "data_reconcile": {"default_minutes": 30, "payload": {"remote": False}, "queue": "marketplace.sync", "description": "데이터 관계 정합성 복구"},
+    "pricing_watch": {"default_minutes": 360, "payload": {"max_supplier_items": 500, "live": True}, "queue": "pricing", "description": "도매가·마진 위험 감시 → 승인대기열 + 알림", "enabled": False},
 }
 
 # Backward-compatible public name used by existing tests and integrations. Runtime
