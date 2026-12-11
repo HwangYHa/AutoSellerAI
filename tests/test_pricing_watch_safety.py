@@ -9,7 +9,7 @@ import app.pricing.watch as watch
 def test_pricing_watch_is_safe_and_disabled_by_default():
     spec = DEFAULT_JOBS["pricing_watch"]
     assert spec["enabled"] is False
-    assert spec["queue"] == "sync"
+    assert spec["queue"] == "pricing"
     assert spec["default_minutes"] == 360
     assert spec["payload"]["live"] is True
     assert TASK_TIMEOUT_SECONDS["pricing_watch"] == 7200
