@@ -19,7 +19,7 @@ def test_auto_purchase_is_off_unless_explicitly_enabled(monkeypatch):
 def test_near_realtime_order_and_fulfillment_schedule_exists():
     assert SAFE_JOBS["order_sync"]["default_minutes"] == 1
     assert SAFE_JOBS["fulfillment_cycle"]["default_minutes"] == 1
-    assert SAFE_JOBS["fulfillment_cycle"]["queue"] == "automation"
+    assert SAFE_JOBS["fulfillment_cycle"]["queue"] == "fulfillment"
 
 
 def test_fulfillment_cycle_is_registered_as_background_task():
