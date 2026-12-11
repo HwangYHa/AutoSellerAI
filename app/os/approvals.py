@@ -243,6 +243,14 @@ def execute_idempotent(
             ).first()
             if not approval or approval.status != "approved":
                 return {"ok": False, "error": "승인되지 않은 작업입니다."}
+            if str(approval.action_type or "") != str(action_type or ""):
+                return {
+                    "ok": False,
+                    "error": (
+                        "승인한 작업 유형과 실행할 작업 유형이 다릅니다: "
+                        f"{approval.action_type} != {action_type}"
+                    ),
+                }
             if approval.payload_hash != payload_hash(payload):
                 return {"ok": False, "error": "승인한 내용과 실행할 내용이 다릅니다."}
             if approval.expires_at and approval.expires_at <= datetime.utcnow():
