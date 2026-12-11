@@ -366,3 +366,68 @@ def list_ai_action_proposals(
             "status": row.status,
             "created_at": row.created_at,
         } for row in rows]
+
+
+def create_ai_action_proposal(
+    *,
+    tenant_id: int,
+    proposal_key: str,
+    source: str,
+    title: str,
+    summary: str,
+    action_type: str,
+    payload: dict[str, Any],
+    evidence: dict[str, Any] | None = None,
+    risk_level: str = "medium",
+    status: str = "approval_required",
+) -> dict[str, Any]:
+    """Create or reuse one durable AI/agent action proposal.
+
+    Proposals are plans only. They never execute marketplace/supplier mutations.
+    """
+    ensure_os_schema()
+    allowed_statuses = {
+        "draft", "approval_required", "approved", "executed", "dismissed", "expired"
+    }
+    normalized_status = str(status or "approval_required")
+    if normalized_status not in allowed_statuses:
+        raise ValueError(f"지원하지 않는 proposal status: {normalized_status}")
+
+    key = str(proposal_key or "").strip()
+    if not key:
+        raise ValueError("proposal_key is required")
+
+    with get_db() as db:
+        row = db.query(OSAIActionProposal).filter(
+            OSAIActionProposal.tenant_id == int(tenant_id),
+            OSAIActionProposal.proposal_key == key,
+        ).first()
+        if row is None:
+            row = OSAIActionProposal(
+                tenant_id=int(tenant_id),
+                proposal_key=key[:200],
+                source=str(source or "agent")[:80],
+                title=str(title or "")[:240],
+                summary=str(summary or ""),
+                action_type=str(action_type or "")[:120],
+                payload_json=_dumps(payload or {}),
+                evidence_json=_dumps(evidence or {}),
+                risk_level=str(risk_level or "medium")[:30],
+                status=normalized_status,
+            )
+            db.add(row)
+            db.commit()
+            db.refresh(row)
+        return {
+            "id": int(row.id),
+            "proposal_key": row.proposal_key,
+            "source": row.source,
+            "title": row.title,
+            "summary": row.summary,
+            "action_type": row.action_type,
+            "payload": _loads(row.payload_json, {}),
+            "evidence": _loads(row.evidence_json, {}),
+            "risk_level": row.risk_level,
+            "status": row.status,
+            "created_at": row.created_at,
+        }
