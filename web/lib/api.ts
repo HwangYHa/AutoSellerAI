@@ -179,3 +179,82 @@ export type TransitionRow = {
   actor: string;
   created_at: string;
 };
+
+
+export type InventoryBoard = {
+  metrics: {
+    products: number;
+    known_stock: number;
+    unknown_stock: number;
+    low_stock: number;
+    sold_out: number;
+    stale: number;
+    auto_sold_out: number;
+  };
+  freshness_hours: number;
+  items: Array<{
+    product_id: number;
+    sku: string;
+    product_name: string;
+    product_status: string;
+    product_type: string;
+    observed_stock: number | null;
+    safety_stock: number;
+    reserved_qty: number;
+    sellable_stock: number | null;
+    offer_count: number;
+    best_supply_price_krw: number;
+    best_shipping_fee_krw: number;
+    active_listing_count: number;
+    paused_listing_count: number;
+    auto_soldout_enabled: boolean;
+    sellable: boolean;
+    auto_sold_out: boolean;
+    low_stock_confirmations: number;
+    restock_confirmations: number;
+    last_action: string;
+    last_error: string;
+    last_checked_at: string | null;
+    offer_last_synced_at: string | null;
+    risk: string;
+  }>;
+};
+
+export type SettlementBoard = {
+  metrics: {
+    lines: number;
+    gross_revenue_krw: number;
+    supply_cost_krw: number;
+    platform_fee_krw: number;
+    shipping_cost_krw: number;
+    ad_cost_krw: number;
+    return_cost_krw: number;
+    tax_cost_krw: number;
+    total_cost_krw: number;
+    net_profit_krw: number;
+    settled_lines: number;
+    provisional_lines: number;
+    margin_rate: number;
+  };
+  items: Array<{
+    settlement_line_id: number;
+    order_item_id: number;
+    platform: string;
+    external_order_id: string;
+    external_item_id: string;
+    product_name: string;
+    quantity: number;
+    status: string;
+    gross_revenue_krw: number;
+    supply_cost_krw: number;
+    platform_fee_krw: number;
+    shipping_cost_krw: number;
+    ad_cost_krw: number;
+    return_cost_krw: number;
+    tax_cost_krw: number;
+    net_profit_krw: number;
+    margin_rate: number;
+    settled_at: string | null;
+    updated_at: string;
+  }>;
+};
