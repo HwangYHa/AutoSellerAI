@@ -22,6 +22,7 @@ from app.orchestration.product_growth_models import ensure_product_growth_schema
 from app.os.approvals import decide_approval, get_pending_approvals
 from app.os.bridge import migrate_legacy_to_os
 from app.os.dashboard import get_dashboard, list_orders, list_products
+from app.os.commands import stage_command
 from app.os.operations import approve_fulfillment_state, request_listing_publish, request_order_fulfillment
 from app.os.runtime_health import get_runtime_health
 from app.os.schema import ensure_os_schema, get_os_health
@@ -55,7 +56,7 @@ router = APIRouter(prefix="/api/v3", dependencies=[Depends(_require_control_toke
 class TaskRequest(BaseModel):
     task_type: str
     payload: dict = Field(default_factory=dict)
-    queue_name: str = "sync"
+    queue_name: str = "auto"
     dedupe_key: str = ""
 
 
@@ -134,16 +135,17 @@ def listing_request(body: ListingRequest) -> dict:
 
 @router.post("/listings/execute/{approval_id}")
 def listing_execute(approval_id: int) -> dict:
-    """Queue an already-approved listing mutation; never execute it in HTTP lifecycle."""
-    result = enqueue_task(
-        "listing_publish",
-        {"approval_id": int(approval_id)},
-        queue_name="dangerous",
-        dedupe_key=f"listing_publish:{int(approval_id)}",
-    )
-    if not result.get("ok"):
-        raise HTTPException(status_code=503, detail=result.get("error", "등록 작업 큐 실패"))
-    return result
+    """Persist an approved listing command; the outbox dispatcher owns broker delivery."""
+    try:
+        return stage_command(
+            event_type="marketplace.listing.publish",
+            aggregate_type="approval",
+            aggregate_id=int(approval_id),
+            payload={"approval_id": int(approval_id)},
+            event_key=f"marketplace.listing.publish:approval:{int(approval_id)}",
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"등록 command 저장 실패: {exc}") from exc
 
 
 @router.post("/fulfillments/request")
@@ -164,20 +166,17 @@ def fulfillment_approve_state(approval_id: int) -> dict:
 
 @router.post("/fulfillments/execute/{approval_id}")
 def fulfillment_execute(approval_id: int) -> dict:
-    """Queue a supplier order on the isolated dangerous worker.
-
-    The worker independently rechecks approval, commercial facts, quantity/cost,
-    stock, idempotency and the verified SupplierOrderPort driver before any API call.
-    """
-    result = enqueue_task(
-        "supplier_order",
-        {"approval_id": int(approval_id)},
-        queue_name="dangerous",
-        dedupe_key=f"supplier_order:{int(approval_id)}",
-    )
-    if not result.get("ok"):
-        raise HTTPException(status_code=503, detail=result.get("error", "공급처 발주 작업 큐 실패"))
-    return result
+    """Persist supplier-order command; dispatcher and dangerous worker execute it safely."""
+    try:
+        return stage_command(
+            event_type="supplier.order.create",
+            aggregate_type="approval",
+            aggregate_id=int(approval_id),
+            payload={"approval_id": int(approval_id)},
+            event_key=f"supplier.order.create:approval:{int(approval_id)}",
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"공급처 발주 command 저장 실패: {exc}") from exc
 
 
 @router.post("/tasks")
