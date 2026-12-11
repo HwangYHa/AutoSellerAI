@@ -24,7 +24,7 @@ from app.os.models import (
 )
 from app.os.quality_models import OSOfferVerification
 from app.os.schema import ensure_os_schema
-from app.os.state import FULFILLMENT_STATES, LISTING_STATES, ORDER_ITEM_STATES
+from app.os.state import FULFILLMENT_STATES, LISTING_STATES, ORDER_ITEM_STATES, transition_status
 
 
 def _content(product: OSProduct) -> dict[str, Any]:
@@ -96,9 +96,26 @@ def request_listing_publish(product_id: int, platform: str, *, actor: str = "use
             return {"ok": False, "error": f"현재 등록 상태에서는 요청할 수 없습니다: {listing.status}"}
         if listing.status != "pending_approval":
             if listing.status == "failed":
-                listing.status = "draft"
-            LISTING_STATES.require(listing.status, "pending_approval")
-            listing.status = "pending_approval"
+                transition_status(
+                    db,
+                    listing,
+                    LISTING_STATES,
+                    "draft",
+                    entity_type="listing",
+                    actor=actor,
+                    reason="retry marketplace publish request",
+                    metadata={"platform": platform},
+                )
+            transition_status(
+                db,
+                listing,
+                LISTING_STATES,
+                "pending_approval",
+                entity_type="listing",
+                actor=actor,
+                reason="marketplace publish approval requested",
+                metadata={"platform": platform},
+            )
 
         listing_id = int(listing.id)
         payload = {
@@ -267,8 +284,28 @@ def approve_fulfillment_state(approval_id: int) -> dict[str, Any]:
         payload = json.loads(approval.payload_json or "{}")
         fulfillment = db.query(OSFulfillment).filter_by(id=int(payload.get("fulfillment_id", 0))).first()
         if not fulfillment: return {"ok": False, "error": "Fulfillment 없음"}
-        if fulfillment.status == "pending_approval": FULFILLMENT_STATES.require(fulfillment.status, "approved"); fulfillment.status = "approved"
+        if fulfillment.status == "pending_approval":
+            transition_status(
+                db,
+                fulfillment,
+                FULFILLMENT_STATES,
+                "approved",
+                entity_type="fulfillment",
+                actor="user",
+                reason="supplier order approval granted",
+                metadata={"approval_id": int(approval_id)},
+            )
         item = db.query(OSSalesOrderItem).filter_by(id=fulfillment.order_item_id).first()
-        if item and item.status == "ready": ORDER_ITEM_STATES.require(item.status, "approved"); item.status = "approved"
+        if item and item.status == "ready":
+            transition_status(
+                db,
+                item,
+                ORDER_ITEM_STATES,
+                "approved",
+                entity_type="order_item",
+                actor="user",
+                reason="supplier order approval granted",
+                metadata={"approval_id": int(approval_id)},
+            )
         fulfillment_id = int(fulfillment.id); status = str(fulfillment.status); db.commit()
         return {"ok": True, "fulfillment_id": fulfillment_id, "status": status, "message": "승인 완료. 검증된 공급처 주문 드라이버가 있는 경우에만 자동 실행 대상이 됩니다."}
