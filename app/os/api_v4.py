@@ -25,6 +25,8 @@ from app.os.commands import COMMAND_ROUTES, stage_command
 from app.os.models import OSApprovalRequest
 from app.os.live_ops_read_model import fulfillment_board, inventory_board, pricing_board, settlement_board
 from app.os.roadmap import get_roadmap
+from app.os.runtime_health import get_runtime_health
+from app.os.task_recovery import recover_stale_safe_tasks
 from app.os.read_model_v4 import (
     approvals,
     jobs,
@@ -394,6 +396,24 @@ def command_supplier_order(
         event_key=f"tenant:{tid}:supplier.order.create:approval:{approval_id}",
     )
     return result
+
+
+@router.get("/operations/runtime")
+def get_operations_runtime(tid: int = Depends(tenant_id)) -> dict[str, Any]:
+    _ = tid
+    return get_runtime_health()
+
+
+@router.post("/operations/tasks/recover-safe")
+def recover_safe_tasks(tid: int = Depends(tenant_id)) -> dict[str, Any]:
+    try:
+        result = recover_stale_safe_tasks(tenant_id=tid)
+        return {"ok": True, "tenant_id": tid, **result}
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=f"안전 작업 복구 실패: {type(exc).__name__}: {exc}",
+        ) from exc
 
 
 @router.get("/jobs")
