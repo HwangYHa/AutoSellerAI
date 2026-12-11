@@ -37,8 +37,8 @@ def test_reflected_sqlite_datetime_is_genericized_for_postgresql(tmp_path, monke
     table = metadata.tables["migration_datetime_fixture"]
     ddl = str(CreateTable(table).compile(dialect=postgresql.dialect())).upper()
 
-    assert "DATETIME" not in ddl
-    assert "TIMESTAMP" in ddl
+    assert "CREATED_AT DATETIME" not in ddl
+    assert "CREATED_AT TIMESTAMP" in ddl
     assert "BYTEA" in ddl
     assert table.c.created_at.type.__class__.__module__.startswith("sqlalchemy.sql.sqltypes")
     assert table.c.payload.type.__class__.__module__.startswith("sqlalchemy.sql.sqltypes")
