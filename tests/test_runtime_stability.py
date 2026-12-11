@@ -3,7 +3,7 @@ from uuid import uuid4
 
 from app.db import get_db
 from app.os.models import OSBackgroundTask
-from app.os.runtime_health import QUEUE_NAMES, _worst, get_runtime_health
+from app.os.runtime_health import QUEUE_NAMES, _task_journal_health, _worst, get_runtime_health
 from app.os.schema import ensure_os_schema
 from app.os.task_recovery import recover_stale_safe_tasks
 
@@ -168,3 +168,64 @@ def test_runtime_readiness_fails_on_critical_component_down(monkeypatch):
     assert result["status"] == "down"
     assert result["ok"] is False
     assert result["ready"] is False
+
+
+
+def test_stale_running_task_is_operator_degradation_not_runtime_down():
+    ensure_os_schema()
+    now = datetime.utcnow()
+    stale = _task("fulfillment_cycle", "running", now - timedelta(minutes=90))
+    with get_db() as db:
+        db.add(stale)
+        db.commit()
+        db.refresh(stale)
+        task_id = int(stale.id)
+
+    try:
+        health = _task_journal_health()
+        assert health["status"] == "degraded"
+        assert health["stale_running"] >= 1
+        assert health["requires_operator_attention"] is True
+    finally:
+        with get_db() as db:
+            row = db.get(OSBackgroundTask, task_id)
+            if row:
+                db.delete(row)
+            db.commit()
+
+
+def test_recovery_can_be_scoped_to_one_tenant():
+    ensure_os_schema()
+    now = datetime.utcnow()
+    tenant_one = _task("claim_sync", "queued", now - timedelta(minutes=30))
+    tenant_two = _task("settlement_sync", "queued", now - timedelta(minutes=30))
+    tenant_one.tenant_id = 1
+    tenant_two.tenant_id = 2
+
+    with get_db() as db:
+        db.add_all([tenant_one, tenant_two])
+        db.commit()
+        db.refresh(tenant_one)
+        db.refresh(tenant_two)
+        one_id = int(tenant_one.id)
+        two_id = int(tenant_two.id)
+
+    try:
+        result = recover_stale_safe_tasks(
+            redis=object(),
+            now=now,
+            tenant_id=1,
+            job_snapshot=lambda _redis, _job_id: {"exists": False, "status": "missing"},
+        )
+        assert one_id in result["orphaned_task_ids"]
+        assert two_id not in result["orphaned_task_ids"]
+        with get_db() as db:
+            assert db.get(OSBackgroundTask, one_id).status == "orphaned"
+            assert db.get(OSBackgroundTask, two_id).status == "queued"
+    finally:
+        with get_db() as db:
+            for task_id in (one_id, two_id):
+                row = db.get(OSBackgroundTask, task_id)
+                if row:
+                    db.delete(row)
+            db.commit()
