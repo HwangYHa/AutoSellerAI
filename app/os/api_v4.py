@@ -11,7 +11,7 @@ from app.integrations.marketplaces import list_marketplace_adapters
 from app.os.approvals import decide_approval
 from app.os.commands import COMMAND_ROUTES, stage_command
 from app.os.models import OSApprovalRequest
-from app.os.live_ops_read_model import fulfillment_board, pricing_board
+from app.os.live_ops_read_model import fulfillment_board, inventory_board, pricing_board, settlement_board
 from app.os.read_model_v4 import (
     approvals,
     jobs,
@@ -137,6 +137,22 @@ def get_fulfillment(
     tid: int = Depends(tenant_id),
 ) -> dict[str, Any]:
     return fulfillment_board(tid, limit=limit)
+
+
+@router.get("/inventory")
+def get_inventory(
+    limit: int = Query(default=300, ge=1, le=500),
+    tid: int = Depends(tenant_id),
+) -> dict[str, Any]:
+    return inventory_board(tid, limit=limit)
+
+
+@router.get("/settlement")
+def get_settlement(
+    limit: int = Query(default=300, ge=1, le=500),
+    tid: int = Depends(tenant_id),
+) -> dict[str, Any]:
+    return settlement_board(tid, limit=limit)
 
 
 @router.get("/pricing")

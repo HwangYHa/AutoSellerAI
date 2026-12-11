@@ -97,3 +97,31 @@ td strong { color: #f1f4f8; }
   .metricGrid { grid-template-columns: 1fr; }
   .pageHeader { flex-direction: column; }
 }
+
+
+.costGrid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+}
+.costGrid > div {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255,255,255,.012);
+}
+.costGrid span {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+  margin-bottom: 7px;
+}
+.costGrid strong {
+  font-size: 16px;
+}
+@media (max-width: 1100px) {
+  .costGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .costGrid { grid-template-columns: 1fr 1fr; }
+}

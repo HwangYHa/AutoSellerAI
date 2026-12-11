@@ -131,3 +131,19 @@ def test_v4_fulfillment_and_pricing_boards_are_tenant_scoped_contracts():
     assert set(pbody) == {"metrics", "policy", "items"}
     assert pbody["policy"]["fee_estimated"] is True
     assert "target_margin_rate" in pbody["policy"]
+
+
+
+def test_v4_inventory_and_settlement_boards_are_tenant_scoped_contracts():
+    inventory = client.get("/api/v4/inventory", params={"limit": 20})
+    assert inventory.status_code == 200
+    ibody = inventory.json()
+    assert set(ibody) == {"metrics", "freshness_hours", "items"}
+    assert "unknown_stock" in ibody["metrics"]
+
+    settlement = client.get("/api/v4/settlement", params={"limit": 20})
+    assert settlement.status_code == 200
+    sbody = settlement.json()
+    assert set(sbody) == {"metrics", "items"}
+    assert "net_profit_krw" in sbody["metrics"]
+    assert "total_cost_krw" in sbody["metrics"]
