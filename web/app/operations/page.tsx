@@ -1,11 +1,12 @@
 import { PageShell } from "@/components/page-shell";
-import { commerceGet, type Collection, type JobRow, type OutboxRow, type TransitionRow } from "@/lib/api";
+import { commerceGet, type Collection, type JobRow, type OutboxRow, type RuntimeHealth, type TransitionRow } from "@/lib/api";\nimport { recoverSafeTasks } from "./actions";
 
 export default async function OperationsPage() {
-  const [jobs, outbox, transitions] = await Promise.all([
+  const [jobs, outbox, transitions, runtime] = await Promise.all([
     commerceGet<Collection<JobRow>>("/jobs?limit=80"),
     commerceGet<Collection<OutboxRow>>("/outbox?limit=80"),
     commerceGet<Collection<TransitionRow>>("/state-transitions?limit=80"),
+    commerceGet<RuntimeHealth>("/operations/runtime"),
   ]);
 
   const failedJobs = jobs.items.filter((x) => ["failed", "orphaned"].includes(x.status)).length;
@@ -18,6 +19,37 @@ export default async function OperationsPage() {
       title="운영"
       description="Queue·Outbox·Worker·상태전이를 하나의 운영관제 화면에서 추적합니다."
     >
+      <section className="panel runtimePanel">
+        <div className="runtimeStatus">
+          <div>
+            <span className="eyebrow">RUNTIME READINESS</span>
+            <h2>
+              <span className={runtime.ready ? "statePill" : "riskPill"}>
+                {runtime.ready ? "READY" : "NOT READY"}
+              </span>
+              <span>{runtime.status}</span>
+            </h2>
+            <p className="muted">
+              PostgreSQL {runtime.database.status} · Redis {runtime.redis.status} ·
+              RQ {runtime.rq.worker_count} workers · Task journal {runtime.tasks.status}
+            </p>
+          </div>
+          <form action={recoverSafeTasks}>
+            <button className="ghostButton" type="submit">안전 작업 복구</button>
+          </form>
+        </div>
+        {runtime.tasks.requires_operator_attention ? (
+          <div className="runtimeAttention">
+            <strong>운영 주의</strong>
+            <span>
+              stale running {runtime.tasks.stale_running} · stale queued {runtime.tasks.stale_queued} ·
+              최근 실패 {runtime.tasks.failed_24h} · orphaned {runtime.tasks.orphaned_24h}
+            </span>
+            <small>{runtime.tasks.reason || "Task journal 확인 필요"}</small>
+          </div>
+        ) : null}
+      </section>
+
       <section className="metricGrid">
         <article className="metricCard"><span>최근 Jobs</span><strong>{jobs.count}</strong><small>최근 실행 작업</small></article>
         <article className="metricCard"><span>실패 Jobs</span><strong>{failedJobs}</strong><small>failed / orphaned</small></article>
