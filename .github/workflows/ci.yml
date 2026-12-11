@@ -110,6 +110,7 @@ jobs:
         run: |
           docker compose ps seller-worker | grep autoseller-worker
           docker compose ps seller-dangerous-worker | grep autoseller-dangerous-worker
+          docker compose ps outbox-dispatcher | grep autoseller-outbox-dispatcher
       - name: Show service status
         run: docker compose ps
       - name: Logs on failure
