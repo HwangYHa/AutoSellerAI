@@ -25,8 +25,13 @@ SAFE_RECOVERABLE_TYPES = {
     "legacy_bridge",
     "catalog_sync",
     "order_sync",
+    "claim_sync",
+    "inquiry_sync",
+    "settlement_sync",
     "data_reconcile",
+    "pricing_watch",
     "image_repair",
+    "automation_event",
 }
 STALE_QUEUED_MINUTES = 15
 STALE_RUNNING_MINUTES = 45
@@ -112,6 +117,7 @@ def recover_stale_safe_tasks(
     *,
     now: datetime | None = None,
     job_snapshot: Callable[[Redis, str], dict[str, Any]] | None = None,
+    tenant_id: int | None = None,
 ) -> dict[str, Any]:
     """Reconcile stale safe tasks without turning missing queue metadata into a fake business failure."""
     ensure_os_schema()
@@ -122,15 +128,13 @@ def recover_stale_safe_tasks(
     snapshotter = job_snapshot or _rq_job_snapshot
 
     with get_db() as db:
-        candidates = (
-            db.query(OSBackgroundTask)
-            .filter(
-                OSBackgroundTask.task_type.in_(SAFE_RECOVERABLE_TYPES),
-                OSBackgroundTask.status.in_(["queued", "running"]),
-            )
-            .order_by(OSBackgroundTask.id.asc())
-            .all()
+        query = db.query(OSBackgroundTask).filter(
+            OSBackgroundTask.task_type.in_(SAFE_RECOVERABLE_TYPES),
+            OSBackgroundTask.status.in_(["queued", "running"]),
         )
+        if tenant_id is not None:
+            query = query.filter(OSBackgroundTask.tenant_id == int(tenant_id))
+        candidates = query.order_by(OSBackgroundTask.id.asc()).all()
         candidate_rows = [
             {
                 "id": row.id,

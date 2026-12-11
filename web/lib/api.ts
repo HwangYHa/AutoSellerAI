@@ -467,3 +467,60 @@ export type ApprovalRow = {
   decided_at: string | null;
   expires_at: string | null;
 };
+
+
+export type RuntimeHealth = {
+  ok: boolean;
+  ready: boolean;
+  status: string;
+  checked_at: string;
+  database: {
+    status: string;
+    dialect?: string;
+    database?: string;
+    server_version?: string;
+    reason?: string;
+  };
+  redis: { status: string; error?: string };
+  rq: {
+    status: string;
+    worker_count: number;
+    worker_names: string[];
+    queues: Record<string, {
+      status: string;
+      queued: number;
+      started: number;
+      failed_registry: number;
+      workers: number;
+      reason: string;
+    }>;
+  };
+  tasks: {
+    status: string;
+    active: number;
+    stale_queued: number;
+    stale_running: number;
+    failed_24h: number;
+    orphaned_24h: number;
+    requires_operator_attention?: boolean;
+    reason: string;
+  };
+  configuration: {
+    status: string;
+    checks: Record<string, boolean>;
+    missing_or_invalid: string[];
+    critical_missing: string[];
+  };
+};
+
+export type SafeTaskRecoveryResult = {
+  ok: boolean;
+  tenant_id: number;
+  reconciled: number;
+  reconciled_task_ids: number[];
+  orphaned: number;
+  orphaned_task_ids: number[];
+  failed: number;
+  failed_task_ids: number[];
+  kept_active: number[];
+};

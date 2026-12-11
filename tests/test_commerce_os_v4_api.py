@@ -352,3 +352,58 @@ def test_v4_actionable_approvals_include_approved_retry_state():
             if row:
                 db.delete(row)
             db.commit()
+
+
+
+def test_v4_runtime_and_safe_recovery_operator_contracts(monkeypatch):
+    monkeypatch.setattr(
+        "app.os.api_v4.get_runtime_health",
+        lambda: {
+            "ok": True,
+            "ready": True,
+            "status": "degraded",
+            "checked_at": "2026-12-11T00:00:00Z",
+            "database": {"status": "ok", "dialect": "postgresql"},
+            "redis": {"status": "ok"},
+            "rq": {"status": "ok", "worker_count": 3, "worker_names": [], "queues": {}},
+            "tasks": {
+                "status": "degraded",
+                "active": 2,
+                "stale_queued": 0,
+                "stale_running": 2,
+                "failed_24h": 0,
+                "orphaned_24h": 0,
+                "requires_operator_attention": True,
+                "reason": "stale running",
+            },
+            "configuration": {
+                "status": "ok",
+                "checks": {},
+                "missing_or_invalid": [],
+                "critical_missing": [],
+            },
+        },
+    )
+    runtime = client.get("/api/v4/operations/runtime")
+    assert runtime.status_code == 200
+    assert runtime.json()["ready"] is True
+    assert runtime.json()["tasks"]["requires_operator_attention"] is True
+
+    monkeypatch.setattr(
+        "app.os.api_v4.recover_stale_safe_tasks",
+        lambda **kwargs: {
+            "ok": True,
+            "reconciled": 0,
+            "reconciled_task_ids": [],
+            "orphaned": 2,
+            "orphaned_task_ids": [101, 102],
+            "failed": 0,
+            "failed_task_ids": [],
+            "kept_active": [],
+        },
+    )
+    recovered = client.post("/api/v4/operations/tasks/recover-safe", json={})
+    assert recovered.status_code == 200
+    body = recovered.json()
+    assert body["tenant_id"] == 1
+    assert body["orphaned"] == 2
