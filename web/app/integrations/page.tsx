@@ -1,0 +1,2 @@
+import { PlaceholderPage } from "@/components/placeholder-page";
+export default function Page(){return <PlaceholderPage eyebrow="INTEGRATIONS" title="연동" description="Marketplace와 Supplier를 표준 Adapter 계약 뒤에 격리합니다." cards={[["쿠팡","상품·가격·재고·주문·송장 Adapter"],["스마트스토어","Origin/Channel ID를 분리한 Commerce Adapter"],["공급처","오너클랜·온채널·도매꾹·도매매 계정과 기능을 관리합니다."]]}/>}
