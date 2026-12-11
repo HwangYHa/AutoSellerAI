@@ -6,6 +6,7 @@ status, but application services translate it into one of these canonical states
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -82,3 +83,44 @@ APPROVAL_STATES = StateMachine({
     "expired": frozenset(),
     "cancelled": frozenset(),
 })
+
+
+def transition_status(
+    db,
+    row: Any,
+    machine: StateMachine,
+    target: str,
+    *,
+    entity_type: str,
+    actor: str = "system",
+    reason: str = "",
+    metadata: dict[str, Any] | None = None,
+) -> str:
+    """Validate, apply and audit one canonical status transition.
+
+    The transition event is written in the same database transaction as the
+    domain row. Callers remain responsible for commit/rollback.
+    """
+    current = str(getattr(row, "status", "") or "")
+    target = str(target or "")
+    if current == target:
+        return current
+
+    machine.require(current, target)
+    setattr(row, "status", target)
+
+    from app.os.outbox import record_state_transition
+    from app.os.saas_models import DEFAULT_TENANT_ID
+
+    record_state_transition(
+        db,
+        tenant_id=int(getattr(row, "tenant_id", DEFAULT_TENANT_ID) or DEFAULT_TENANT_ID),
+        entity_type=entity_type,
+        entity_id=str(getattr(row, "id", "")),
+        from_state=current,
+        to_state=target,
+        reason=reason,
+        actor=actor,
+        metadata=metadata or {},
+    )
+    return target
