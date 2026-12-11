@@ -76,6 +76,8 @@ def dispatch_once(*, limit: int = CLAIM_LIMIT) -> dict[str, Any]:
             try:
                 task_type, queue_name = command_route(event.event_type)
                 payload = _loads(event.payload_json)
+                payload["_command_event_type"] = str(event.event_type)
+                payload["_outbox_event_id"] = int(event.id)
                 result = enqueue_task(
                     task_type,
                     payload,
