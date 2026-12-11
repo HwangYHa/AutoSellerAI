@@ -186,7 +186,7 @@ def _task_journal_health() -> dict[str, Any]:
         status = "ok"
         reasons: list[str] = []
         if stale_running:
-            status = "down"
+            status = "degraded"
             reasons.append(f"{STALE_RUNNING_MINUTES}분 초과 running {stale_running}건")
         if stale_queued and status != "down":
             status = "degraded"
@@ -205,6 +205,9 @@ def _task_journal_health() -> dict[str, Any]:
             "stale_running": stale_running,
             "failed_24h": recent_failed,
             "orphaned_24h": recent_orphaned,
+            "requires_operator_attention": bool(
+                stale_queued or stale_running or recent_failed or recent_orphaned
+            ),
             "reason": "; ".join(reasons),
         }
     except Exception as exc:
@@ -250,11 +253,13 @@ def get_runtime_health() -> dict[str, Any]:
         tasks.get("status", "down"),
         config.get("status", "degraded"),
     )
+    # Task-journal drift is an operational warning, not an infrastructure
+    # readiness blocker. Scheduler/manual recovery reconciles safe stale tasks,
+    # while dangerous work remains visible for human review.
     critical = (
         database.get("status", "down"),
         redis_health.get("status", "down"),
         queues.get("status", "down"),
-        tasks.get("status", "down"),
         config.get("status", "down") if config.get("critical_missing") else "ok",
     )
     ready = all(status != "down" for status in critical)
