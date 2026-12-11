@@ -51,9 +51,9 @@ _PHASES: tuple[dict[str, Any], ...] = (
         "key": "web_console",
         "name": "Next.js 운영 콘솔 전환",
         "weight": 10,
-        "completion": 92,
+        "completion": 94,
         "status": "in_progress",
-        "done": ["overview", "products", "orders", "fulfillment", "inventory", "pricing", "settlement", "operations", "approval execution UX", "workflow run history"],
+        "done": ["overview", "products", "orders", "fulfillment", "inventory", "pricing", "settlement", "operations", "approval execution UX", "workflow run history", "runtime recovery controls"],
         "remaining": ["detail drawers", "bulk actions", "Streamlit retirement plan"],
     },
     {
@@ -87,9 +87,9 @@ _PHASES: tuple[dict[str, Any], ...] = (
         "key": "resilience",
         "name": "관측성·백업·복구·장애대응",
         "weight": 8,
-        "completion": 60,
+        "completion": 75,
         "status": "in_progress",
-        "done": ["health checks", "audit/state history", "retry/dead outbox", "CI runtime smoke", "workflow execution journal"],
+        "done": ["health checks", "audit/state history", "retry/dead outbox", "CI runtime smoke", "workflow execution journal", "safe task auto/manual recovery", "container healthcheck isolation"],
         "remaining": ["OpenTelemetry/Sentry", "PostgreSQL backup/restore drill", "DLQ operator recovery UX"],
     },
     {
