@@ -22,6 +22,7 @@ from app.os.control_center_read_model import (
 from app.os.commands import COMMAND_ROUTES, stage_command
 from app.os.models import OSApprovalRequest
 from app.os.live_ops_read_model import fulfillment_board, inventory_board, pricing_board, settlement_board
+from app.os.roadmap import get_roadmap
 from app.os.read_model_v4 import (
     approvals,
     jobs,
@@ -136,6 +137,14 @@ def meta(tid: int = Depends(tenant_id)) -> ApiMeta:
 @router.get("/overview")
 def get_overview(tid: int = Depends(tenant_id)) -> dict[str, Any]:
     return overview(tid)
+
+
+@router.get("/roadmap")
+def roadmap(tid: int = Depends(tenant_id)) -> dict[str, Any]:
+    # Tenant dependency intentionally applies authentication/tenant validation
+    # even though the engineering roadmap itself is repository-global.
+    _ = tid
+    return get_roadmap()
 
 
 @router.get("/products")
