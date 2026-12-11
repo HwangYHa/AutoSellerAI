@@ -35,6 +35,7 @@ TASK_TIMEOUT_SECONDS: dict[str, int] = {
     "image_repair": 7200,
     "listing_publish": 1800,
     "supplier_order": 1800,
+    "automation_event": 600,
 }
 RQ_RESULT_TTL_SECONDS = 24 * 60 * 60
 RQ_FAILURE_TTL_SECONDS = 7 * 24 * 60 * 60
@@ -81,6 +82,7 @@ TASK_DEFAULT_QUEUES: dict[str, str] = {
     "listing_publish": QUEUE_DANGEROUS,
     "supplier_order": QUEUE_DANGEROUS,
     "marketplace_command": QUEUE_DANGEROUS,
+    "automation_event": "automation",
 }
 
 
@@ -129,6 +131,21 @@ def _task_timeout(task_type: str) -> int:
 
 
 def _task_callable(task_type: str) -> Callable[[dict[str, Any]], Any]:
+    if task_type == "automation_event":
+        def automation_event(payload: dict[str, Any]) -> Any:
+            from app.os.automation_engine import process_automation_event
+            event_type = str(payload.get("workflow_event_type") or "").strip()
+            if not event_type:
+                raise ValueError("automation_event 작업에는 workflow_event_type이 필요합니다.")
+            facts = payload.get("facts") if isinstance(payload.get("facts"), dict) else {}
+            tenant_id = int(payload.get("tenant_id") or 1)
+            return process_automation_event(
+                tenant_id=tenant_id,
+                event_type=event_type,
+                facts=facts,
+            )
+        return automation_event
+
     if task_type == "legacy_bridge":
         from app.os.bridge import migrate_legacy_to_os
         return lambda payload: migrate_legacy_to_os()
