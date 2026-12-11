@@ -25,8 +25,13 @@ SAFE_RECOVERABLE_TYPES = {
     "legacy_bridge",
     "catalog_sync",
     "order_sync",
+    "claim_sync",
+    "inquiry_sync",
+    "settlement_sync",
     "data_reconcile",
+    "pricing_watch",
     "image_repair",
+    "automation_event",
 }
 STALE_QUEUED_MINUTES = 15
 STALE_RUNNING_MINUTES = 45
