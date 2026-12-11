@@ -75,6 +75,7 @@ td strong { color: #f1f4f8; }
 .cellSub { display: block; color: #697687; margin-top: 4px; }
 .mono { font-family: "SFMono-Regular", Consolas, monospace; font-size: 12px; }
 .statePill { display: inline-flex; padding: 5px 9px; background: var(--accent-soft); color: var(--accent); border-radius: 999px; font-size: 11px; }
+.riskPill { display: inline-flex; padding: 5px 9px; background: rgba(255,126,134,.10); color: var(--danger); border: 1px solid rgba(255,126,134,.22); border-radius: 999px; font-size: 11px; }
 .muted { color: var(--muted); font-size: 12px; }
 .dangerText { color: var(--danger); font-weight: 700; }
 
