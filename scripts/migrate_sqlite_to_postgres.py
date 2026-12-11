@@ -44,6 +44,21 @@ def _reflect_portable_metadata(source_engine) -> MetaData:
     return metadata
 
 
+def _migration_tables(metadata: MetaData):
+    """Return source tables in foreign-key dependency order.
+
+    ``MetaData.tables`` preserves reflection/insertion order, not parent/child
+    dependency order. PostgreSQL enforces foreign keys during COPY/INSERT, so
+    parent rows must be loaded before dependent child rows.
+    ``MetaData.sorted_tables`` performs the required topological ordering.
+    """
+    return [
+        table
+        for table in metadata.sorted_tables
+        if not table.name.startswith("sqlite_") and table.name != MARKER_TABLE
+    ]
+
+
 def _source_path() -> Path | None:
     for path in SOURCE_CANDIDATES:
         if path.exists() and path.stat().st_size > 0:
@@ -134,10 +149,7 @@ def migrate() -> None:
         future=True,
     )
     metadata = _reflect_portable_metadata(source)
-    tables = [
-        table for name, table in metadata.tables.items()
-        if not name.startswith("sqlite_") and name != MARKER_TABLE
-    ]
+    tables = _migration_tables(metadata)
 
     if _has_existing_rows(target, [table.name for table in tables]):
         raise RuntimeError(
