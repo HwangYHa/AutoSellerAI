@@ -211,3 +211,31 @@ def test_v4_workflow_rule_crud_is_tenant_scoped():
             if row:
                 db.delete(row)
                 db.commit()
+
+
+
+def test_v4_roadmap_and_agent_query_contracts():
+    roadmap = client.get("/api/v4/roadmap")
+    assert roadmap.status_code == 200
+    rbody = roadmap.json()
+    assert 0 < float(rbody["overall_percent"]) <= 100
+    assert rbody["phase_count"] == len(rbody["phases"])
+    assert rbody["next_tasks"]
+
+    agent = client.post(
+        "/api/v4/ai/agent/query",
+        json={"query": "개발 진행률과 남은 작업 알려줘", "limit": 5},
+    )
+    assert agent.status_code == 200
+    abody = agent.json()
+    assert abody["intent"] == "roadmap"
+    assert abody["ok"] is True
+    assert "engineering_roadmap" in abody["grounded_on"]
+
+
+def test_v4_agent_rejects_blank_query():
+    response = client.post(
+        "/api/v4/ai/agent/query",
+        json={"query": "   ", "limit": 5},
+    )
+    assert response.status_code == 422
