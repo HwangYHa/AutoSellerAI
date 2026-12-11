@@ -5,6 +5,7 @@ from typing import Any
 
 from app.db import Base, _get_engine, get_db
 import app.os.saas_models  # noqa: F401  # tenant/account/outbox foundation
+import app.os.automation_models  # noqa: F401  # workflow and AI operations
 import app.os.models  # noqa: F401  # register canonical tables on shared metadata
 import app.os.quality_models  # noqa: F401  # supplier commercial fact verification
 import app.os.model_events  # noqa: F401  # register persistence invariants

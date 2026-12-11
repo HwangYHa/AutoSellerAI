@@ -1,0 +1,84 @@
+"""Commerce OS v4 automation and AI operations models."""
+from __future__ import annotations
+
+from datetime import datetime
+
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db import Base
+from app.os.saas_models import DEFAULT_TENANT_ID
+
+
+def _utcnow() -> datetime:
+    return datetime.utcnow()
+
+
+class OSAutomationRule(Base):
+    __tablename__ = "os_automation_rules"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    tenant_id: Mapped[int] = mapped_column(
+        ForeignKey("os_tenants.id", ondelete="CASCADE"),
+        default=DEFAULT_TENANT_ID,
+        server_default=str(DEFAULT_TENANT_ID),
+        index=True,
+    )
+    name: Mapped[str] = mapped_column(String(180))
+    description: Mapped[str] = mapped_column(String(500), default="")
+    trigger_type: Mapped[str] = mapped_column(String(120), index=True)
+    conditions_json: Mapped[str] = mapped_column(Text, default="[]")
+    actions_json: Mapped[str] = mapped_column(Text, default="[]")
+    risk_mode: Mapped[str] = mapped_column(String(30), default="approval", index=True)
+    # suggest | approval | auto_safe
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    priority: Mapped[int] = mapped_column(Integer, default=100, index=True)
+    trigger_count: Mapped[int] = mapped_column(Integer, default=0)
+    last_triggered_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_result_json: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "name", name="uq_os_automation_rule_tenant_name"),
+        Index(
+            "ix_os_automation_rule_dispatch",
+            "tenant_id", "enabled", "trigger_type", "priority",
+        ),
+    )
+
+
+class OSAIActionProposal(Base):
+    __tablename__ = "os_ai_action_proposals"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    tenant_id: Mapped[int] = mapped_column(
+        ForeignKey("os_tenants.id", ondelete="CASCADE"),
+        default=DEFAULT_TENANT_ID,
+        server_default=str(DEFAULT_TENANT_ID),
+        index=True,
+    )
+    proposal_key: Mapped[str] = mapped_column(String(200))
+    source: Mapped[str] = mapped_column(String(80), default="operations", index=True)
+    title: Mapped[str] = mapped_column(String(240))
+    summary: Mapped[str] = mapped_column(Text, default="")
+    action_type: Mapped[str] = mapped_column(String(120), default="", index=True)
+    payload_json: Mapped[str] = mapped_column(Text, default="{}")
+    evidence_json: Mapped[str] = mapped_column(Text, default="{}")
+    risk_level: Mapped[str] = mapped_column(String(30), default="medium", index=True)
+    status: Mapped[str] = mapped_column(String(30), default="draft", index=True)
+    # draft | approval_required | approved | executed | dismissed | expired
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id", "proposal_key",
+            name="uq_os_ai_action_proposal_tenant_key",
+        ),
+        Index(
+            "ix_os_ai_action_proposal_work",
+            "tenant_id", "status", "risk_level", "created_at",
+        ),
+    )

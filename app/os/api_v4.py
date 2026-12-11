@@ -9,6 +9,16 @@ from pydantic import BaseModel, Field
 from app.db import get_db
 from app.integrations.marketplaces import list_marketplace_adapters
 from app.os.approvals import decide_approval
+from app.os.automation_engine import (
+    process_automation_event,
+    save_automation_rule,
+    set_automation_rule_enabled,
+)
+from app.os.control_center_read_model import (
+    ai_operations_board,
+    automation_board,
+    integration_board,
+)
 from app.os.commands import COMMAND_ROUTES, stage_command
 from app.os.models import OSApprovalRequest
 from app.os.live_ops_read_model import fulfillment_board, inventory_board, pricing_board, settlement_board
@@ -23,7 +33,7 @@ from app.os.read_model_v4 import (
     transitions,
 )
 from app.os.saas_models import DEFAULT_TENANT_ID
-from app.os.tasks import TASK_DEFAULT_QUEUES
+from app.os.tasks import COMMERCE_QUEUE_NAMES
 
 
 T = TypeVar("T")
@@ -65,6 +75,26 @@ class SafeTaskRequest(BaseModel):
     dedupe_key: str = ""
 
 
+class WorkflowRuleRequest(BaseModel):
+    name: str
+    trigger_type: str
+    conditions: list[dict[str, Any]] = Field(default_factory=list)
+    actions: list[dict[str, Any]] = Field(default_factory=list)
+    description: str = ""
+    risk_mode: str = "approval"
+    enabled: bool = True
+    priority: int = 100
+
+
+class WorkflowEnabledRequest(BaseModel):
+    enabled: bool
+
+
+class WorkflowEventRequest(BaseModel):
+    event_type: str
+    facts: dict[str, Any] = Field(default_factory=dict)
+
+
 def tenant_id(
     x_autoseller_tenant: int | None = Header(
         default=None,
@@ -99,7 +129,7 @@ def meta(tid: int = Depends(tenant_id)) -> ApiMeta:
         tenant_id=tid,
         marketplaces=list_marketplace_adapters(),
         command_types=sorted(COMMAND_ROUTES),
-        queues=sorted(set(TASK_DEFAULT_QUEUES.values())),
+        queues=sorted(set(COMMERCE_QUEUE_NAMES)),
     )
 
 
@@ -161,6 +191,94 @@ def get_pricing(
     tid: int = Depends(tenant_id),
 ) -> dict[str, Any]:
     return pricing_board(tid, limit=limit)
+
+
+@router.get("/automation")
+def get_automation(tid: int = Depends(tenant_id)) -> dict[str, Any]:
+    return automation_board(tid)
+
+
+@router.post("/automation/rules")
+def create_automation_rule(
+    body: WorkflowRuleRequest,
+    tid: int = Depends(tenant_id),
+) -> dict[str, Any]:
+    try:
+        return save_automation_rule(
+            tenant_id=tid,
+            name=body.name,
+            trigger_type=body.trigger_type,
+            conditions=body.conditions,
+            actions=body.actions,
+            description=body.description,
+            risk_mode=body.risk_mode,
+            enabled=body.enabled,
+            priority=body.priority,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.put("/automation/rules/{rule_id}")
+def update_automation_rule(
+    rule_id: int,
+    body: WorkflowRuleRequest,
+    tid: int = Depends(tenant_id),
+) -> dict[str, Any]:
+    try:
+        return save_automation_rule(
+            tenant_id=tid,
+            rule_id=rule_id,
+            name=body.name,
+            trigger_type=body.trigger_type,
+            conditions=body.conditions,
+            actions=body.actions,
+            description=body.description,
+            risk_mode=body.risk_mode,
+            enabled=body.enabled,
+            priority=body.priority,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="Workflow rule을 찾을 수 없습니다.") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/automation/rules/{rule_id}/enabled")
+def set_rule_enabled(
+    rule_id: int,
+    body: WorkflowEnabledRequest,
+    tid: int = Depends(tenant_id),
+) -> dict[str, Any]:
+    try:
+        return set_automation_rule_enabled(tid, rule_id, body.enabled)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="Workflow rule을 찾을 수 없습니다.") from exc
+
+
+@router.post("/automation/events/evaluate")
+def evaluate_automation_event(
+    body: WorkflowEventRequest,
+    tid: int = Depends(tenant_id),
+) -> dict[str, Any]:
+    try:
+        return process_automation_event(
+            tenant_id=tid,
+            event_type=body.event_type,
+            facts=body.facts,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/integrations")
+def get_integrations(tid: int = Depends(tenant_id)) -> dict[str, Any]:
+    return integration_board(tid)
+
+
+@router.get("/ai/operations")
+def get_ai_operations(tid: int = Depends(tenant_id)) -> dict[str, Any]:
+    return ai_operations_board(tid)
 
 
 @router.get("/approvals")

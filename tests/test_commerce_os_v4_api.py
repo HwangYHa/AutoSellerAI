@@ -147,3 +147,67 @@ def test_v4_inventory_and_settlement_boards_are_tenant_scoped_contracts():
     assert set(sbody) == {"metrics", "items"}
     assert "net_profit_krw" in sbody["metrics"]
     assert "total_cost_krw" in sbody["metrics"]
+
+
+
+def test_v4_automation_integrations_and_ai_operations_contracts():
+    automation = client.get("/api/v4/automation")
+    assert automation.status_code == 200
+    abody = automation.json()
+    assert set(abody) == {"metrics", "rules", "schedulers", "proposals"}
+    assert "workflow_rules" in abody["metrics"]
+
+    integrations = client.get("/api/v4/integrations")
+    assert integrations.status_code == 200
+    ibody = integrations.json()
+    assert set(ibody) == {"metrics", "marketplaces", "suppliers"}
+    assert any(row["platform"] == "coupang" for row in ibody["marketplaces"])
+    assert any(row["platform"] == "smartstore" for row in ibody["marketplaces"])
+
+    ai = client.get("/api/v4/ai/operations")
+    assert ai.status_code == 200
+    aibody = ai.json()
+    assert set(aibody) == {"providers", "metrics", "insights", "proposals", "snapshot"}
+    assert "critical" in aibody["metrics"]
+    assert {"inventory", "pricing", "settlement"} == set(aibody["snapshot"])
+
+
+def test_v4_workflow_rule_crud_is_tenant_scoped():
+    from app.os.automation_models import OSAutomationRule
+
+    name = f"api-workflow-{uuid4().hex}"
+    created = client.post(
+        "/api/v4/automation/rules",
+        json={
+            "name": name,
+            "trigger_type": "supplier.cost.changed",
+            "conditions": [{"field": "margin_rate", "op": "lt", "value": 0.1}],
+            "actions": [{"type": "proposal", "action_type": "marketplace.price.update"}],
+            "description": "pytest",
+            "risk_mode": "approval",
+            "enabled": True,
+            "priority": 50,
+        },
+    )
+    assert created.status_code == 200
+    rule_id = int(created.json()["rule_id"])
+
+    try:
+        board = client.get("/api/v4/automation")
+        assert board.status_code == 200
+        row = next(x for x in board.json()["rules"] if x["id"] == rule_id)
+        assert row["name"] == name
+        assert row["risk_mode"] == "approval"
+
+        disabled = client.post(
+            f"/api/v4/automation/rules/{rule_id}/enabled",
+            json={"enabled": False},
+        )
+        assert disabled.status_code == 200
+        assert disabled.json()["enabled"] is False
+    finally:
+        with get_db() as db:
+            row = db.get(OSAutomationRule, rule_id)
+            if row:
+                db.delete(row)
+                db.commit()
