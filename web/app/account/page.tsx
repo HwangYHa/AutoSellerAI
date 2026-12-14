@@ -1,5 +1,5 @@
 import { PageShell } from "@/components/page-shell";
-import { commerceGet, type AuthMe, type UserRow } from "@/lib/api";
+import { commerceGet, type AuthMe, type PlanSnapshot, type UserRow } from "@/lib/api";
 import { logoutAction } from "@/app/login/actions";
 import { changeTenantUserRole, changeTenantUserStatus, createTenantUser } from "./actions";
 
@@ -8,8 +8,9 @@ export default async function AccountPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const [me, params] = await Promise.all([
+  const [me, plan, params] = await Promise.all([
     commerceGet<AuthMe>("/auth/me"),
+    commerceGet<PlanSnapshot>("/billing/plan"),
     searchParams,
   ]);
   const notice = typeof params.notice === "string" ? params.notice : "";
@@ -31,6 +32,32 @@ export default async function AccountPage({
         <article className="metricCard"><span>Role</span><strong>{me.role}</strong><small>RBAC</small></article>
         <article className="metricCard"><span>User</span><strong>{me.user_id ?? "LOCAL"}</strong><small>{me.email}</small></article>
         <article className="metricCard"><span>Mode</span><strong>{me.local_fallback ? "LOCAL" : "SESSION"}</strong><small>{me.local_fallback ? "개발 fallback" : "인증 세션"}</small></article>
+        <article className="metricCard"><span>Plan</span><strong>{plan.label}</strong><small>{plan.plan_code}</small></article>
+      </section>
+
+      <section className="panel" style={{marginBottom: 18}}>
+        <div className="panelHead">
+          <div><span className="eyebrow">PLAN · QUOTA</span><h2>사용량 한도</h2></div>
+          <span className="statePill">{plan.label}</span>
+        </div>
+        <div className="costGrid">
+          {[
+            ["사용자", plan.resources.users],
+            ["판매채널 계정", plan.resources.marketplace_accounts],
+            ["공급처 계정", plan.resources.supplier_accounts],
+            ["Workflow", plan.resources.workflow_rules],
+            ["AI Agent / 일", plan.daily_usage.ai_agent_daily],
+          ].map(([label, quota]) => {
+            const q = quota as {used: number; limit: number | null; remaining: number | null};
+            return (
+              <div key={String(label)}>
+                <span>{String(label)}</span>
+                <strong>{q.used} / {q.limit === null ? "∞" : q.limit}</strong>
+                <small className="cellSub">남음 {q.remaining === null ? "∞" : q.remaining}</small>
+              </div>
+            );
+          })}
+        </div>
       </section>
 
       {notice ? <div className="noticeBanner">{notice}</div> : null}
