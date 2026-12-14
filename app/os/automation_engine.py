@@ -16,6 +16,7 @@ from typing import Any
 from app.db import get_db
 from app.os.automation_models import OSAIActionProposal, OSAutomationRule, OSAutomationRun
 from app.os.saas_models import DEFAULT_TENANT_ID
+from app.os.plans import require_feature, require_resource_capacity
 from app.os.schema import ensure_os_schema
 from app.os.tasks import TASK_DEFAULT_QUEUES, enqueue_task
 
@@ -131,6 +132,10 @@ def save_automation_rule(
     rule_id: int | None = None,
 ) -> dict[str, Any]:
     ensure_os_schema()
+    require_feature(tenant_id, "workflow")
+    if not rule_id:
+        require_resource_capacity(tenant_id, "workflow_rules", additional=1)
+
     mode = str(risk_mode or "approval").lower()
     if mode not in {"suggest", "approval", "auto_safe"}:
         raise ValueError("risk_mode은 suggest/approval/auto_safe 중 하나여야 합니다.")

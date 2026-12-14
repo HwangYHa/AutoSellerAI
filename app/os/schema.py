@@ -35,6 +35,7 @@ from app.os.saas_models import (
     OSUser,
     OSUserSession,
     OSTenant,
+    OSTenantUsageDaily,
 )
 
 
@@ -86,6 +87,7 @@ def get_os_health() -> dict[str, Any]:
             "tenants": db.query(OSTenant).count(),
             "users": db.query(OSUser).count(),
             "active_sessions": db.query(OSUserSession).filter(OSUserSession.revoked_at.is_(None)).count(),
+            "usage_meter_rows": db.query(OSTenantUsageDaily).count(),
             "marketplace_accounts": db.query(OSMarketplaceAccount).count(),
             "supplier_accounts": db.query(OSSupplierAccount).count(),
             "outbox_pending": db.query(OSOutboxEvent).filter(
