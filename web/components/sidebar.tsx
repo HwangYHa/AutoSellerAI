@@ -2,6 +2,7 @@ import Link from "next/link";
 
 const sections = [
   ["🏠", "Overview", "/"],
+  ["🧭", "시작하기", "/onboarding"],
   ["📦", "상품", "/products"],
   ["🛒", "주문", "/orders"],
   ["🚚", "발주·배송", "/fulfillment"],

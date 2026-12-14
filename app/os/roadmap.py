@@ -96,10 +96,10 @@ _PHASES: tuple[dict[str, Any], ...] = (
         "key": "release",
         "name": "성능·QA·상용 출시",
         "weight": 8,
-        "completion": 80,
+        "completion": 90,
         "status": "in_progress",
-        "done": ["automated pytest/CI baseline", "production readiness gate", "release readiness console", "deployment blocker report", "live read-only E2E smoke", "concurrent API load smoke", "stateful marketplace sandbox lifecycle contracts", "SaaS plan policy", "quota enforcement", "daily AI usage metering", "plan/quota account console", "credentialed live read-only marketplace verifier", "PII-safe credential validation guardrails"],
-        "remaining": ["credentialed live read-only validation run", "docs/onboarding", "production deployment"],
+        "done": ["automated pytest/CI baseline", "production readiness gate", "release readiness console", "deployment blocker report", "live read-only E2E smoke", "concurrent API load smoke", "stateful marketplace sandbox lifecycle contracts", "SaaS plan policy", "quota enforcement", "daily AI usage metering", "plan/quota account console", "credentialed live read-only marketplace verifier", "PII-safe credential validation guardrails", "tenant onboarding console", "getting-started operations guide"],
+        "remaining": ["credentialed live read-only validation run", "production deployment"],
     },
 )
 
