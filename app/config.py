@@ -116,6 +116,10 @@ class Settings(BaseSettings):
     claude_model: str = "claude-haiku-4-5-20251001"
     claude_model_light: str = "claude-haiku-4-5-20251001"
     claude_model_heavy: str = "claude-sonnet-4-6"
+    # Operations Agent planner. deterministic is local/no-network default.
+    # auto uses Claude when configured, otherwise deterministic.
+    operations_agent_planner_provider: str = "deterministic"
+    operations_agent_history_messages: int = 8
 
     # OpenAI / AI 이미지 상세페이지 · 썸네일
     openai_api_key: str = ""

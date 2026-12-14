@@ -216,6 +216,8 @@ def test_v4_workflow_rule_crud_is_tenant_scoped():
 
 
 def test_v4_roadmap_and_agent_query_contracts():
+    from app.os.automation_models import OSAgentConversation, OSAgentMessage
+
     roadmap = client.get("/api/v4/roadmap")
     assert roadmap.status_code == 200
     rbody = roadmap.json()
@@ -229,9 +231,24 @@ def test_v4_roadmap_and_agent_query_contracts():
     )
     assert agent.status_code == 200
     abody = agent.json()
-    assert abody["intent"] == "roadmap"
-    assert abody["ok"] is True
-    assert "engineering_roadmap" in abody["grounded_on"]
+    key = abody["conversation_id"]
+    try:
+        assert abody["intent"] == "roadmap"
+        assert abody["ok"] is True
+        assert "engineering_roadmap" in abody["grounded_on"]
+    finally:
+        with get_db() as db:
+            conversation = db.query(OSAgentConversation).filter_by(
+                tenant_id=1,
+                conversation_key=key,
+            ).first()
+            if conversation:
+                for message in db.query(OSAgentMessage).filter_by(
+                    conversation_id=int(conversation.id)
+                ).all():
+                    db.delete(message)
+                db.delete(conversation)
+                db.commit()
 
 
 def test_v4_agent_rejects_blank_query():
@@ -436,3 +453,57 @@ def test_v4_dead_outbox_retry_operator_contract(monkeypatch):
     assert body["status"] == "retry"
     assert body["attempts"] == 12
     assert body["max_attempts"] == 15
+
+
+
+def test_v4_agent_multi_turn_api_contract():
+    from app.os.automation_models import OSAgentConversation, OSAgentMessage
+
+    first = client.post(
+        "/api/v4/ai/agent/query",
+        json={"query": "개발 진행률 알려줘", "limit": 8},
+    )
+    assert first.status_code == 200
+    first_body = first.json()
+    key = first_body["conversation_id"]
+
+    try:
+        assert first_body["intent"] == "roadmap"
+        assert first_body["planner"]["provider"] in {"deterministic", "claude"}
+        assert len(first_body["history"]) == 2
+
+        second = client.post(
+            "/api/v4/ai/agent/query",
+            json={
+                "query": "그중 2개만 보여줘",
+                "limit": 20,
+                "conversation_id": key,
+            },
+        )
+        assert second.status_code == 200
+        second_body = second.json()
+        assert second_body["conversation_id"] == key
+        assert second_body["intent"] == "roadmap"
+        assert second_body["planner"]["used_context"] is True
+        assert second_body["planner"]["requested_limit"] == 2
+        assert len(second_body["rows"]) <= 2
+
+        history = client.get(f"/api/v4/ai/agent/conversations/{key}")
+        assert history.status_code == 200
+        hbody = history.json()
+        assert hbody["conversation_id"] == key
+        assert hbody["last_intent"] == "roadmap"
+        assert len(hbody["history"]) == 4
+    finally:
+        with get_db() as db:
+            conversation = db.query(OSAgentConversation).filter_by(
+                tenant_id=1,
+                conversation_key=key,
+            ).first()
+            if conversation:
+                for message in db.query(OSAgentMessage).filter_by(
+                    conversation_id=int(conversation.id)
+                ).all():
+                    db.delete(message)
+                db.delete(conversation)
+                db.commit()

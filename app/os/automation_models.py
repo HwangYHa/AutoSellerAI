@@ -120,3 +120,78 @@ class OSAutomationRun(Base):
             "tenant_id", "status", "event_type", "started_at",
         ),
     )
+
+
+
+class OSAgentConversation(Base):
+    """Tenant/user scoped multi-turn Operations Agent conversation."""
+
+    __tablename__ = "os_agent_conversations"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    tenant_id: Mapped[int] = mapped_column(
+        ForeignKey("os_tenants.id", ondelete="CASCADE"),
+        default=DEFAULT_TENANT_ID,
+        server_default=str(DEFAULT_TENANT_ID),
+        index=True,
+    )
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("os_users.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    conversation_key: Mapped[str] = mapped_column(String(64), index=True)
+    title: Mapped[str] = mapped_column(String(180), default="")
+    status: Mapped[str] = mapped_column(String(30), default="active", index=True)
+    # active | archived
+    last_intent: Mapped[str] = mapped_column(String(80), default="", index=True)
+    planner_provider: Mapped[str] = mapped_column(String(40), default="deterministic")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id", "conversation_key",
+            name="uq_os_agent_conversation_tenant_key",
+        ),
+        Index(
+            "ix_os_agent_conversation_user_work",
+            "tenant_id", "user_id", "status", "updated_at",
+        ),
+    )
+
+
+class OSAgentMessage(Base):
+    """Minimal persisted conversation turn.
+
+    Full operation result rows are deliberately not stored here. result_summary_json
+    contains only counts, proposal IDs and grounding labels needed for continuity.
+    """
+
+    __tablename__ = "os_agent_messages"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    tenant_id: Mapped[int] = mapped_column(
+        ForeignKey("os_tenants.id", ondelete="CASCADE"),
+        default=DEFAULT_TENANT_ID,
+        server_default=str(DEFAULT_TENANT_ID),
+        index=True,
+    )
+    conversation_id: Mapped[int] = mapped_column(
+        ForeignKey("os_agent_conversations.id", ondelete="CASCADE"),
+        index=True,
+    )
+    role: Mapped[str] = mapped_column(String(20), index=True)
+    # user | assistant
+    content: Mapped[str] = mapped_column(Text, default="")
+    intent: Mapped[str] = mapped_column(String(80), default="", index=True)
+    planner_provider: Mapped[str] = mapped_column(String(40), default="")
+    result_summary_json: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
+
+    __table_args__ = (
+        Index(
+            "ix_os_agent_message_history",
+            "tenant_id", "conversation_id", "created_at", "id",
+        ),
+    )

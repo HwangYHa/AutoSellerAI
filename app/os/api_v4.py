@@ -9,7 +9,8 @@ from pydantic import BaseModel, Field
 from app.db import get_db
 from app.integrations.marketplaces import list_marketplace_adapters
 from app.observability import observability_status
-from app.os.ai_agent import query_operations_agent
+from app.os.ai_agent import query_operations_conversation
+from app.os.ai_conversation import conversation_view
 from app.os.approval_execution import stage_approved_action
 from app.os.approvals import decide_approval
 from app.os.auth import (
@@ -118,6 +119,7 @@ class WorkflowEventRequest(BaseModel):
 class AIAgentQueryRequest(BaseModel):
     query: str
     limit: int = Field(default=20, ge=1, le=50)
+    conversation_id: str = Field(default="", max_length=64)
 
 
 class OutboxRetryRequest(BaseModel):
@@ -497,16 +499,38 @@ def query_ai_agent(
     actor: AuthActor = Depends(current_actor),
 ) -> dict[str, Any]:
     try:
-        return query_operations_agent(
+        return query_operations_conversation(
             tenant_id=tid,
             query=body.query,
+            conversation_id=body.conversation_id,
+            user_id=actor.user_id,
             limit=body.limit,
             allow_actions=actor.can("operate"),
         )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/ai/agent/conversations/{conversation_id}")
+def get_ai_agent_conversation(
+    conversation_id: str,
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(current_actor),
+) -> dict[str, Any]:
+    try:
+        return conversation_view(
+            tenant_id=tid,
+            conversation_key=conversation_id,
+            user_id=actor.user_id,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
 
 
 @router.get("/approvals")
