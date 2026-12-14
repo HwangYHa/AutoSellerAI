@@ -7,7 +7,7 @@ through the seeded default tenant (id=1).
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
@@ -222,7 +222,7 @@ class OSTenantUsageDaily(Base):
         server_default=str(DEFAULT_TENANT_ID),
         index=True,
     )
-    usage_date: Mapped[datetime.date] = mapped_column(Date, index=True)
+    usage_date: Mapped[date] = mapped_column(Date, index=True)
     metric: Mapped[str] = mapped_column(String(80), index=True)
     used: Mapped[int] = mapped_column(Integer, default=0)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
