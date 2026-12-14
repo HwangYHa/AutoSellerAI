@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from app.db import get_db
 from app.integrations.marketplaces import list_marketplace_adapters
+from app.observability import observability_status
 from app.os.ai_agent import query_operations_agent
 from app.os.approval_execution import stage_approved_action
 from app.os.approvals import decide_approval
@@ -552,6 +553,12 @@ def command_supplier_order(
 def get_operations_runtime(tid: int = Depends(tenant_id)) -> dict[str, Any]:
     _ = tid
     return get_runtime_health()
+
+
+@router.get("/operations/observability")
+def get_operations_observability(tid: int = Depends(tenant_id)) -> dict[str, Any]:
+    _ = tid
+    return observability_status("autoseller-api")
 
 
 @router.post("/operations/tasks/recover-safe")
