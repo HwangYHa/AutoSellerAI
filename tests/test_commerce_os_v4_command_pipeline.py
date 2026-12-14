@@ -90,6 +90,7 @@ def test_dispatch_once_delivers_outbox_to_task_queue(monkeypatch):
     assert call["payload"]["approval_id"] == 456
     assert call["payload"]["_command_event_type"] == "marketplace.listing.publish"
     assert call["payload"]["_outbox_event_id"] == staged["outbox_event_id"]
+    assert call["payload"]["_tenant_id"] == 1
 
     with get_db() as db:
         row = db.get(OSOutboxEvent, staged["outbox_event_id"])
