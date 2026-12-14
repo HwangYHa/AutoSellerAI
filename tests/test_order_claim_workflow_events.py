@@ -249,6 +249,11 @@ def test_claim_ingestion_emits_only_material_lifecycle_events_and_holds_item():
                     OSOutboxEvent.aggregate_id == str(claim.id),
                 ).all():
                     db.delete(event)
+                for transition in db.query(OSStateTransitionEvent).filter(
+                    OSStateTransitionEvent.entity_type == "claim",
+                    OSStateTransitionEvent.entity_id == str(claim.id),
+                ).all():
+                    db.delete(transition)
                 db.delete(claim)
             ops = db.query(OSOrderOpsState).filter_by(order_item_id=item_id).first()
             if ops:
