@@ -104,6 +104,7 @@ def query_operations_agent(
     tenant_id: int,
     query: str,
     limit: int = 20,
+    allow_actions: bool = True,
 ) -> dict[str, Any]:
     """Answer one grounded operations question or create safe action proposals."""
     ensure_os_schema()
@@ -133,6 +134,8 @@ def query_operations_agent(
         }
 
     if intent in {"negative_margin", "below_target_margin", "price_proposal"}:
+        if intent == "price_proposal" and not allow_actions:
+            raise PermissionError("가격 변경 Proposal 생성은 operator 이상 권한이 필요합니다.")
         board = pricing_board(tid, limit=500)
         if intent == "negative_margin":
             selected = [row for row in board["items"] if row["risk"] == "NEGATIVE"][:row_limit]
