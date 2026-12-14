@@ -25,7 +25,12 @@ export function AgentPanel() {
           <span className="eyebrow">NATURAL LANGUAGE OPS</span>
           <h2>운영 Agent에게 물어보기</h2>
         </div>
-        <span className="muted">조회는 즉시 · 외부 변경은 Proposal만 생성</span>
+        <div className="agentHeadActions">
+          {result?.conversation_id ? (
+            <span className="muted mono">session {result.conversation_id.slice(0, 8)}</span>
+          ) : null}
+          <a className="ghostButton" href="/ai">새 대화</a>
+        </div>
       </div>
 
       <form action={action} className="agentForm">
@@ -60,6 +65,18 @@ export function AgentPanel() {
             <small>근거: {result.grounded_on.join(" · ")}</small>
           </div>
 
+          <div className="plannerMeta">
+            <span>Planner <strong>{result.planner.provider}</strong></span>
+            <span>신뢰도 <strong>{Math.round(result.planner.confidence * 100)}%</strong></span>
+            <span>문맥 <strong>{result.planner.used_context ? "사용" : "미사용"}</strong></span>
+            {result.planner.requested_limit ? (
+              <span>요청 개수 <strong>{result.planner.requested_limit}</strong></span>
+            ) : null}
+            {result.planner.fallback_reason ? (
+              <span className="dangerText">Fallback: {result.planner.fallback_reason}</span>
+            ) : null}
+          </div>
+
           {result.proposals.length ? (
             <div className="agentProposalNotice">
               <strong>승인 필요 Proposal {result.proposals.length}건 생성</strong>
@@ -81,6 +98,22 @@ export function AgentPanel() {
                   ))}
                 </tbody>
               </table>
+            </div>
+          ) : null}
+
+          {result.history.length ? (
+            <div className="agentHistory">
+              <div className="drawerSectionHead">
+                <h3>Conversation Context</h3>
+                <span>{result.history.length} recent messages</span>
+              </div>
+              {result.history.map((message, index) => (
+                <div className={`agentHistoryRow ${message.role}`} key={index}>
+                  <span>{message.role === "user" ? "YOU" : "AI"}</span>
+                  <p>{message.content}</p>
+                  <small>{message.intent}</small>
+                </div>
+              ))}
             </div>
           ) : null}
         </div>
