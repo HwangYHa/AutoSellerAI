@@ -5,12 +5,12 @@ from uuid import uuid4
 
 from app.db import get_db
 from app.os.commands import command_route, stage_command
-from app.os.models import OSProduct
+from app.os.models import OSProduct, OSSalesOrder, OSSalesOrderItem
 from app.os.outbox_dispatcher import dispatch_once, recover_stale_claims
 from app.os.outbox_recovery import retry_dead_outbox_event
-from app.os.saas_models import OSOutboxEvent, OSStateTransitionEvent
+from app.os.saas_models import OSOutboxEvent, OSStateTransitionEvent, OSTenant
 from app.os.schema import ensure_os_schema
-from app.os.state import PRODUCT_STATES, transition_status
+from app.os.state import ORDER_ITEM_STATES, PRODUCT_STATES, transition_status
 from app.os.tasks import queue_for_task
 
 
@@ -275,4 +275,100 @@ def test_outbox_operator_retry_refuses_non_dead_event():
             row = db.get(OSOutboxEvent, event_id)
             if row:
                 db.delete(row)
+            db.commit()
+
+
+
+def test_child_state_transition_resolves_non_default_tenant():
+    ensure_os_schema()
+    token = uuid4().hex
+    with get_db() as db:
+        tenant = OSTenant(
+            slug=f"state-{token}",
+            name="State tenant",
+            status="active",
+            plan_code="test",
+            settings_json="{}",
+        )
+        db.add(tenant)
+        db.flush()
+        tenant_id = int(tenant.id)
+
+        order = OSSalesOrder(
+            tenant_id=tenant_id,
+            platform="coupang",
+            account_key="default",
+            external_order_id=f"ORDER-{token}",
+            status="new",
+            buyer_name="",
+            receiver_name="",
+            receiver_phone="",
+            shipping_address="",
+            shipping_message="",
+        )
+        db.add(order)
+        db.flush()
+        item = OSSalesOrderItem(
+            order_id=int(order.id),
+            external_item_id=f"ITEM-{token}",
+            product_name="tenant state test",
+            quantity=1,
+            unit_sale_price_krw=10000,
+            status="new",
+            exception_code="",
+        )
+        db.add(item)
+        db.flush()
+        item_id = int(item.id)
+        order_id = int(order.id)
+
+        transition_status(
+            db,
+            item,
+            ORDER_ITEM_STATES,
+            "ready",
+            entity_type="order_item",
+            actor="pytest",
+            reason="tenant resolution test",
+        )
+        db.commit()
+
+    try:
+        with get_db() as db:
+            transition = (
+                db.query(OSStateTransitionEvent)
+                .filter_by(entity_type="order_item", entity_id=str(item_id), to_state="ready")
+                .order_by(OSStateTransitionEvent.id.desc())
+                .first()
+            )
+            assert transition is not None
+            assert int(transition.tenant_id) == tenant_id
+
+            event = db.query(OSOutboxEvent).filter(
+                OSOutboxEvent.aggregate_type == "order_item",
+                OSOutboxEvent.aggregate_id == str(item_id),
+            ).order_by(OSOutboxEvent.id.desc()).first()
+            assert event is not None
+            assert int(event.tenant_id) == tenant_id
+    finally:
+        with get_db() as db:
+            for event in db.query(OSOutboxEvent).filter(
+                OSOutboxEvent.aggregate_type == "order_item",
+                OSOutboxEvent.aggregate_id == str(item_id),
+            ).all():
+                db.delete(event)
+            for transition in db.query(OSStateTransitionEvent).filter(
+                OSStateTransitionEvent.entity_type == "order_item",
+                OSStateTransitionEvent.entity_id == str(item_id),
+            ).all():
+                db.delete(transition)
+            item = db.get(OSSalesOrderItem, item_id)
+            if item:
+                db.delete(item)
+            order = db.get(OSSalesOrder, order_id)
+            if order:
+                db.delete(order)
+            tenant = db.get(OSTenant, tenant_id)
+            if tenant:
+                db.delete(tenant)
             db.commit()
