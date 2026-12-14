@@ -17,6 +17,51 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
+    bind = op.get_bind()
+    tables = set(sa.inspect(bind).get_table_names())
+
+    if "os_order_claims" not in tables:
+        op.create_table(
+            "os_order_claims",
+            sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
+            sa.Column("tenant_id", sa.Integer(), sa.ForeignKey("os_tenants.id", ondelete="CASCADE"), nullable=False, server_default="1"),
+            sa.Column("order_id", sa.Integer(), sa.ForeignKey("os_sales_orders.id", ondelete="SET NULL"), nullable=True),
+            sa.Column("order_item_id", sa.Integer(), sa.ForeignKey("os_sales_order_items.id", ondelete="SET NULL"), nullable=True),
+            sa.Column("platform", sa.String(40), nullable=False),
+            sa.Column("external_claim_id", sa.String(220), nullable=False),
+            sa.Column("external_order_id", sa.String(220), nullable=False, server_default=""),
+            sa.Column("external_item_id", sa.String(220), nullable=False, server_default=""),
+            sa.Column("claim_type", sa.String(30), nullable=False),
+            sa.Column("status", sa.String(30), nullable=False, server_default="requested"),
+            sa.Column("raw_status", sa.String(100), nullable=False, server_default=""),
+            sa.Column("reason", sa.String(500), nullable=False, server_default=""),
+            sa.Column("raw_json", sa.Text(), nullable=False, server_default="{}"),
+            sa.Column("detected_at", sa.DateTime(), nullable=False),
+            sa.Column("resolved_at", sa.DateTime(), nullable=True),
+            sa.Column("updated_at", sa.DateTime(), nullable=False),
+            sa.UniqueConstraint(
+                "tenant_id", "platform", "external_claim_id",
+                name="uq_os_claim_tenant_platform_external",
+            ),
+        )
+        for name, cols in (
+            ("ix_os_order_claims_tenant_id", ["tenant_id"]),
+            ("ix_os_order_claims_order_id", ["order_id"]),
+            ("ix_os_order_claims_order_item_id", ["order_item_id"]),
+            ("ix_os_order_claims_platform", ["platform"]),
+            ("ix_os_order_claims_external_claim_id", ["external_claim_id"]),
+            ("ix_os_order_claims_external_order_id", ["external_order_id"]),
+            ("ix_os_order_claims_external_item_id", ["external_item_id"]),
+            ("ix_os_order_claims_claim_type", ["claim_type"]),
+            ("ix_os_order_claims_status", ["status"]),
+            ("ix_os_order_claims_raw_status", ["raw_status"]),
+            ("ix_os_order_claims_detected_at", ["detected_at"]),
+            ("ix_os_order_claims_resolved_at", ["resolved_at"]),
+            ("ix_os_claim_tenant_status", ["tenant_id", "status", "updated_at"]),
+        ):
+            op.create_index(name, "os_order_claims", cols)
+        return
+
     with op.batch_alter_table("os_order_claims") as batch:
         batch.add_column(
             sa.Column(
@@ -91,7 +136,6 @@ def upgrade() -> None:
         END
         """
     )
-
 
 def downgrade() -> None:
     # Multiple tenants may now have identical marketplace claim IDs. Refuse to
