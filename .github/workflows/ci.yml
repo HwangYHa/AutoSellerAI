@@ -215,6 +215,11 @@ jobs:
             docker compose ps
             exit 1
           fi
+      - name: Verify PostgreSQL backup and restore drill
+        run: |
+          python scripts/postgres_backup.py backup-and-drill --output-dir /tmp/autoseller-backups
+          test -n "$(find /tmp/autoseller-backups -name '*.dump' -type f -size +0c -print -quit)"
+          test -n "$(find /tmp/autoseller-backups -name '*.dump.json' -type f -size +0c -print -quit)"
       - name: Show service status
         run: docker compose ps
       - name: Logs on failure
