@@ -624,3 +624,133 @@ export type ReleaseReadiness = {
   }>;
   blocker_keys: string[];
 };
+
+
+export type ProductDetail = {
+  product: {
+    id: number;
+    sku: string;
+    name: string;
+    brand: string;
+    category: string;
+    origin: string;
+    material: string;
+    status: string;
+    product_type: string;
+    created_at: string;
+    updated_at: string;
+  };
+  variants: Array<{
+    id: number;
+    sku: string;
+    option_key: string;
+    barcode: string;
+    status: string;
+  }>;
+  offers: Array<{
+    id: number;
+    supplier_id: number;
+    supplier_code: string;
+    supplier_name: string;
+    supplier_product_id: string;
+    supplier_variant_id: string;
+    supply_price_krw: number;
+    shipping_fee_krw: number;
+    stock_qty: number | null;
+    status: string;
+    last_synced_at: string | null;
+  }>;
+  listings: Array<{
+    id: number;
+    platform: string;
+    account_key: string;
+    external_product_id: string;
+    status: string;
+    sale_price_krw: number;
+    title: string;
+    error: string;
+    last_synced_at: string | null;
+  }>;
+  transitions: Array<{
+    id: number;
+    from_state: string;
+    to_state: string;
+    reason: string;
+    actor: string;
+    created_at: string;
+  }>;
+};
+
+export type OrderDetail = {
+  order: {
+    id: number;
+    platform: string;
+    account_key: string;
+    external_order_id: string;
+    status: string;
+    buyer_name: string;
+    receiver_name: string;
+    receiver_phone: string;
+    shipping_address: string;
+    shipping_message: string;
+    ordered_at: string;
+    created_at: string;
+    updated_at: string;
+  };
+  items: Array<{
+    id: number;
+    external_item_id: string;
+    product_id: number | null;
+    variant_id: number | null;
+    listing_id: number | null;
+    supplier_offer_id: number | null;
+    product_name: string;
+    quantity: number;
+    unit_sale_price_krw: number;
+    amount_krw: number;
+    status: string;
+    exception_code: string;
+    shipment_hold: boolean;
+    hold_reason: string;
+    claim_blocked: boolean;
+    shipment_deadline: string | null;
+    fulfillment: null | {
+      id: number;
+      supplier_code: string;
+      supplier_order_id: string;
+      status: string;
+      supply_cost_krw: number;
+      shipping_cost_krw: number;
+      delivery_company: string;
+      tracking_number: string;
+      invoice_registered: boolean;
+    };
+    settlement: null | {
+      status: string;
+      gross_revenue_krw: number;
+      total_cost_krw: number;
+      net_profit_krw: number;
+    };
+  }>;
+  claims: Array<{
+    id: number;
+    external_claim_id: string;
+    external_item_id: string;
+    claim_type: string;
+    status: string;
+    raw_status: string;
+    reason: string;
+    resolved_at: string | null;
+    updated_at: string;
+  }>;
+  transitions: Array<{
+    id: number;
+    entity_type: string;
+    entity_id: string;
+    from_state: string;
+    to_state: string;
+    reason: string;
+    actor: string;
+    created_at: string;
+  }>;
+};
