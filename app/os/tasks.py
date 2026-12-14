@@ -189,7 +189,10 @@ def _task_callable(task_type: str) -> Callable[[dict[str, Any]], Any]:
 
     if task_type == "claim_sync":
         from app.os.commerce_automation import sync_claims
-        return lambda payload: sync_claims(hours_back=max(1, int(payload.get("hours", 24))))
+        return lambda payload: sync_claims(
+            hours_back=max(1, int(payload.get("hours", 24))),
+            tenant_id=int(payload.get("tenant_id") or 1),
+        )
 
     if task_type == "inquiry_sync":
         from app.os.commerce_automation import sync_inquiries
