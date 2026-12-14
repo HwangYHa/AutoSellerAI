@@ -480,6 +480,21 @@ export type AgentQueryResult = {
   proposals: AIActionProposal[];
   requires_approval: boolean;
   grounded_on: string[];
+  conversation_id: string;
+  planner: {
+    intent: string;
+    provider: string;
+    confidence: number;
+    explanation: string;
+    used_context: boolean;
+    requested_limit: number | null;
+    fallback_reason: string;
+  };
+  history: Array<{
+    role: string;
+    content: string;
+    intent: string;
+  }>;
 };
 
 
