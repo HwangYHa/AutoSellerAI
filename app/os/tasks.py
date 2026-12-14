@@ -328,6 +328,18 @@ def _task_callable(task_type: str) -> Callable[[dict[str, Any]], Any]:
             if not execution.get("ok"):
                 raise RuntimeError(execution.get("error") or f"{event_type} 승인 실행 실패")
 
+            finalization = None
+            if event_type == "marketplace.tracking.register":
+                fulfillment_id = int(command_payload.get("fulfillment_id") or 0)
+                if fulfillment_id > 0:
+                    from app.os.fulfillment_automation import finalize_marketplace_tracking_registration
+                    finalization = finalize_marketplace_tracking_registration(
+                        tenant_id=tenant_id,
+                        fulfillment_id=fulfillment_id,
+                        operation_id=int(execution.get("operation_id") or 0) or None,
+                        actor="worker",
+                    )
+
             mark_proposal_executed(
                 tenant_id=tenant_id,
                 approval_id=approval_id,
@@ -339,6 +351,7 @@ def _task_callable(task_type: str) -> Callable[[dict[str, Any]], Any]:
                 "operation_id": execution.get("operation_id"),
                 "reused": bool(execution.get("reused")),
                 "response": execution.get("response") or {},
+                "finalization": finalization,
             }
         return execute_marketplace_command
 
