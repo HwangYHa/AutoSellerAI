@@ -40,3 +40,5 @@ secrets/
 credentials/
 *.pem
 *.key
+# Local PostgreSQL backups may contain business/PII data.
+backups/
