@@ -67,6 +67,8 @@ export default async function ReleasePage() {
           <div><span className="eyebrow">CLI GATE</span><h2>배포 전 명령</h2></div>
         </div>
         <pre className="commandBox">python scripts/production_readiness.py --strict --json</pre>
+        <div style={{height: 10}} />
+        <pre className="commandBox">python scripts/marketplace_credential_readonly_e2e.py --platform all --confirm-live-readonly</pre>
       </section>
     </PageShell>
   );
