@@ -413,3 +413,29 @@ td strong { color: #f1f4f8; }
 .loginBrand { padding: 0; }
 .loginCard h1 { margin: 6px 0 8px; font-size: 34px; letter-spacing: -.04em; }
 .loginCard p { margin: 0; color: var(--muted); }
+
+
+.releaseHero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+}
+.releaseHero h2 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.commandBox {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #090e14;
+  padding: 14px;
+  color: #c7d3df;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 12px;
+}
+@media (max-width: 760px) {
+  .releaseHero { align-items: flex-start; flex-direction: column; }
+}

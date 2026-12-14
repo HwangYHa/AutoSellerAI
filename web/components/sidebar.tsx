@@ -13,6 +13,7 @@ const sections = [
   ["⚡", "자동화", "/automation"],
   ["🔌", "연동", "/integrations"],
   ["🛠", "운영", "/operations"],
+  ["🚀", "출시 준비", "/release"],
   ["👤", "계정", "/account"],
 ];
 
