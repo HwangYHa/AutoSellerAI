@@ -18,6 +18,8 @@ from app.os.auth import (
     create_user,
     list_users,
     revoke_session,
+    update_user_role,
+    update_user_status,
 )
 from app.os.auth_http import current_actor, require_permission, tenant_id
 from app.os.automation_engine import (
@@ -138,6 +140,14 @@ class UserCreateRequest(BaseModel):
     role: str = "viewer"
 
 
+class UserRoleRequest(BaseModel):
+    role: str
+
+
+class UserStatusRequest(BaseModel):
+    status: str
+
+
 def _require_tenant_approval(approval_id: int, tid: int) -> OSApprovalRequest:
     with get_db() as db:
         row = db.query(OSApprovalRequest).filter(
@@ -220,6 +230,43 @@ def post_user(
             display_name=body.display_name,
             role=body.role,
         )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/users/{user_id}/role")
+def post_user_role(
+    user_id: int,
+    body: UserRoleRequest,
+    actor: AuthActor = Depends(require_permission("users.manage")),
+) -> dict[str, Any]:
+    try:
+        return update_user_role(
+            tenant_id=actor.tenant_id,
+            user_id=user_id,
+            role=body.role,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/users/{user_id}/status")
+def post_user_status(
+    user_id: int,
+    body: UserStatusRequest,
+    actor: AuthActor = Depends(require_permission("users.manage")),
+) -> dict[str, Any]:
+    try:
+        return update_user_status(
+            tenant_id=actor.tenant_id,
+            user_id=user_id,
+            status=body.status,
+            actor_user_id=actor.user_id,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
