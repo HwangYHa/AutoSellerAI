@@ -37,6 +37,7 @@ from app.os.commands import COMMAND_ROUTES, stage_command
 from app.os.models import OSApprovalRequest
 from app.os.live_ops_read_model import fulfillment_board, inventory_board, pricing_board, settlement_board
 from app.os.roadmap import get_roadmap
+from app.os.release_readiness import get_production_readiness
 from app.os.outbox_recovery import retry_dead_outbox_event
 from app.os.runtime_health import get_runtime_health
 from app.os.task_recovery import recover_stale_safe_tasks
@@ -559,6 +560,14 @@ def get_operations_runtime(tid: int = Depends(tenant_id)) -> dict[str, Any]:
 def get_operations_observability(tid: int = Depends(tenant_id)) -> dict[str, Any]:
     _ = tid
     return observability_status("autoseller-api")
+
+
+@router.get("/operations/release-readiness")
+def get_release_readiness(
+    strict: bool = Query(default=False),
+    tid: int = Depends(tenant_id),
+) -> dict[str, Any]:
+    return get_production_readiness(tid, strict=strict)
 
 
 @router.post("/operations/tasks/recover-safe")
