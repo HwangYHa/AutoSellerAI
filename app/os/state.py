@@ -75,6 +75,15 @@ FULFILLMENT_STATES = StateMachine({
     "cancelled": frozenset(),
 })
 
+CLAIM_STATES = StateMachine({
+    "requested": frozenset({"approved", "processing", "completed", "rejected", "cancelled"}),
+    "approved": frozenset({"processing", "completed", "rejected", "cancelled"}),
+    "processing": frozenset({"completed", "rejected", "cancelled"}),
+    "completed": frozenset(),
+    "rejected": frozenset(),
+    "cancelled": frozenset(),
+})
+
 APPROVAL_STATES = StateMachine({
     "pending": frozenset({"approved", "rejected", "expired", "cancelled"}),
     "approved": frozenset({"consumed", "cancelled", "expired"}),
