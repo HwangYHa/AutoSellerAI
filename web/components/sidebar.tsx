@@ -13,6 +13,7 @@ const sections = [
   ["⚡", "자동화", "/automation"],
   ["🔌", "연동", "/integrations"],
   ["🛠", "운영", "/operations"],
+  ["👤", "계정", "/account"],
 ];
 
 export function Sidebar() {
