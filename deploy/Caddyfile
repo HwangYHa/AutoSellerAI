@@ -1,0 +1,34 @@
+{
+  admin off
+}
+
+{$AUTOSELLER_DOMAIN:localhost} {
+  encode zstd gzip
+
+  header {
+    -Server
+    X-Content-Type-Options "nosniff"
+    X-Frame-Options "DENY"
+    Referrer-Policy "same-origin"
+    Strict-Transport-Security "max-age=31536000; includeSubDomains"
+  }
+
+  @threads path /api/v1/threads/* /t/* /media/threads/*
+  handle @threads {
+    reverse_proxy social-api:8000
+  }
+
+  @seller path /api/v4/* /health
+  handle @seller {
+    reverse_proxy seller-api:8001
+  }
+
+  handle {
+    reverse_proxy web-console:3000
+  }
+
+  log {
+    output stdout
+    format console
+  }
+}
