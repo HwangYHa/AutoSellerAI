@@ -87,10 +87,10 @@ _PHASES: tuple[dict[str, Any], ...] = (
         "key": "resilience",
         "name": "관측성·백업·복구·장애대응",
         "weight": 8,
-        "completion": 85,
+        "completion": 95,
         "status": "in_progress",
-        "done": ["health checks", "audit/state history", "retry/dead outbox", "CI runtime smoke", "workflow execution journal", "safe task auto/manual recovery", "container healthcheck isolation", "DLQ operator recovery UX"],
-        "remaining": ["OpenTelemetry/Sentry", "PostgreSQL backup/restore drill"],
+        "done": ["health checks", "audit/state history", "retry/dead outbox", "CI runtime smoke", "workflow execution journal", "safe task auto/manual recovery", "container healthcheck isolation", "DLQ operator recovery UX", "PostgreSQL backup/restore drill", "backup SHA-256 and row-count verification"],
+        "remaining": ["OpenTelemetry/Sentry"],
     },
     {
         "key": "release",
