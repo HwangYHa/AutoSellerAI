@@ -78,10 +78,10 @@ _PHASES: tuple[dict[str, Any], ...] = (
         "key": "security_saas",
         "name": "상용 SaaS 보안·인증·권한",
         "weight": 8,
-        "completion": 40,
+        "completion": 72,
         "status": "in_progress",
-        "done": ["tenant/account schema", "credential references", "control token", "tenant-scoped approval/operation gate"],
-        "remaining": ["real user auth", "RBAC", "tenant uniqueness migration", "secret manager", "PII encryption"],
+        "done": ["tenant/account schema", "credential references", "control token", "tenant-scoped approval/operation gate", "bcrypt user authentication", "revocable user sessions", "RBAC API gates", "browser login/session UX", "account visibility"],
+        "remaining": ["user management UX", "tenant uniqueness migration", "secret manager", "PII encryption"],
     },
     {
         "key": "resilience",

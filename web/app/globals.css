@@ -393,3 +393,23 @@ td strong { color: #f1f4f8; }
   .runtimeAttention { grid-template-columns: 1fr; }
   .runtimeAttention small { grid-column: 1; }
 }
+
+
+.loginShell {
+  min-height: calc(100vh - 84px);
+  display: grid;
+  place-items: center;
+  padding: 30px 0;
+}
+.loginCard {
+  width: min(460px, 100%);
+  display: grid;
+  gap: 24px;
+  border: 1px solid var(--line);
+  background: linear-gradient(180deg, rgba(255,255,255,.025), rgba(255,255,255,.01));
+  border-radius: 18px;
+  padding: 28px;
+}
+.loginBrand { padding: 0; }
+.loginCard h1 { margin: 6px 0 8px; font-size: 34px; letter-spacing: -.04em; }
+.loginCard p { margin: 0; color: var(--muted); }

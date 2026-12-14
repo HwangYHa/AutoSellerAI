@@ -11,6 +11,15 @@ from app.integrations.marketplaces import list_marketplace_adapters
 from app.os.ai_agent import query_operations_agent
 from app.os.approval_execution import stage_approved_action
 from app.os.approvals import decide_approval
+from app.os.auth import (
+    AuthActor,
+    authenticate,
+    bootstrap_owner,
+    create_user,
+    list_users,
+    revoke_session,
+)
+from app.os.auth_http import current_actor, require_permission, tenant_id
 from app.os.automation_engine import (
     process_automation_event,
     save_automation_rule,
@@ -35,10 +44,8 @@ from app.os.read_model_v4 import (
     outbox_events,
     overview,
     products,
-    require_active_tenant,
     transitions,
 )
-from app.os.saas_models import DEFAULT_TENANT_ID
 from app.os.tasks import COMMERCE_QUEUE_NAMES
 
 
@@ -111,20 +118,24 @@ class OutboxRetryRequest(BaseModel):
     extra_attempts: int = Field(default=3, ge=1, le=10)
 
 
-def tenant_id(
-    x_autoseller_tenant: int | None = Header(
-        default=None,
-        alias="X-AutoSeller-Tenant",
-    ),
-) -> int:
-    tid = int(x_autoseller_tenant or DEFAULT_TENANT_ID)
-    try:
-        require_active_tenant(tid)
-    except LookupError as exc:
-        raise HTTPException(status_code=404, detail="Tenant를 찾을 수 없습니다.") from exc
-    except PermissionError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
-    return tid
+class AuthBootstrapRequest(BaseModel):
+    tenant_id: int = 1
+    email: str
+    password: str
+    display_name: str = ""
+
+
+class AuthLoginRequest(BaseModel):
+    tenant_slug: str = "default"
+    email: str
+    password: str
+
+
+class UserCreateRequest(BaseModel):
+    email: str
+    password: str
+    display_name: str = ""
+    role: str = "viewer"
 
 
 def _require_tenant_approval(approval_id: int, tid: int) -> OSApprovalRequest:
@@ -137,6 +148,80 @@ def _require_tenant_approval(approval_id: int, tid: int) -> OSApprovalRequest:
             raise HTTPException(status_code=404, detail="승인 요청을 찾을 수 없습니다.")
         db.expunge(row)
         return row
+
+
+@router.post("/auth/bootstrap-owner")
+def auth_bootstrap_owner(body: AuthBootstrapRequest) -> dict[str, Any]:
+    try:
+        return bootstrap_owner(
+            tenant_id=int(body.tenant_id),
+            email=body.email,
+            password=body.password,
+            display_name=body.display_name,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/auth/login")
+def auth_login(body: AuthLoginRequest) -> dict[str, Any]:
+    try:
+        return authenticate(
+            tenant_slug=body.tenant_slug,
+            email=body.email,
+            password=body.password,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+
+@router.get("/auth/me")
+def auth_me(actor: AuthActor = Depends(current_actor)) -> dict[str, Any]:
+    return {
+        "tenant_id": actor.tenant_id,
+        "user_id": actor.user_id,
+        "email": actor.email,
+        "display_name": actor.display_name,
+        "role": actor.role,
+        "local_fallback": actor.local_fallback,
+    }
+
+
+@router.post("/auth/logout")
+def auth_logout(
+    x_autoseller_session: str | None = Header(default=None, alias="X-AutoSeller-Session"),
+    actor: AuthActor = Depends(current_actor),
+) -> dict[str, Any]:
+    if actor.local_fallback:
+        return {"ok": True, "revoked": False, "local_fallback": True}
+    return {"ok": True, "revoked": revoke_session(str(x_autoseller_session or ""))}
+
+
+@router.get("/users")
+def get_users(
+    actor: AuthActor = Depends(require_permission("users.manage")),
+) -> dict[str, Any]:
+    rows = list_users(actor.tenant_id)
+    return {"items": rows, "count": len(rows)}
+
+
+@router.post("/users")
+def post_user(
+    body: UserCreateRequest,
+    actor: AuthActor = Depends(require_permission("users.manage")),
+) -> dict[str, Any]:
+    try:
+        return create_user(
+            tenant_id=actor.tenant_id,
+            email=body.email,
+            password=body.password,
+            display_name=body.display_name,
+            role=body.role,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.get("/meta", response_model=ApiMeta)
@@ -226,6 +311,7 @@ def get_automation(tid: int = Depends(tenant_id)) -> dict[str, Any]:
 def create_automation_rule(
     body: WorkflowRuleRequest,
     tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("workflow.manage")),
 ) -> dict[str, Any]:
     try:
         return save_automation_rule(
@@ -248,6 +334,7 @@ def update_automation_rule(
     rule_id: int,
     body: WorkflowRuleRequest,
     tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("workflow.manage")),
 ) -> dict[str, Any]:
     try:
         return save_automation_rule(
@@ -273,6 +360,7 @@ def set_rule_enabled(
     rule_id: int,
     body: WorkflowEnabledRequest,
     tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("workflow.manage")),
 ) -> dict[str, Any]:
     try:
         return set_automation_rule_enabled(tid, rule_id, body.enabled)
@@ -284,6 +372,7 @@ def set_rule_enabled(
 def evaluate_automation_event(
     body: WorkflowEventRequest,
     tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("workflow.manage")),
 ) -> dict[str, Any]:
     try:
         return process_automation_event(
@@ -310,13 +399,17 @@ def get_ai_operations(tid: int = Depends(tenant_id)) -> dict[str, Any]:
 def query_ai_agent(
     body: AIAgentQueryRequest,
     tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(current_actor),
 ) -> dict[str, Any]:
     try:
         return query_operations_agent(
             tenant_id=tid,
             query=body.query,
             limit=body.limit,
+            allow_actions=actor.can("operate"),
         )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -336,9 +429,10 @@ def decide(
     approval_id: int,
     body: ApprovalDecisionRequest,
     tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("approve")),
 ) -> dict[str, Any]:
     _require_tenant_approval(approval_id, tid)
-    result = decide_approval(approval_id, approve=body.approve, actor=body.actor, tenant_id=tid)
+    result = decide_approval(approval_id, approve=body.approve, actor=actor.email or body.actor, tenant_id=tid)
     if not result.get("ok"):
         raise HTTPException(status_code=409, detail=result.get("error") or "승인 처리 실패")
     return result
@@ -348,13 +442,14 @@ def decide(
 def execute_approved_action(
     approval_id: int,
     tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("approve")),
 ) -> dict[str, Any]:
     _require_tenant_approval(approval_id, tid)
     try:
         return stage_approved_action(
             tenant_id=tid,
             approval_id=approval_id,
-            actor="user",
+            actor=actor.email or "user",
         )
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -366,6 +461,7 @@ def execute_approved_action(
 def command_listing_publish(
     approval_id: int,
     tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("approve")),
 ) -> dict[str, Any]:
     approval = _require_tenant_approval(approval_id, tid)
     if approval.action_type != "marketplace.publish":
@@ -387,6 +483,7 @@ def command_listing_publish(
 def command_supplier_order(
     approval_id: int,
     tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("approve")),
 ) -> dict[str, Any]:
     approval = _require_tenant_approval(approval_id, tid)
     if approval.action_type != "supplier.order":
@@ -411,7 +508,10 @@ def get_operations_runtime(tid: int = Depends(tenant_id)) -> dict[str, Any]:
 
 
 @router.post("/operations/tasks/recover-safe")
-def recover_safe_tasks(tid: int = Depends(tenant_id)) -> dict[str, Any]:
+def recover_safe_tasks(
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operations.recover")),
+) -> dict[str, Any]:
     try:
         result = recover_stale_safe_tasks(tenant_id=tid)
         return {"ok": True, "tenant_id": tid, **result}
@@ -436,12 +536,13 @@ def retry_dead_outbox(
     event_id: int,
     body: OutboxRetryRequest,
     tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operations.recover")),
 ) -> dict[str, Any]:
     try:
         return retry_dead_outbox_event(
             tenant_id=tid,
             event_id=event_id,
-            actor=body.actor,
+            actor=actor.email or body.actor,
             extra_attempts=body.extra_attempts,
         )
     except LookupError as exc:

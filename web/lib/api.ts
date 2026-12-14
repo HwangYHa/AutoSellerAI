@@ -1,3 +1,5 @@
+import { cookies } from "next/headers";
+
 const baseUrl =
   process.env.SELLER_API_INTERNAL_URL?.replace(/\/$/, "") ??
   "http://127.0.0.1:8001";
@@ -5,18 +7,51 @@ const baseUrl =
 const tenantId = process.env.AUTOSELLER_TENANT_ID ?? "1";
 const token = process.env.SELLER_API_TOKEN ?? "";
 
+async function apiHeaders(contentType = false): Promise<Record<string, string>> {
+  const headers: Record<string, string> = {
+    "X-AutoSeller-Tenant": tenantId,
+  };
+  if (contentType) {
+    headers["Content-Type"] = "application/json";
+  }
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const store = await cookies();
+  const session = store.get("autoseller_session")?.value ?? "";
+  if (session) {
+    headers["X-AutoSeller-Session"] = session;
+  }
+  return headers;
+}
+
+export async function commerceAuthWrite<T>(
+  path: string,
+  body: unknown,
+): Promise<T> {
+  const headers: Record<string, string> = {"Content-Type": "application/json"};
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const response = await fetch(`${baseUrl}/api/v4${path}`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(body),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error(`Commerce API ${response.status}: ${detail.slice(0, 500)}`);
+  }
+  return (await response.json()) as T;
+}
+
 export async function commerceWrite<T>(
   path: string,
   body: unknown,
   method: "POST" | "PUT" = "POST",
 ): Promise<T> {
-  const headers: Record<string, string> = {
-    "X-AutoSeller-Tenant": tenantId,
-    "Content-Type": "application/json",
-  };
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
+  const headers = await apiHeaders(true);
 
   const response = await fetch(`${baseUrl}/api/v4${path}`, {
     method,
@@ -32,12 +67,7 @@ export async function commerceWrite<T>(
 }
 
 export async function commerceGet<T>(path: string): Promise<T> {
-  const headers: Record<string, string> = {
-    "X-AutoSeller-Tenant": tenantId,
-  };
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
+  const headers = await apiHeaders(false);
 
   const response = await fetch(`${baseUrl}/api/v4${path}`, {
     headers,
@@ -523,4 +553,39 @@ export type SafeTaskRecoveryResult = {
   failed: number;
   failed_task_ids: number[];
   kept_active: number[];
+};
+
+
+export type AuthMe = {
+  tenant_id: number;
+  user_id: number | null;
+  email: string;
+  display_name: string;
+  role: string;
+  local_fallback: boolean;
+};
+
+export type AuthLoginResult = {
+  ok: boolean;
+  session_token: string;
+  expires_at: string;
+  actor: {
+    tenant_id: number;
+    tenant_slug: string;
+    user_id: number;
+    email: string;
+    display_name: string;
+    role: string;
+    permissions: string[];
+  };
+};
+
+export type UserRow = {
+  id: number;
+  email: string;
+  display_name: string;
+  role: string;
+  status: string;
+  last_login_at: string | null;
+  created_at: string;
 };
