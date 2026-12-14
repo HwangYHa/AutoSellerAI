@@ -32,6 +32,8 @@ from app.os.saas_models import (
     OSMarketplaceAccount,
     OSOutboxEvent,
     OSSupplierAccount,
+    OSUser,
+    OSUserSession,
     OSTenant,
 )
 
@@ -82,6 +84,8 @@ def get_os_health() -> dict[str, Any]:
             unverified_offers = db.query(OSSupplierOffer).filter_by(status="active").count()
         return {
             "tenants": db.query(OSTenant).count(),
+            "users": db.query(OSUser).count(),
+            "active_sessions": db.query(OSUserSession).filter(OSUserSession.revoked_at.is_(None)).count(),
             "marketplace_accounts": db.query(OSMarketplaceAccount).count(),
             "supplier_accounts": db.query(OSSupplierAccount).count(),
             "outbox_pending": db.query(OSOutboxEvent).filter(
