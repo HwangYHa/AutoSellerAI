@@ -34,6 +34,7 @@ from app.os.control_center_read_model import (
     integration_board,
 )
 from app.os.commands import COMMAND_ROUTES, stage_command
+from app.os.commerce_ops import set_shipment_hold
 from app.os.models import OSApprovalRequest
 from app.os.live_ops_read_model import fulfillment_board, inventory_board, pricing_board, settlement_board
 from app.os.roadmap import get_roadmap
@@ -44,9 +45,11 @@ from app.os.task_recovery import recover_stale_safe_tasks
 from app.os.read_model_v4 import (
     approvals,
     jobs,
+    order_detail,
     orders,
     outbox_events,
     overview,
+    product_detail,
     products,
     transitions,
 )
@@ -148,6 +151,12 @@ class UserRoleRequest(BaseModel):
 
 class UserStatusRequest(BaseModel):
     status: str
+
+
+class BulkShipmentHoldRequest(BaseModel):
+    order_item_ids: list[int] = Field(min_length=1, max_length=500)
+    hold: bool
+    reason: str = Field(default="", max_length=500)
 
 
 def _require_tenant_approval(approval_id: int, tid: int) -> OSApprovalRequest:
@@ -308,6 +317,17 @@ def get_products(
     return CollectionResponse(items=rows, count=len(rows), limit=limit, offset=offset).model_dump()
 
 
+@router.get("/products/{product_id}")
+def get_product_detail(
+    product_id: int,
+    tid: int = Depends(tenant_id),
+) -> dict[str, Any]:
+    try:
+        return product_detail(tid, product_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="상품을 찾을 수 없습니다.") from exc
+
+
 @router.get("/orders")
 def get_orders(
     status: str = "",
@@ -317,6 +337,32 @@ def get_orders(
 ) -> dict[str, Any]:
     rows = orders(tid, status=status, limit=limit, offset=offset)
     return CollectionResponse(items=rows, count=len(rows), limit=limit, offset=offset).model_dump()
+
+
+@router.get("/orders/{order_id}")
+def get_order_detail(
+    order_id: int,
+    tid: int = Depends(tenant_id),
+) -> dict[str, Any]:
+    try:
+        return order_detail(tid, order_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="주문을 찾을 수 없습니다.") from exc
+
+
+@router.post("/orders/bulk/shipment-hold")
+def bulk_order_shipment_hold(
+    body: BulkShipmentHoldRequest,
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    return set_shipment_hold(
+        body.order_item_ids,
+        hold=body.hold,
+        reason=body.reason,
+        tenant_id=tid,
+        actor=actor.email or actor.display_name or "operator",
+    )
 
 
 @router.get("/fulfillment")
