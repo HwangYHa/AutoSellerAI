@@ -19,6 +19,7 @@ export async function askOperationsAgent(
     const result = await commerceWrite<AgentQueryResult>("/ai/agent/query", {
       query,
       limit: 20,
+      conversation_id: _previous.result?.conversation_id ?? "",
     });
     return { result, error: "" };
   } catch (error) {
