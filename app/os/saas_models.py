@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -208,6 +208,33 @@ class OSStateTransitionEvent(Base):
         Index(
             "ix_os_state_transition_entity",
             "tenant_id", "entity_type", "entity_id", "created_at",
+        ),
+    )
+
+
+class OSTenantUsageDaily(Base):
+    __tablename__ = "os_tenant_usage_daily"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    tenant_id: Mapped[int] = mapped_column(
+        ForeignKey("os_tenants.id", ondelete="CASCADE"),
+        default=DEFAULT_TENANT_ID,
+        server_default=str(DEFAULT_TENANT_ID),
+        index=True,
+    )
+    usage_date: Mapped[datetime.date] = mapped_column(Date, index=True)
+    metric: Mapped[str] = mapped_column(String(80), index=True)
+    used: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id", "usage_date", "metric",
+            name="uq_os_tenant_usage_daily_metric",
+        ),
+        Index(
+            "ix_os_tenant_usage_daily_lookup",
+            "tenant_id", "usage_date", "metric",
         ),
     )
 
