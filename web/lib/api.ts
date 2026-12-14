@@ -589,3 +589,15 @@ export type UserRow = {
   last_login_at: string | null;
   created_at: string;
 };
+
+
+export type ObservabilityStatus = {
+  service_name: string;
+  sentry_enabled: boolean;
+  sentry_traces_sample_rate: number;
+  otel_enabled: boolean;
+  otel_requested: boolean;
+  otel_endpoint_configured: boolean;
+  request_id_enabled: boolean;
+  send_default_pii: boolean;
+};

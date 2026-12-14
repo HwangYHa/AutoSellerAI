@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from app.config import get_settings
 from app.image_studio.api import router as image_studio_router
+from app.observability import install_fastapi_observability
 from app.image_studio.body_profiles_api import router as body_profiles_router
 from app.image_studio.models import ensure_image_studio_schema
 from app.orchestration.campaign_director_api import router as campaign_director_router
@@ -31,6 +32,7 @@ from app.os.tasks import enqueue_task, get_task, list_tasks
 from app.social.threads.migrations import ensure_threads_schema
 
 app = FastAPI(title="AutoSellerAI Commerce OS API", version="4.0")
+install_fastapi_observability(app, service_name="autoseller-api")
 
 
 def _require_control_token(authorization: str | None = Header(default=None)) -> None:

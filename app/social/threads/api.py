@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 
 from app.db import Product, get_db, init_db
+from app.observability import install_fastapi_observability
 from app.social.threads import auth_models as _auth_models  # register metadata
 from app.social.threads import growth_models as _growth_models  # register metadata
 from app.social.threads import models as _models  # register metadata
@@ -90,6 +91,7 @@ class ScheduleRequest(BaseModel):
 
 
 app = FastAPI(title="AutoSellerAI Social Commerce API", version="0.4.0")
+install_fastapi_observability(app, service_name="autoseller-social-api")
 _threads_media_dir = ensure_threads_media_directory()
 app.mount(MEDIA_ROUTE, StaticFiles(directory=str(_threads_media_dir)), name="threads-media")
 

@@ -1,13 +1,14 @@
 import { PageShell } from "@/components/page-shell";
-import { commerceGet, type Collection, type JobRow, type OutboxRow, type RuntimeHealth, type TransitionRow } from "@/lib/api";
+import { commerceGet, type Collection, type JobRow, type ObservabilityStatus, type OutboxRow, type RuntimeHealth, type TransitionRow } from "@/lib/api";
 import { recoverSafeTasks, retryDeadOutbox } from "./actions";
 
 export default async function OperationsPage() {
-  const [jobs, outbox, transitions, runtime] = await Promise.all([
+  const [jobs, outbox, transitions, runtime, observability] = await Promise.all([
     commerceGet<Collection<JobRow>>("/jobs?limit=80"),
     commerceGet<Collection<OutboxRow>>("/outbox?limit=80"),
     commerceGet<Collection<TransitionRow>>("/state-transitions?limit=80"),
     commerceGet<RuntimeHealth>("/operations/runtime"),
+    commerceGet<ObservabilityStatus>("/operations/observability"),
   ]);
 
   const failedJobs = jobs.items.filter((x) => ["failed", "orphaned"].includes(x.status)).length;
@@ -49,6 +50,24 @@ export default async function OperationsPage() {
             <small>{runtime.tasks.reason || "Task journal 확인 필요"}</small>
           </div>
         ) : null}
+      </section>
+
+      <section className="panel" style={{marginTop: 18}}>
+        <div className="panelHead">
+          <div>
+            <span className="eyebrow">OBSERVABILITY</span>
+            <h2>Trace · Error Monitoring</h2>
+          </div>
+          <span className="muted">{observability.service_name}</span>
+        </div>
+        <div className="costGrid">
+          <div><span>Request ID</span><strong>{observability.request_id_enabled ? "Enabled" : "Disabled"}</strong></div>
+          <div><span>Sentry</span><strong>{observability.sentry_enabled ? "Enabled" : "Disabled"}</strong></div>
+          <div><span>Sentry Trace</span><strong>{Math.round(observability.sentry_traces_sample_rate * 100)}%</strong></div>
+          <div><span>OpenTelemetry</span><strong>{observability.otel_enabled ? "Enabled" : observability.otel_requested ? "Misconfigured" : "Disabled"}</strong></div>
+          <div><span>OTLP Endpoint</span><strong>{observability.otel_endpoint_configured ? "Configured" : "Not configured"}</strong></div>
+          <div><span>Default PII</span><strong>{observability.send_default_pii ? "ON" : "OFF"}</strong></div>
+        </div>
       </section>
 
       <section className="metricGrid">

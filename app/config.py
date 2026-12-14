@@ -24,6 +24,12 @@ class Settings(BaseSettings):
     secret_key: str = ""
     access_token_expire_minutes: int = 1440
     algorithm: str = "HS256"
+    sentry_dsn: str = ""
+    sentry_traces_sample_rate: float = 0.05
+    sentry_profiles_sample_rate: float = 0.0
+    otel_enabled: bool = False
+    otel_exporter_otlp_endpoint: str = ""
+    otel_service_name: str = "autoseller-api"
 
     # 데이터 / 작업 큐
     # local: DATABASE_URL 비우고 SQLite 사용. production: PostgreSQL DATABASE_URL 권장.
