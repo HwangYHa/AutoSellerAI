@@ -160,6 +160,7 @@ def _safe_temp_database_name() -> str:
 
 def _drop_database(database: str) -> None:
     safe = database.replace('"', '""')
+    literal = database.replace("'", "''")
     _docker_exec(
         "psql",
         "-U",
@@ -170,10 +171,16 @@ def _drop_database(database: str) -> None:
         "ON_ERROR_STOP=1",
         "-c",
         (
-            f'SELECT pg_terminate_backend(pid) FROM pg_stat_activity '
-            f"WHERE datname='{database}' AND pid <> pg_backend_pid(); "
-            f'DROP DATABASE IF EXISTS "{safe}";'
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+            f"WHERE datname='{literal}' AND pid <> pg_backend_pid();"
         ),
+    )
+    _docker_exec(
+        "dropdb",
+        "-U",
+        DEFAULT_USER,
+        "--if-exists",
+        safe,
     )
 
 
