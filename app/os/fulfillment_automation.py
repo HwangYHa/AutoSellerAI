@@ -18,11 +18,20 @@ from typing import Any
 
 from app.config import get_settings
 from app.db import get_db
-from app.os.approvals import decide_approval, execute_idempotent
+from app.os.approvals import decide_approval, request_approval
+from app.os.commands import stage_command
 from app.os.drivers import get_supplier_order_driver, supplier_driver_status
 from app.os.models import OSApprovalRequest, OSFulfillment, OSSalesOrder, OSSalesOrderItem
+from app.os.domain_events import stage_workflow_event
+from app.os.saas_models import OSOutboxEvent
 from app.os.schema import ensure_os_schema
-from app.os.state import FULFILLMENT_STATES, ORDER_ITEM_STATES
+from app.os.state import (
+    FULFILLMENT_STATES,
+    ORDER_ITEM_STATES,
+    ORDER_STATES,
+    transition_status,
+    transition_to_reachable_status,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -236,59 +245,219 @@ def process_new_order_items(limit: int | None = None) -> dict[str, Any]:
     return stats
 
 
-def _register_marketplace_tracking(order: OSSalesOrder, item: OSSalesOrderItem, fulfillment: OSFulfillment) -> dict[str, Any]:
+def _stage_marketplace_tracking_command(
+    order: OSSalesOrder,
+    item: OSSalesOrderItem,
+    fulfillment: OSFulfillment,
+) -> dict[str, Any]:
+    """Create a canonical approval + durable tracking command, never a direct API call."""
     platform = str(order.platform or "").strip().lower()
     delivery_company = str(fulfillment.delivery_company or "").strip()
     tracking_number = str(fulfillment.tracking_number or "").strip()
     if not delivery_company or not tracking_number:
         return {"ok": False, "error": "택배사 또는 송장번호가 없습니다."}
 
+    tenant_id = int(order.tenant_id or 1)
     payload = {
         "platform": platform,
+        "account_key": str(order.account_key or "default"),
         "external_order_id": str(order.external_order_id or ""),
-        "external_item_id": str(item.external_item_id or ""),
+        "external_order_item_id": str(item.external_item_id or ""),
         "delivery_company": delivery_company,
         "tracking_number": tracking_number,
+        "fulfillment_id": int(fulfillment.id),
+        "order_item_id": int(item.id),
+        "order_id": int(order.id),
+    }
+    event_key = (
+        f"marketplace.tracking.register:fulfillment:{int(fulfillment.id)}:"
+        f"{tracking_number}"
+    )
+
+    # A previously staged command is the idempotency boundary for poll loops.
+    with get_db() as db:
+        existing = db.query(OSOutboxEvent).filter(
+            OSOutboxEvent.tenant_id == tenant_id,
+            OSOutboxEvent.event_key == event_key,
+        ).first()
+        if existing is not None:
+            return {
+                "ok": existing.status != "dead",
+                "reused": True,
+                "outbox_event_id": int(existing.id),
+                "status": str(existing.status),
+                "event_key": event_key,
+                "error": str(existing.last_error or "") if existing.status == "dead" else "",
+            }
+
+    approval = request_approval(
+        tenant_id=tenant_id,
+        action_type="marketplace.tracking.register",
+        entity_type="fulfillment",
+        entity_id=int(fulfillment.id),
+        payload=payload,
+        summary=(
+            f"{platform} 송장 등록 · 주문 {order.external_order_id} · "
+            f"{delivery_company} {tracking_number}"
+        ),
+        risk_level="medium",
+        requested_by="auto-tracking-policy",
+        ttl_minutes=180,
+    )
+    approval_id = int(approval["approval_id"])
+    if str(approval.get("status")) == "pending":
+        decided = decide_approval(
+            approval_id,
+            approve=True,
+            actor="auto-tracking-policy",
+            tenant_id=tenant_id,
+        )
+        if not decided.get("ok"):
+            return {
+                "ok": False,
+                "approval_id": approval_id,
+                "error": decided.get("error") or "송장 자동승인 실패",
+            }
+
+    command = stage_command(
+        tenant_id=tenant_id,
+        event_type="marketplace.tracking.register",
+        aggregate_type="fulfillment",
+        aggregate_id=int(fulfillment.id),
+        payload={"approval_id": approval_id, **payload},
+        event_key=event_key,
+    )
+    return {
+        **command,
+        "approval_id": approval_id,
+        "reused": bool(command.get("status") != "pending"),
     }
 
-    def executor() -> dict[str, Any]:
-        if platform == "coupang":
-            from app.platforms.coupang import get_coupang_uploader
-            result = get_coupang_uploader().register_shipment(
-                str(order.external_order_id),
-                str(item.external_item_id),
-                delivery_company,
-                tracking_number,
-            )
-        elif platform == "smartstore":
-            from app.platforms.smartstore import get_smartstore_uploader
-            result = get_smartstore_uploader().dispatch_product_order(
-                str(item.external_item_id),
-                delivery_company,
-                tracking_number,
-            )
-        else:
-            raise RuntimeError(f"송장 자동등록을 지원하지 않는 판매채널입니다: {platform}")
-        if not result.get("ok"):
-            raise RuntimeError(result.get("error") or "판매채널 송장 등록 실패")
-        return result
 
-    return execute_idempotent(
-        action_type="marketplace.tracking",
-        entity_type="fulfillment",
-        entity_id=str(fulfillment.id),
-        payload=payload,
-        executor=executor,
-        require_approval=False,
-        actor="auto-fulfillment",
-    )
+def finalize_marketplace_tracking_registration(
+    *,
+    tenant_id: int,
+    fulfillment_id: int,
+    operation_id: int | None = None,
+    actor: str = "worker",
+) -> dict[str, Any]:
+    """Commit local shipment state only after the marketplace command succeeds."""
+    ensure_os_schema()
+    tid = int(tenant_id)
+    with get_db() as db:
+        fulfillment = db.query(OSFulfillment).filter_by(id=int(fulfillment_id)).first()
+        if fulfillment is None:
+            raise LookupError("Fulfillment를 찾을 수 없습니다.")
+        item = db.query(OSSalesOrderItem).filter_by(id=int(fulfillment.order_item_id)).first()
+        order = db.query(OSSalesOrder).filter_by(id=int(item.order_id)).first() if item else None
+        if item is None or order is None or int(order.tenant_id or 1) != tid:
+            raise LookupError("Tenant에 속한 주문/주문품목을 찾을 수 없습니다.")
+
+        changed = False
+        if not fulfillment.invoice_registered:
+            fulfillment.invoice_registered = True
+            changed = True
+
+        if fulfillment.status in {"ordered", "shipping"}:
+            transition_to_reachable_status(
+                db,
+                fulfillment,
+                FULFILLMENT_STATES,
+                "shipped",
+                entity_type="fulfillment",
+                actor=actor,
+                reason="marketplace tracking registration succeeded",
+                metadata={
+                    "operation_id": operation_id,
+                    "tracking_number": fulfillment.tracking_number,
+                },
+            )
+            changed = True
+        fulfillment.shipped_at = fulfillment.shipped_at or datetime.utcnow()
+
+        if item.status in {"approved", "ordered"}:
+            transition_to_reachable_status(
+                db,
+                item,
+                ORDER_ITEM_STATES,
+                "shipped",
+                entity_type="order_item",
+                actor=actor,
+                reason="marketplace tracking registration succeeded",
+                metadata={"fulfillment_id": int(fulfillment.id), "operation_id": operation_id},
+            )
+            changed = True
+
+        sibling_statuses = [
+            str(row.status or "")
+            for row in db.query(OSSalesOrderItem).filter(
+                OSSalesOrderItem.order_id == int(order.id)
+            ).all()
+        ]
+        active_siblings = [status for status in sibling_statuses if status != "cancelled"]
+        if active_siblings and all(status in {"shipped", "completed"} for status in active_siblings):
+            if order.status not in {"shipped", "completed", "cancelled"}:
+                transition_to_reachable_status(
+                    db,
+                    order,
+                    ORDER_STATES,
+                    "shipped",
+                    entity_type="order",
+                    actor=actor,
+                    reason="all active order items have marketplace tracking",
+                    metadata={"fulfillment_id": int(fulfillment.id), "operation_id": operation_id},
+                )
+                changed = True
+
+        stage_workflow_event(
+            db,
+            tenant_id=tid,
+            workflow_event_type="tracking.registered",
+            aggregate_type="fulfillment",
+            aggregate_id=int(fulfillment.id),
+            facts={
+                "fulfillment_id": int(fulfillment.id),
+                "order_id": int(order.id),
+                "order_item_id": int(item.id),
+                "platform": str(order.platform or ""),
+                "external_order_id": str(order.external_order_id or ""),
+                "external_order_item_id": str(item.external_item_id or ""),
+                "delivery_company": str(fulfillment.delivery_company or ""),
+                "tracking_number": str(fulfillment.tracking_number or ""),
+                "operation_id": operation_id,
+            },
+            event_key=(
+                f"workflow:tracking-registered:{int(fulfillment.id)}:"
+                f"{str(fulfillment.tracking_number or '')}"
+            ),
+        )
+        db.commit()
+        return {
+            "ok": True,
+            "tenant_id": tid,
+            "fulfillment_id": int(fulfillment.id),
+            "order_item_id": int(item.id),
+            "order_id": int(order.id),
+            "invoice_registered": bool(fulfillment.invoice_registered),
+            "fulfillment_status": str(fulfillment.status or ""),
+            "item_status": str(item.status or ""),
+            "order_status": str(order.status or ""),
+            "changed": changed,
+        }
 
 
 def sync_supplier_tracking(limit: int | None = None) -> dict[str, Any]:
-    """Poll supplier orders and immediately dispatch tracking to the marketplace."""
+    """Poll supplier tracking and stage durable marketplace tracking commands."""
     settings = get_settings()
     if not settings.fulfillment_auto_tracking_enabled:
-        return {"enabled": False, "checked": 0, "tracking_found": 0, "marketplace_updated": 0, "errors": 0}
+        return {
+            "enabled": False,
+            "checked": 0,
+            "tracking_found": 0,
+            "marketplace_queued": 0,
+            "marketplace_updated": 0,
+            "errors": 0,
+        }
 
     max_items = max(1, int(limit or settings.fulfillment_max_items_per_cycle))
     ensure_os_schema()
@@ -305,7 +474,16 @@ def sync_supplier_tracking(limit: int | None = None) -> dict[str, Any]:
         )
         ids = [int(x.id) for x in rows]
 
-    stats: dict[str, Any] = {"enabled": True, "checked": 0, "tracking_found": 0, "marketplace_updated": 0, "errors": 0, "details": []}
+    stats: dict[str, Any] = {
+        "enabled": True,
+        "checked": 0,
+        "tracking_found": 0,
+        "marketplace_queued": 0,
+        # Kept for compatibility: completion now happens asynchronously in the worker.
+        "marketplace_updated": 0,
+        "errors": 0,
+        "details": [],
+    }
 
     for fulfillment_id in ids:
         try:
@@ -321,25 +499,45 @@ def sync_supplier_tracking(limit: int | None = None) -> dict[str, Any]:
                 supplier_order_id = str(fulfillment.supplier_order_id or "").strip()
                 already_registered = bool(fulfillment.invoice_registered)
 
+            if already_registered:
+                continue
+
             driver = get_supplier_order_driver(supplier_code, require_verified=True)
             if not driver:
                 stats["errors"] += 1
-                stats["details"].append({"fulfillment_id": fulfillment_id, "status": "driver_not_ready", "supplier": supplier_code})
+                stats["details"].append({
+                    "fulfillment_id": fulfillment_id,
+                    "status": "driver_not_ready",
+                    "supplier": supplier_code,
+                })
                 continue
 
             stats["checked"] += 1
             tracking = driver.get_tracking(supplier_order_id)
             if not tracking.ok:
                 stats["errors"] += 1
-                stats["details"].append({"fulfillment_id": fulfillment_id, "status": "tracking_error", "error": tracking.error})
+                stats["details"].append({
+                    "fulfillment_id": fulfillment_id,
+                    "status": "tracking_error",
+                    "error": tracking.error,
+                })
                 continue
+
             if not tracking.tracking_number:
                 if str(tracking.status or "").lower() in {"shipping", "in_transit"}:
                     with get_db() as db:
                         row = db.query(OSFulfillment).filter_by(id=fulfillment_id).first()
                         if row and row.status == "ordered":
-                            FULFILLMENT_STATES.require("ordered", "shipping")
-                            row.status = "shipping"
+                            transition_status(
+                                db,
+                                row,
+                                FULFILLMENT_STATES,
+                                "shipping",
+                                entity_type="fulfillment",
+                                actor="supplier-tracking-poll",
+                                reason="supplier reports shipment in transit",
+                                metadata={"supplier_order_id": supplier_order_id},
+                            )
                             db.commit()
                 continue
 
@@ -350,16 +548,26 @@ def sync_supplier_tracking(limit: int | None = None) -> dict[str, Any]:
                 order = db.query(OSSalesOrder).filter_by(id=item.order_id).first() if item else None
                 if not fulfillment or not item or not order:
                     continue
-                fulfillment.delivery_company = str(tracking.delivery_company or fulfillment.delivery_company or "")
+
+                fulfillment.delivery_company = str(
+                    tracking.delivery_company or fulfillment.delivery_company or ""
+                )
                 fulfillment.tracking_number = str(tracking.tracking_number)
                 if fulfillment.status == "ordered":
-                    FULFILLMENT_STATES.require("ordered", "shipping")
-                    fulfillment.status = "shipping"
+                    transition_status(
+                        db,
+                        fulfillment,
+                        FULFILLMENT_STATES,
+                        "shipping",
+                        entity_type="fulfillment",
+                        actor="supplier-tracking-poll",
+                        reason="supplier tracking number observed",
+                        metadata={
+                            "supplier_order_id": supplier_order_id,
+                            "tracking_number": str(tracking.tracking_number),
+                        },
+                    )
                 db.commit()
-                already_registered = bool(fulfillment.invoice_registered)
-
-            if already_registered:
-                continue
 
             with get_db() as db:
                 fulfillment = db.query(OSFulfillment).filter_by(id=fulfillment_id).first()
@@ -367,34 +575,34 @@ def sync_supplier_tracking(limit: int | None = None) -> dict[str, Any]:
                 order = db.query(OSSalesOrder).filter_by(id=item.order_id).first() if item else None
                 if not fulfillment or not item or not order:
                     continue
-                registration = _register_marketplace_tracking(order, item, fulfillment)
+                staged = _stage_marketplace_tracking_command(order, item, fulfillment)
 
-            if not registration.get("ok"):
+            if not staged.get("ok"):
                 stats["errors"] += 1
-                stats["details"].append({"fulfillment_id": fulfillment_id, "status": "marketplace_dispatch_failed", "error": registration.get("error")})
+                stats["details"].append({
+                    "fulfillment_id": fulfillment_id,
+                    "status": "marketplace_command_failed",
+                    "error": staged.get("error"),
+                })
                 continue
 
-            with get_db() as db:
-                fulfillment = db.query(OSFulfillment).filter_by(id=fulfillment_id).first()
-                item = db.query(OSSalesOrderItem).filter_by(id=fulfillment.order_item_id).first() if fulfillment else None
-                if fulfillment:
-                    fulfillment.invoice_registered = True
-                    if fulfillment.status == "shipping":
-                        FULFILLMENT_STATES.require("shipping", "shipped")
-                    elif fulfillment.status == "ordered":
-                        FULFILLMENT_STATES.require("ordered", "shipped")
-                    fulfillment.status = "shipped"
-                    fulfillment.shipped_at = fulfillment.shipped_at or datetime.utcnow()
-                if item and item.status == "ordered":
-                    ORDER_ITEM_STATES.require("ordered", "shipped")
-                    item.status = "shipped"
-                db.commit()
-            stats["marketplace_updated"] += 1
-            stats["details"].append({"fulfillment_id": fulfillment_id, "status": "shipped", "tracking_number": tracking.tracking_number})
+            stats["marketplace_queued"] += int(not staged.get("reused", False))
+            stats["details"].append({
+                "fulfillment_id": fulfillment_id,
+                "status": "marketplace_command_staged",
+                "tracking_number": str(tracking.tracking_number),
+                "approval_id": staged.get("approval_id"),
+                "outbox_event_id": staged.get("outbox_event_id"),
+                "reused": bool(staged.get("reused")),
+            })
         except Exception as exc:
             logger.exception("tracking sync failed fulfillment_id=%s", fulfillment_id)
             stats["errors"] += 1
-            stats["details"].append({"fulfillment_id": fulfillment_id, "status": "error", "error": f"{type(exc).__name__}: {exc}"})
+            stats["details"].append({
+                "fulfillment_id": fulfillment_id,
+                "status": "error",
+                "error": f"{type(exc).__name__}: {exc}",
+            })
 
     return stats
 

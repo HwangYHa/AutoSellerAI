@@ -8,10 +8,11 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
+from app.os.saas_models import DEFAULT_TENANT_ID
 
 
 def _utcnow() -> datetime:
@@ -41,18 +42,43 @@ class OSOrderClaim(Base):
     __tablename__ = "os_order_claims"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    tenant_id: Mapped[int] = mapped_column(
+        ForeignKey("os_tenants.id", ondelete="CASCADE"),
+        default=DEFAULT_TENANT_ID,
+        server_default=str(DEFAULT_TENANT_ID),
+        index=True,
+    )
+    order_id: Mapped[int | None] = mapped_column(
+        ForeignKey("os_sales_orders.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    order_item_id: Mapped[int | None] = mapped_column(
+        ForeignKey("os_sales_order_items.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     platform: Mapped[str] = mapped_column(String(40), index=True)
     external_claim_id: Mapped[str] = mapped_column(String(220), index=True)
     external_order_id: Mapped[str] = mapped_column(String(220), default="", index=True)
     external_item_id: Mapped[str] = mapped_column(String(220), default="", index=True)
     claim_type: Mapped[str] = mapped_column(String(30), index=True)
     status: Mapped[str] = mapped_column(String(30), default="requested", index=True)
+    # requested | approved | processing | completed | rejected | cancelled
+    raw_status: Mapped[str] = mapped_column(String(100), default="", index=True)
     reason: Mapped[str] = mapped_column(String(500), default="")
     raw_json: Mapped[str] = mapped_column(Text, default="{}")
     detected_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
 
-    __table_args__ = (UniqueConstraint("platform", "external_claim_id", name="uq_os_claim_platform_external"),)
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id", "platform", "external_claim_id",
+            name="uq_os_claim_tenant_platform_external",
+        ),
+        Index("ix_os_claim_tenant_status", "tenant_id", "status", "updated_at"),
+    )
 
 
 class OSOrderOpsState(Base):

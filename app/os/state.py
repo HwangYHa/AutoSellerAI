@@ -75,6 +75,15 @@ FULFILLMENT_STATES = StateMachine({
     "cancelled": frozenset(),
 })
 
+CLAIM_STATES = StateMachine({
+    "requested": frozenset({"approved", "processing", "completed", "rejected", "cancelled"}),
+    "approved": frozenset({"processing", "completed", "rejected", "cancelled"}),
+    "processing": frozenset({"completed", "rejected", "cancelled"}),
+    "completed": frozenset(),
+    "rejected": frozenset(),
+    "cancelled": frozenset(),
+})
+
 APPROVAL_STATES = StateMachine({
     "pending": frozenset({"approved", "rejected", "expired", "cancelled"}),
     "approved": frozenset({"consumed", "cancelled", "expired"}),
@@ -83,6 +92,34 @@ APPROVAL_STATES = StateMachine({
     "expired": frozenset(),
     "cancelled": frozenset(),
 })
+
+
+def _resolve_transition_tenant_id(db, row: Any, entity_type: str) -> int:
+    """Resolve tenant ownership even for child rows without a tenant_id column."""
+    from app.os.saas_models import DEFAULT_TENANT_ID
+
+    direct = getattr(row, "tenant_id", None)
+    if direct:
+        return int(direct)
+
+    try:
+        from app.os.models import OSFulfillment, OSSalesOrder, OSSalesOrderItem
+
+        if entity_type == "order_item" or isinstance(row, OSSalesOrderItem):
+            order = db.query(OSSalesOrder).filter_by(id=int(row.order_id)).first()
+            return int(getattr(order, "tenant_id", DEFAULT_TENANT_ID) or DEFAULT_TENANT_ID)
+
+        if entity_type == "fulfillment" or isinstance(row, OSFulfillment):
+            item = db.query(OSSalesOrderItem).filter_by(id=int(row.order_item_id)).first()
+            order = (
+                db.query(OSSalesOrder).filter_by(id=int(item.order_id)).first()
+                if item else None
+            )
+            return int(getattr(order, "tenant_id", DEFAULT_TENANT_ID) or DEFAULT_TENANT_ID)
+    except Exception:
+        pass
+
+    return int(DEFAULT_TENANT_ID)
 
 
 def transition_status(
@@ -111,9 +148,7 @@ def transition_status(
 
     from app.os.domain_events import stage_workflow_event
     from app.os.outbox import record_state_transition
-    from app.os.saas_models import DEFAULT_TENANT_ID
-
-    tenant_id = int(getattr(row, "tenant_id", DEFAULT_TENANT_ID) or DEFAULT_TENANT_ID)
+    tenant_id = _resolve_transition_tenant_id(db, row, entity_type)
     entity_id = str(getattr(row, "id", ""))
     transition = record_state_transition(
         db,

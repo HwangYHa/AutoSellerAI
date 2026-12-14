@@ -11,6 +11,7 @@ import app.os.saas_models  # noqa: F401  # register Commerce OS v4 SaaS foundati
 import app.os.automation_models  # noqa: F401  # workflow and AI operations tables
 import app.os.models  # noqa: F401  # register Seller OS tables
 import app.os.quality_models  # noqa: F401  # register supplier offer verification table
+import app.os.commerce_ops_models  # noqa: F401  # claim/operations domain tables
 
 config = context.config
 if config.config_file_name is not None:
