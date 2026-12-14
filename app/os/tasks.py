@@ -16,6 +16,7 @@ from rq import Queue, get_current_job
 
 from app.config import get_settings
 from app.db import get_db
+from app.observability import capture_exception
 from app.os.models import OSBackgroundTask
 from app.os.schema import ensure_os_schema
 from app.sqlite_runtime import retry_sqlite_write
@@ -400,6 +401,15 @@ def run_task(task_id: int) -> dict[str, Any]:
             current = _loads(row.result_json)
             row.result_json = _dumps(_with_task_meta(current, rq_job_id=rq_job_id, worker_finished_at=row.finished_at.isoformat()))
         _persist_state(task_id, mark_failed)
+        capture_exception(
+            exc,
+            service_name="autoseller-worker",
+            tags={
+                "task_id": task_id,
+                "task_type": task_type,
+                "rq_job_id": rq_job_id,
+            },
+        )
         raise
 
     def mark_succeeded(row: OSBackgroundTask) -> None:
@@ -452,6 +462,16 @@ def enqueue_task(task_type: str, payload: dict[str, Any] | None = None, *, queue
         def mark_enqueue_failed(row: OSBackgroundTask) -> None:
             row.status = "failed"; row.error = f"Redis/RQ enqueue 실패: {exc}"[:4000]; row.finished_at = datetime.utcnow()
         _persist_state(task_id, mark_enqueue_failed)
+        capture_exception(
+            exc,
+            service_name="autoseller-api",
+            tags={
+                "task_id": task_id,
+                "task_type": task_type,
+                "queue_name": queue_name,
+                "phase": "enqueue",
+            },
+        )
         return {"ok": False, "task_id": task_id, "status": "failed", "error": f"백그라운드 작업 큐 연결 실패: {exc}"}
 
 
