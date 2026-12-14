@@ -19,6 +19,7 @@ from app.os.domain_events import stage_workflow_event
 from app.os.commerce_ops_models import OSOrderClaim, OSOrderOpsState, OSProductMatchRule
 from app.os.models import OSFulfillment, OSProduct, OSProductVariant, OSSalesOrder, OSSalesOrderItem, OSSupplierOffer
 from app.os.schema import ensure_os_schema
+from app.os.state import CLAIM_STATES, ORDER_ITEM_STATES, ORDER_STATES, transition_to_reachable_status
 
 
 def save_match_rule(
@@ -138,94 +139,276 @@ def set_shipment_deadline(order_item_ids: list[int], *, hours_from_now: int = 24
     return {"ok": True, "updated": updated, "shipment_deadline": deadline.isoformat()}
 
 
-def ingest_claims(claims: list[dict[str, Any]]) -> dict[str, Any]:
-    """Normalize claims and publish material claim changes as Workflow events."""
+_CLAIM_ACTIVE = frozenset({"requested", "approved", "processing"})
+_CLAIM_TERMINAL = frozenset({"completed", "rejected", "cancelled"})
+
+
+def normalize_claim_status(value: Any) -> str:
+    """Map marketplace-specific claim states into the canonical lifecycle."""
+    raw = str(value or "requested").strip().upper().replace("-", "_").replace(" ", "_")
+    if not raw:
+        return "requested"
+
+    if any(token in raw for token in ("COMPLETE", "COMPLETED", "FINISH", "DONE")):
+        return "completed"
+    if any(token in raw for token in ("REJECT", "REFUSE", "DENY")):
+        return "rejected"
+    if any(token in raw for token in ("CANCELLED", "CANCELED", "WITHDRAW")):
+        return "cancelled"
+    if any(token in raw for token in ("APPROV", "ACCEPT")):
+        return "approved"
+    if any(token in raw for token in ("PROCESS", "PROGRESS", "RETURNING", "EXCHANGING", "COLLECT")):
+        return "processing"
+    return "requested"
+
+
+def _claim_generated_hold(reason: str) -> bool:
+    text = str(reason or "").upper()
+    return text.startswith("[CLAIM]") or " CLAIM:" in text
+
+
+def _cancel_order_item_for_completed_claim(
+    db,
+    *,
+    order: OSSalesOrder | None,
+    item: OSSalesOrderItem | None,
+    claim: OSOrderClaim,
+) -> tuple[int, int]:
+    """Apply a completed pre-shipment cancellation to canonical order state."""
+    if not order or not item or str(claim.claim_type or "") != "cancel" or claim.status != "completed":
+        return 0, 0
+
+    item_cancelled = 0
+    order_cancelled = 0
+    if item.status not in {"cancelled", "shipped", "completed"}:
+        try:
+            transition_to_reachable_status(
+                db,
+                item,
+                ORDER_ITEM_STATES,
+                "cancelled",
+                entity_type="order_item",
+                actor="claim-sync",
+                reason="marketplace cancellation completed",
+                metadata={"claim_id": int(claim.id), "claim_type": claim.claim_type},
+            )
+            item_cancelled = 1
+        except ValueError:
+            pass
+
+    sibling_statuses = [
+        str(row.status or "")
+        for row in db.query(OSSalesOrderItem).filter(
+            OSSalesOrderItem.order_id == int(order.id)
+        ).all()
+    ]
+    if sibling_statuses and all(status == "cancelled" for status in sibling_statuses):
+        if order.status not in {"cancelled", "shipped", "completed"}:
+            try:
+                transition_to_reachable_status(
+                    db,
+                    order,
+                    ORDER_STATES,
+                    "cancelled",
+                    entity_type="order",
+                    actor="claim-sync",
+                    reason="all order items cancelled by marketplace claim",
+                    metadata={"claim_id": int(claim.id)},
+                )
+                order_cancelled = 1
+            except ValueError:
+                pass
+    return item_cancelled, order_cancelled
+
+
+def ingest_claims(
+    claims: list[dict[str, Any]],
+    *,
+    tenant_id: int = 1,
+) -> dict[str, Any]:
+    """Normalize marketplace claims into the canonical, tenant-scoped lifecycle."""
     ensure_os_schema()
+    tid = int(tenant_id)
     inserted = 0
     updated = 0
     blocked = 0
+    released = 0
     events = 0
+    state_transitions = 0
+    state_conflicts = 0
+    cancelled_items = 0
+    cancelled_orders = 0
+
     with get_db() as db:
-        for c in claims:
-            platform = str(c.get("platform") or "").strip().lower()
-            external_claim_id = str(c.get("external_claim_id") or "").strip()
+        for payload in claims:
+            platform = str(payload.get("platform") or "").strip().lower()
+            external_claim_id = str(payload.get("external_claim_id") or "").strip()
             if not platform or not external_claim_id:
                 continue
 
+            external_order_id = str(payload.get("external_order_id") or "")
+            external_item_id = str(payload.get("external_item_id") or "")
+            account_key = str(payload.get("account_key") or "").strip()
+
+            order_query = db.query(OSSalesOrder).filter(
+                OSSalesOrder.tenant_id == tid,
+                OSSalesOrder.platform == platform,
+                OSSalesOrder.external_order_id == external_order_id,
+            )
+            if account_key:
+                order_query = order_query.filter(OSSalesOrder.account_key == account_key)
+            order = order_query.order_by(OSSalesOrder.id.asc()).first() if external_order_id else None
+
+            item = None
+            if order and external_item_id:
+                item = db.query(OSSalesOrderItem).filter(
+                    OSSalesOrderItem.order_id == int(order.id),
+                    OSSalesOrderItem.external_item_id == external_item_id,
+                ).first()
+
             row = db.query(OSOrderClaim).filter_by(
+                tenant_id=tid,
                 platform=platform,
                 external_claim_id=external_claim_id,
             ).first()
             created = row is None
-            before = None
-            if not row:
+            if row is None:
                 row = OSOrderClaim(
+                    tenant_id=tid,
                     platform=platform,
                     external_claim_id=external_claim_id,
-                    claim_type=str(c.get("claim_type") or "cancel"),
+                    claim_type=str(payload.get("claim_type") or "cancel").strip().lower(),
+                    status="requested",
                 )
                 db.add(row)
                 db.flush()
                 inserted += 1
+                before = None
             else:
                 before = (
                     str(row.claim_type or ""),
                     str(row.status or ""),
+                    str(row.raw_status or ""),
                     str(row.reason or ""),
                     str(row.external_order_id or ""),
                     str(row.external_item_id or ""),
+                    int(row.order_id) if row.order_id else None,
+                    int(row.order_item_id) if row.order_item_id else None,
                 )
                 updated += 1
 
-            row.external_order_id = str(c.get("external_order_id") or "")
-            row.external_item_id = str(c.get("external_item_id") or "")
-            row.claim_type = str(c.get("claim_type") or row.claim_type or "cancel")
-            row.status = str(c.get("status") or "requested")
-            row.reason = str(c.get("reason") or "")[:500]
-            row.raw_json = json.dumps(c.get("raw") or c, ensure_ascii=False, default=str)
+            raw_status = str(payload.get("status") or "requested")
+            target_status = normalize_claim_status(raw_status)
+            previous_status = str(row.status or "requested")
 
-            order = None
-            item = None
-            if row.external_order_id:
-                order = (
-                    db.query(OSSalesOrder)
-                    .filter_by(
-                        platform=platform,
-                        external_order_id=row.external_order_id,
+            row.tenant_id = tid
+            row.order_id = int(order.id) if order else None
+            row.order_item_id = int(item.id) if item else None
+            row.external_order_id = external_order_id
+            row.external_item_id = external_item_id
+            row.claim_type = str(payload.get("claim_type") or row.claim_type or "cancel").strip().lower()
+            row.raw_status = raw_status[:100]
+            row.reason = str(payload.get("reason") or "")[:500]
+            row.raw_json = json.dumps(payload.get("raw") or payload, ensure_ascii=False, default=str)
+
+            if previous_status != target_status:
+                try:
+                    path = transition_to_reachable_status(
+                        db,
+                        row,
+                        CLAIM_STATES,
+                        target_status,
+                        entity_type="claim",
+                        actor="claim-sync",
+                        reason="marketplace claim lifecycle observation",
+                        metadata={
+                            "platform": platform,
+                            "external_claim_id": external_claim_id,
+                            "raw_status": raw_status,
+                            "claim_type": row.claim_type,
+                            "order_id": int(order.id) if order else None,
+                            "order_item_id": int(item.id) if item else None,
+                        },
                     )
-                    .order_by(OSSalesOrder.id.asc())
-                    .first()
-                )
-            if order and row.external_item_id:
-                item = db.query(OSSalesOrderItem).filter_by(
-                    order_id=order.id,
-                    external_item_id=row.external_item_id,
-                ).first()
+                    state_transitions += max(0, len(path) - 1)
+                except ValueError:
+                    state_conflicts += 1
+                    stage_workflow_event(
+                        db,
+                        tenant_id=tid,
+                        workflow_event_type="claim.state.conflict",
+                        aggregate_type="claim",
+                        aggregate_id=int(row.id),
+                        facts={
+                            "claim_id": int(row.id),
+                            "canonical_status": previous_status,
+                            "observed_status": target_status,
+                            "raw_status": raw_status,
+                            "platform": platform,
+                            "external_claim_id": external_claim_id,
+                        },
+                    )
 
-            active = row.status in {"requested", "approved", "processing"}
-            if active and item:
-                state = db.query(OSOrderOpsState).filter_by(order_item_id=item.id).first()
-                if not state:
-                    state = OSOrderOpsState(order_item_id=item.id)
-                    db.add(state)
-                state.claim_blocked = True
-                state.shipment_hold = True
-                state.hold_reason = f"{row.claim_type.upper()} CLAIM: {row.reason}"[:500]
-                blocked += 1
+            active = row.status in _CLAIM_ACTIVE
+            if row.status in _CLAIM_TERMINAL:
+                row.resolved_at = row.resolved_at or datetime.utcnow()
+            else:
+                row.resolved_at = None
+
+            if item:
+                ops = db.query(OSOrderOpsState).filter_by(order_item_id=int(item.id)).first()
+                if not ops:
+                    ops = OSOrderOpsState(order_item_id=int(item.id))
+                    db.add(ops)
+                    db.flush()
+
+                if active:
+                    ops.claim_blocked = True
+                    ops.shipment_hold = True
+                    ops.hold_reason = (
+                        f"[CLAIM] {str(row.claim_type or '').upper()}: {row.reason}"
+                    )[:500]
+                    blocked += 1
+                else:
+                    another_active = db.query(OSOrderClaim).filter(
+                        OSOrderClaim.tenant_id == tid,
+                        OSOrderClaim.order_item_id == int(item.id),
+                        OSOrderClaim.id != int(row.id),
+                        OSOrderClaim.status.in_(tuple(_CLAIM_ACTIVE)),
+                    ).first()
+                    if another_active is None:
+                        was_blocked = bool(ops.claim_blocked)
+                        ops.claim_blocked = False
+                        if _claim_generated_hold(ops.hold_reason):
+                            ops.shipment_hold = False
+                            ops.hold_reason = ""
+                        if was_blocked:
+                            released += 1
+
+            item_count, order_count = _cancel_order_item_for_completed_claim(
+                db,
+                order=order,
+                item=item,
+                claim=row,
+            )
+            cancelled_items += item_count
+            cancelled_orders += order_count
 
             after = (
                 str(row.claim_type or ""),
                 str(row.status or ""),
+                str(row.raw_status or ""),
                 str(row.reason or ""),
                 str(row.external_order_id or ""),
                 str(row.external_item_id or ""),
+                int(row.order_id) if row.order_id else None,
+                int(row.order_item_id) if row.order_item_id else None,
             )
             if created or before != after:
-                tenant_id = int(getattr(order, "tenant_id", 1) or 1)
                 event_type = "claim.received" if created else "claim.status.changed"
                 stage_workflow_event(
                     db,
-                    tenant_id=tenant_id,
+                    tenant_id=tid,
                     workflow_event_type=event_type,
                     aggregate_type="claim",
                     aggregate_id=int(row.id),
@@ -237,6 +420,7 @@ def ingest_claims(claims: list[dict[str, Any]]) -> dict[str, Any]:
                         "external_item_id": str(row.external_item_id or ""),
                         "claim_type": str(row.claim_type or ""),
                         "status": str(row.status or ""),
+                        "raw_status": str(row.raw_status or ""),
                         "previous_status": before[1] if before else None,
                         "reason": str(row.reason or ""),
                         "active": active,
@@ -248,12 +432,19 @@ def ingest_claims(claims: list[dict[str, Any]]) -> dict[str, Any]:
                 events += 1
 
         db.commit()
+
     return {
         "ok": True,
+        "tenant_id": tid,
         "inserted": inserted,
         "updated": updated,
         "blocked_order_items": blocked,
+        "released_order_items": released,
+        "cancelled_order_items": cancelled_items,
+        "cancelled_orders": cancelled_orders,
         "workflow_events": events,
+        "state_transitions": state_transitions,
+        "state_conflicts": state_conflicts,
     }
 
 def get_commerce_ops_dashboard(limit: int = 500) -> dict[str, Any]:
