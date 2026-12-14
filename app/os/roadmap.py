@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import Any
 
 
-ROADMAP_UPDATED_AT = "2026-12-11"
+ROADMAP_UPDATED_AT = "2026-12-14"
 
 _PHASES: tuple[dict[str, Any], ...] = (
     {
@@ -87,10 +87,10 @@ _PHASES: tuple[dict[str, Any], ...] = (
         "key": "resilience",
         "name": "관측성·백업·복구·장애대응",
         "weight": 8,
-        "completion": 95,
-        "status": "in_progress",
-        "done": ["health checks", "audit/state history", "retry/dead outbox", "CI runtime smoke", "workflow execution journal", "safe task auto/manual recovery", "container healthcheck isolation", "DLQ operator recovery UX", "PostgreSQL backup/restore drill", "backup SHA-256 and row-count verification"],
-        "remaining": ["OpenTelemetry/Sentry"],
+        "completion": 100,
+        "status": "complete",
+        "done": ["health checks", "audit/state history", "retry/dead outbox", "CI runtime smoke", "workflow execution journal", "safe task auto/manual recovery", "container healthcheck isolation", "DLQ operator recovery UX", "PostgreSQL backup/restore drill", "backup SHA-256 and row-count verification", "Sentry error capture", "OpenTelemetry OTLP traces", "request-id correlation", "PII-safe telemetry scrubber"],
+        "remaining": [],
     },
     {
         "key": "release",
