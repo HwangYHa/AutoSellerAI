@@ -798,3 +798,66 @@ td strong { color: #f1f4f8; }
   .agentHistoryRow { grid-template-columns: 34px 1fr; }
   .agentHistoryRow small { grid-column: 2; }
 }
+
+
+.onboardingHero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+}
+.onboardingGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.onboardingStep {
+  display: grid;
+  grid-template-columns: 36px 1fr;
+  gap: 12px;
+  align-items: start;
+  border: 1px solid var(--line);
+  background: linear-gradient(180deg, rgba(255,255,255,.02), rgba(255,255,255,.008));
+  border-radius: 14px;
+  padding: 16px;
+}
+.onboardingStep:hover {
+  border-color: rgba(121,226,183,.35);
+  background: rgba(121,226,183,.035);
+}
+.onboardingStepNo {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--surface-2);
+  color: var(--accent);
+  font-weight: 800;
+}
+.onboardingStepTitle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.onboardingStep p {
+  margin: 7px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.onboardingCommands {
+  display: grid;
+  gap: 12px;
+}
+.onboardingCommands > div {
+  display: grid;
+  gap: 7px;
+}
+@media (max-width: 900px) {
+  .onboardingGrid { grid-template-columns: 1fr; }
+}
+@media (max-width: 760px) {
+  .onboardingHero { align-items: flex-start; flex-direction: column; }
+}
