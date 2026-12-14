@@ -25,7 +25,7 @@ export async function loginAction(formData: FormData) {
   store.set("autoseller_session", result.session_token, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: String(process.env.AUTOSELLER_COOKIE_SECURE ?? "false").toLowerCase() === "true",
     expires: new Date(result.expires_at),
     path: "/",
   });
