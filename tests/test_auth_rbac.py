@@ -206,3 +206,53 @@ def test_owner_can_list_and_create_tenant_users():
         assert users.json()["count"] == 2
     finally:
         _cleanup(tenant_id)
+
+
+
+def test_production_without_session_is_rejected(monkeypatch):
+    import app.os.auth_http as auth_http
+
+    class Settings:
+        env = "production"
+
+    monkeypatch.setattr(auth_http, "get_settings", lambda: Settings())
+    try:
+        auth_http.current_actor(None, None)
+        assert False, "production should require a user session"
+    except Exception as exc:
+        assert getattr(exc, "status_code", None) == 401
+
+
+def test_viewer_agent_can_read_but_cannot_create_price_proposal():
+    tenant_id, slug = _tenant()
+    password = "ViewerAgent!123"
+    try:
+        create_user(
+            tenant_id=tenant_id,
+            email="agent-viewer@example.com",
+            password=password,
+            display_name="Agent Viewer",
+            role="viewer",
+        )
+        login = authenticate(
+            tenant_slug=slug,
+            email="agent-viewer@example.com",
+            password=password,
+        )
+        headers = {"X-AutoSeller-Session": login["session_token"]}
+
+        read = client.post(
+            "/api/v4/ai/agent/query",
+            headers=headers,
+            json={"query": "개발 진행률 알려줘", "limit": 5},
+        )
+        assert read.status_code == 200
+
+        action = client.post(
+            "/api/v4/ai/agent/query",
+            headers=headers,
+            json={"query": "가격 변경안 만들어줘", "limit": 5},
+        )
+        assert action.status_code == 403
+    finally:
+        _cleanup(tenant_id)
