@@ -339,17 +339,6 @@ def get_orders(
     return CollectionResponse(items=rows, count=len(rows), limit=limit, offset=offset).model_dump()
 
 
-@router.get("/orders/{order_id}")
-def get_order_detail(
-    order_id: int,
-    tid: int = Depends(tenant_id),
-) -> dict[str, Any]:
-    try:
-        return order_detail(tid, order_id)
-    except LookupError as exc:
-        raise HTTPException(status_code=404, detail="주문을 찾을 수 없습니다.") from exc
-
-
 @router.post("/orders/bulk/shipment-hold")
 def bulk_order_shipment_hold(
     body: BulkShipmentHoldRequest,
@@ -363,6 +352,17 @@ def bulk_order_shipment_hold(
         tenant_id=tid,
         actor=actor.email or actor.display_name or "operator",
     )
+
+
+@router.get("/orders/{order_id}")
+def get_order_detail(
+    order_id: int,
+    tid: int = Depends(tenant_id),
+) -> dict[str, Any]:
+    try:
+        return order_detail(tid, order_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="주문을 찾을 수 없습니다.") from exc
 
 
 @router.get("/fulfillment")
