@@ -205,6 +205,8 @@ def test_claim_ingestion_emits_only_material_lifecycle_events_and_holds_item():
         "reason": "pytest",
     }])
     assert changed["workflow_events"] == 1
+    assert changed["state_transitions"] == 1
+    assert changed["released_order_items"] == 1
 
     try:
         with get_db() as db:
@@ -216,19 +218,25 @@ def test_claim_ingestion_emits_only_material_lifecycle_events_and_holds_item():
             claim_id = int(claim.id)
             ops = db.query(OSOrderOpsState).filter_by(order_item_id=item_id).first()
             assert ops is not None
-            assert ops.claim_blocked is True
-            assert ops.shipment_hold is True
+            assert ops.claim_blocked is False
+            assert ops.shipment_hold is False
 
             events = db.query(OSOutboxEvent).filter(
                 OSOutboxEvent.aggregate_type == "claim",
                 OSOutboxEvent.aggregate_id == str(claim_id),
             ).order_by(OSOutboxEvent.id.asc()).all()
             payloads = [json.loads(row.payload_json) for row in events]
-            assert [row["workflow_event_type"] for row in payloads] == [
-                "claim.received", "claim.status.changed"
+            workflow_types = [row["workflow_event_type"] for row in payloads]
+            assert workflow_types == [
+                "claim.received", "claim.state.changed", "claim.status.changed"
             ]
             assert payloads[-1]["facts"]["previous_status"] == "requested"
             assert payloads[-1]["facts"]["status"] == "completed"
+            assert claim.tenant_id == 1
+            assert claim.order_id == order_id
+            assert claim.order_item_id == item_id
+            assert claim.raw_status == "completed"
+            assert claim.resolved_at is not None
     finally:
         with get_db() as db:
             claim = db.query(OSOrderClaim).filter_by(
