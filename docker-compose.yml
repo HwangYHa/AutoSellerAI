@@ -39,12 +39,12 @@ services:
       dockerfile: Dockerfile
     container_name: autoseller
     ports:
-      - "8501:8501"
+      - "127.0.0.1:8501:8501"
     volumes:
       - ./data:/app/data
       - sqlite-data:/app/sqlite
     env_file:
-      - path: .env
+      - path: ${AUTOSELLER_ENV_FILE:-.env}
         required: false
     environment:
       DB_PATH: /app/sqlite/autoseller.db
@@ -80,7 +80,7 @@ services:
       - ./data:/app/data
       - sqlite-data:/app/sqlite
     env_file:
-      - path: .env
+      - path: ${AUTOSELLER_ENV_FILE:-.env}
         required: false
     environment:
       DB_PATH: /app/sqlite/autoseller.db
@@ -107,7 +107,7 @@ services:
       dockerfile: Dockerfile
     container_name: autoseller-web
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
       SELLER_API_INTERNAL_URL: http://seller-api:8001
       AUTOSELLER_TENANT_ID: ${AUTOSELLER_TENANT_ID:-1}
@@ -134,7 +134,7 @@ services:
       - ./data:/app/data
       - sqlite-data:/app/sqlite
     env_file:
-      - path: .env
+      - path: ${AUTOSELLER_ENV_FILE:-.env}
         required: false
     environment:
       DB_PATH: /app/sqlite/autoseller.db
@@ -159,7 +159,7 @@ services:
       - ./data:/app/data
       - sqlite-data:/app/sqlite
     env_file:
-      - path: .env
+      - path: ${AUTOSELLER_ENV_FILE:-.env}
         required: false
     environment:
       DB_PATH: /app/sqlite/autoseller.db
@@ -187,7 +187,7 @@ services:
       - ./data:/app/data
       - sqlite-data:/app/sqlite
     env_file:
-      - path: .env
+      - path: ${AUTOSELLER_ENV_FILE:-.env}
         required: false
     environment:
       DB_PATH: /app/sqlite/autoseller.db
@@ -212,7 +212,7 @@ services:
       - ./data:/app/data
       - sqlite-data:/app/sqlite
     env_file:
-      - path: .env
+      - path: ${AUTOSELLER_ENV_FILE:-.env}
         required: false
     environment:
       DB_PATH: /app/sqlite/autoseller.db
@@ -239,7 +239,7 @@ services:
       - ./data:/app/data
       - sqlite-data:/app/sqlite
     env_file:
-      - path: .env
+      - path: ${AUTOSELLER_ENV_FILE:-.env}
         required: false
     environment:
       DB_PATH: /app/sqlite/autoseller.db
@@ -261,12 +261,12 @@ services:
     container_name: autoseller-social-api
     command: ["uvicorn", "app.social.threads.api:app", "--host", "0.0.0.0", "--port", "8000"]
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     volumes:
       - ./data:/app/data
       - sqlite-data:/app/sqlite
     env_file:
-      - path: .env
+      - path: ${AUTOSELLER_ENV_FILE:-.env}
         required: false
     environment:
       DB_PATH: /app/sqlite/autoseller.db
@@ -311,7 +311,7 @@ services:
       - ./data:/app/data
       - sqlite-data:/app/sqlite
     env_file:
-      - path: .env
+      - path: ${AUTOSELLER_ENV_FILE:-.env}
         required: false
     environment:
       DB_PATH: /app/sqlite/autoseller.db
@@ -336,7 +336,7 @@ services:
       - ./data:/app/data
       - sqlite-data:/app/sqlite
     env_file:
-      - path: .env
+      - path: ${AUTOSELLER_ENV_FILE:-.env}
         required: false
     environment:
       DB_PATH: /app/sqlite/autoseller.db
@@ -364,7 +364,32 @@ services:
       retries: 5
     restart: unless-stopped
 
+
+  edge:
+    image: caddy:2-alpine
+    container_name: autoseller-edge
+    profiles: ["production"]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      AUTOSELLER_DOMAIN: ${AUTOSELLER_DOMAIN:-localhost}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      web-console:
+        condition: service_healthy
+      seller-api:
+        condition: service_healthy
+      social-api:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   redis-data:
   sqlite-data:
   postgres-data:
+  caddy-data:
+  caddy-config:
