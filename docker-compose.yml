@@ -112,6 +112,7 @@ services:
       SELLER_API_INTERNAL_URL: http://seller-api:8001
       AUTOSELLER_TENANT_ID: ${AUTOSELLER_TENANT_ID:-1}
       SELLER_API_TOKEN: ${SELLER_API_TOKEN:-}
+      AUTOSELLER_COOKIE_SECURE: ${AUTOSELLER_COOKIE_SECURE:-false}
     depends_on:
       seller-api:
         condition: service_healthy
