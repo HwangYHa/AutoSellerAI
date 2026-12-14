@@ -769,3 +769,25 @@ export type OrderDetail = {
     created_at: string;
   }>;
 };
+
+
+export type PlanQuota = {
+  used: number;
+  limit: number | null;
+  remaining: number | null;
+};
+
+export type PlanSnapshot = {
+  plan_code: string;
+  label: string;
+  features: string[];
+  resources: {
+    users: PlanQuota;
+    marketplace_accounts: PlanQuota;
+    supplier_accounts: PlanQuota;
+    workflow_rules: PlanQuota;
+  };
+  daily_usage: {
+    ai_agent_daily: PlanQuota;
+  };
+};
