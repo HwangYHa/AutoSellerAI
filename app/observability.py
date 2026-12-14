@@ -240,16 +240,26 @@ def observability_status(service_name: str | None = None) -> dict[str, Any]:
     }
 
 
-def capture_exception(exc: BaseException, *, tags: dict[str, Any] | None = None) -> None:
+def capture_exception(
+    exc: BaseException,
+    *,
+    tags: dict[str, Any] | None = None,
+    service_name: str = "autoseller-worker",
+) -> None:
     """Capture background-worker exceptions when Sentry is enabled."""
     settings = get_settings()
     if not str(settings.sentry_dsn or "").strip():
         return
     try:
+        if service_name not in _INITIALIZED_SERVICES:
+            _configure_sentry(service_name)
+            _INITIALIZED_SERVICES.add(service_name)
+
         import sentry_sdk
 
         with sentry_sdk.push_scope() as scope:
             scope.set_tag("request_id", current_request_id() or "background")
+            scope.set_tag("service", service_name)
             for key, value in (tags or {}).items():
                 scope.set_tag(str(key), str(value))
             sentry_sdk.capture_exception(exc)
