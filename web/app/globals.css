@@ -439,3 +439,299 @@ td strong { color: #f1f4f8; }
 @media (max-width: 760px) {
   .releaseHero { align-items: flex-start; flex-direction: column; }
 }
+
+
+.rowLink {
+  display: block;
+  color: inherit;
+}
+.selectedRow {
+  background: rgba(121,226,183,.055) !important;
+}
+.selectedRow td:first-child {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.drawerBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(0,0,0,.48);
+  backdrop-filter: blur(2px);
+}
+.detailDrawer {
+  position: fixed;
+  z-index: 100;
+  top: 0;
+  right: 0;
+  width: min(680px, 92vw);
+  height: 100vh;
+  overflow-y: auto;
+  padding: 26px 24px 48px;
+  background: #0d1219;
+  border-left: 1px solid var(--line);
+  box-shadow: -24px 0 70px rgba(0,0,0,.42);
+}
+.wideDrawer { width: min(780px, 94vw); }
+.drawerHead {
+  position: sticky;
+  top: -26px;
+  z-index: 2;
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  align-items: flex-start;
+  margin: -26px -24px 22px;
+  padding: 26px 24px 18px;
+  background: rgba(13,18,25,.96);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--line);
+}
+.drawerHead h2 {
+  margin: 5px 0 5px;
+  font-size: 22px;
+  letter-spacing: -.03em;
+}
+.drawerHead small { color: var(--muted); }
+.drawerClose {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: #d8e0e9;
+  font-size: 22px;
+  line-height: 1;
+}
+.detailFacts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0,1fr));
+  gap: 9px;
+}
+.detailFacts > div,
+.addressBox,
+.drawerSubCard {
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: rgba(255,255,255,.014);
+  padding: 12px;
+}
+.detailFacts span,
+.addressBox span,
+.drawerSubCard span {
+  display: block;
+  color: var(--muted);
+  font-size: 10px;
+  margin-bottom: 6px;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+}
+.detailFacts strong,
+.addressBox strong,
+.drawerSubCard strong {
+  display: block;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.addressBox {
+  margin-top: 10px;
+}
+.addressBox small,
+.drawerSubCard small {
+  display: block;
+  color: var(--muted);
+  margin-top: 5px;
+  line-height: 1.5;
+}
+.drawerSection {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+.drawerSectionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.drawerSectionHead h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.drawerSectionHead span {
+  color: var(--muted);
+  font-size: 11px;
+}
+.drawerList {
+  display: grid;
+  gap: 8px;
+}
+.drawerList > article {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  padding: 12px;
+  background: rgba(255,255,255,.012);
+}
+.drawerList > article > div:first-child {
+  min-width: 0;
+}
+.drawerList article strong {
+  display: block;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.drawerList article small {
+  display: block;
+  color: var(--muted);
+  margin-top: 4px;
+  line-height: 1.5;
+}
+.drawerValue {
+  flex: 0 0 auto;
+  text-align: right;
+}
+.compact > article { padding: 10px 12px; }
+.drawerStackItem {
+  display: block !important;
+}
+.drawerItemTop {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+}
+.drawerMetaGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0,1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+.drawerMetaGrid span {
+  border: 1px solid #1c2531;
+  border-radius: 8px;
+  padding: 8px;
+  color: var(--muted);
+  font-size: 10px;
+}
+.drawerMetaGrid b {
+  display: block;
+  margin-top: 4px;
+  color: #dce4ec;
+  font-size: 11px;
+}
+.drawerSubCard {
+  margin-top: 10px;
+}
+.timelineList {
+  display: grid;
+  gap: 0;
+}
+.timelineList > div {
+  position: relative;
+  display: grid;
+  grid-template-columns: 18px 1fr;
+  gap: 8px;
+  min-height: 52px;
+}
+.timelineList > div:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 13px;
+  bottom: -2px;
+  width: 1px;
+  background: var(--line);
+}
+.timelineDot {
+  position: relative;
+  z-index: 1;
+  width: 9px;
+  height: 9px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 4px #0d1219;
+}
+.timelineList strong {
+  display: block;
+  font-size: 11px;
+}
+.timelineList small {
+  display: block;
+  color: var(--muted);
+  margin-top: 4px;
+  line-height: 1.45;
+}
+
+.bulkBar {
+  position: sticky;
+  top: 12px;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) minmax(260px, .8fr) auto;
+  gap: 14px;
+  align-items: center;
+  margin-bottom: 14px;
+  padding: 14px 16px;
+  background: rgba(17,22,30,.96);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 12px 30px rgba(0,0,0,.18);
+}
+.bulkHint {
+  display: grid;
+  gap: 3px;
+}
+.bulkHint strong { font-size: 12px; }
+.bulkHint span,
+.bulkHint small {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.45;
+}
+.bulkReason {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: #0c1118;
+  color: var(--text);
+  border-radius: 9px;
+  padding: 10px 11px;
+  outline: none;
+}
+.bulkReason:focus { border-color: rgba(121,226,183,.55); }
+.bulkActions {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+}
+.checkCell {
+  width: 54px;
+  text-align: center;
+}
+.rowCheckbox {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+@media (max-width: 900px) {
+  .detailFacts { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .drawerMetaGrid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .bulkBar { grid-template-columns: 1fr; }
+  .bulkActions { justify-content: flex-start; }
+}
+@media (max-width: 560px) {
+  .detailDrawer,
+  .wideDrawer { width: 100vw; }
+  .detailFacts { grid-template-columns: 1fr; }
+  .drawerMetaGrid { grid-template-columns: 1fr 1fr; }
+  .drawerList > article { align-items: flex-start; }
+}

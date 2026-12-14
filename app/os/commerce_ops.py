@@ -17,7 +17,7 @@ from typing import Any
 from app.db import get_db
 from app.os.domain_events import stage_workflow_event
 from app.os.commerce_ops_models import OSOrderClaim, OSOrderOpsState, OSProductMatchRule
-from app.os.models import OSFulfillment, OSProduct, OSProductVariant, OSSalesOrder, OSSalesOrderItem, OSSupplierOffer
+from app.os.models import OSAuditEvent, OSFulfillment, OSProduct, OSProductVariant, OSSalesOrder, OSSalesOrderItem, OSSupplierOffer
 from app.os.schema import ensure_os_schema
 from app.os.state import CLAIM_STATES, ORDER_ITEM_STATES, ORDER_STATES, transition_to_reachable_status
 
@@ -99,25 +99,110 @@ def apply_match_rules(limit: int = 500) -> dict[str, Any]:
     return {"ok": True, "matched": matched, "skipped": skipped}
 
 
-def set_shipment_hold(order_item_ids: list[int], *, hold: bool, reason: str = "") -> dict[str, Any]:
+def set_shipment_hold(
+    order_item_ids: list[int],
+    *,
+    hold: bool,
+    reason: str = "",
+    tenant_id: int = 1,
+    actor: str = "user",
+) -> dict[str, Any]:
+    """Bulk hold/release shipment controls within one tenant.
+
+    Claim-generated holds cannot be released by a generic bulk action. The claim
+    lifecycle must reach a terminal state first.
+    """
     ensure_os_schema()
-    updated = 0
+    tid = int(tenant_id)
+    updated_ids: list[int] = []
+    blocked_claim_ids: list[int] = []
+    missing_ids: list[int] = []
+
     with get_db() as db:
         for raw_id in order_item_ids:
             item_id = int(raw_id)
-            item = db.query(OSSalesOrderItem).filter_by(id=item_id).first()
-            if not item:
+            item = (
+                db.query(OSSalesOrderItem)
+                .join(OSSalesOrder, OSSalesOrder.id == OSSalesOrderItem.order_id)
+                .filter(
+                    OSSalesOrderItem.id == item_id,
+                    OSSalesOrder.tenant_id == tid,
+                )
+                .first()
+            )
+            if item is None:
+                missing_ids.append(item_id)
                 continue
+
             row = db.query(OSOrderOpsState).filter_by(order_item_id=item_id).first()
             if not row:
                 row = OSOrderOpsState(order_item_id=item_id)
                 db.add(row)
-            row.shipment_hold = bool(hold)
-            row.hold_reason = str(reason or "")[:500] if hold else ""
-            updated += 1
-        db.commit()
-    return {"ok": True, "updated": updated, "hold": bool(hold)}
+                db.flush()
 
+            if row.claim_blocked:
+                # Claim lifecycle owns this hold. Generic bulk controls must not
+                # release it or overwrite its claim-generated reason.
+                if not hold:
+                    blocked_claim_ids.append(item_id)
+                continue
+
+            before_hold = bool(row.shipment_hold)
+            before_reason = str(row.hold_reason or "")
+            row.shipment_hold = bool(hold)
+            row.hold_reason = (
+                f"[MANUAL] {str(reason or 'operator hold').strip()}"[:500]
+                if hold else ""
+            )
+            if before_hold == row.shipment_hold and before_reason == row.hold_reason:
+                continue
+
+            stage_workflow_event(
+                db,
+                tenant_id=tid,
+                workflow_event_type="order_item.shipment_hold.changed",
+                aggregate_type="order_item",
+                aggregate_id=item_id,
+                facts={
+                    "order_item_id": item_id,
+                    "shipment_hold": bool(row.shipment_hold),
+                    "previous_hold": before_hold,
+                    "reason": row.hold_reason,
+                    "previous_reason": before_reason,
+                    "actor": actor,
+                },
+            )
+            db.add(OSAuditEvent(
+                tenant_id=tid,
+                actor=str(actor or "user")[:120],
+                action="shipment.hold" if hold else "shipment.release",
+                entity_type="order_item",
+                entity_id=str(item_id),
+                data_json=json.dumps(
+                    {
+                        "reason": row.hold_reason,
+                        "previous_hold": before_hold,
+                        "previous_reason": before_reason,
+                    },
+                    ensure_ascii=False,
+                    default=str,
+                ),
+            ))
+            updated_ids.append(item_id)
+
+        db.commit()
+
+    return {
+        "ok": True,
+        "tenant_id": tid,
+        "hold": bool(hold),
+        "updated": len(updated_ids),
+        "updated_ids": updated_ids,
+        "blocked_by_claim": len(blocked_claim_ids),
+        "blocked_claim_item_ids": blocked_claim_ids,
+        "missing": len(missing_ids),
+        "missing_ids": missing_ids,
+    }
 
 def set_shipment_deadline(order_item_ids: list[int], *, hours_from_now: int = 24) -> dict[str, Any]:
     ensure_os_schema()
