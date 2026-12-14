@@ -399,13 +399,17 @@ def get_ai_operations(tid: int = Depends(tenant_id)) -> dict[str, Any]:
 def query_ai_agent(
     body: AIAgentQueryRequest,
     tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(current_actor),
 ) -> dict[str, Any]:
     try:
         return query_operations_agent(
             tenant_id=tid,
             query=body.query,
             limit=body.limit,
+            allow_actions=actor.can("operate"),
         )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -538,7 +542,7 @@ def retry_dead_outbox(
         return retry_dead_outbox_event(
             tenant_id=tid,
             event_id=event_id,
-            actor=body.actor,
+            actor=actor.email or body.actor,
             extra_attempts=body.extra_attempts,
         )
     except LookupError as exc:
