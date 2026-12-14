@@ -9,6 +9,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from app.os.ai_conversation import get_or_create_conversation, recent_history, record_turn
+from app.os.ai_planner import ALLOWED_INTENTS, deterministic_intent, plan_operations_query
 from app.os.automation_engine import create_ai_action_proposal
 from app.os.control_center_read_model import ai_operations_board
 from app.os.live_ops_read_model import inventory_board, pricing_board, settlement_board
@@ -22,49 +24,7 @@ def _normalize(query: str) -> str:
 
 
 def _detect_intent(query: str) -> str:
-    q = _normalize(query)
-
-    if any(token in q for token in ("진행률", "로드맵", "남은 작업", "개발 진행", "개발률")):
-        return "roadmap"
-
-    price_action = any(
-        token in q
-        for token in (
-            "가격 변경안", "가격 조정안", "권장가 만들어", "가격 제안",
-            "판매가 변경", "가격 올려", "가격 내려", "가격 수정안",
-        )
-    )
-    if price_action:
-        return "price_proposal"
-
-    if any(token in q for token in ("역마진", "적자 상품", "마이너스 마진", "손해 상품")):
-        return "negative_margin"
-
-    if (
-        "마진" in q
-        and any(token in q for token in ("미달", "낮", "위험", "부족", "목표"))
-    ):
-        return "below_target_margin"
-
-    if any(token in q for token in ("품절", "저재고", "재고 위험", "재고 미확인", "재고 문제")):
-        return "inventory_risk"
-
-    if any(token in q for token in ("순이익", "실손익", "실제 이익", "정산", "손익")):
-        return "profit"
-
-    if any(token in q for token in ("실패 작업", "오류 작업", "failed job", "실패 task", "실패 태스크")):
-        return "failed_jobs"
-
-    if any(token in q for token in ("승인 대기", "승인할", "approval")):
-        return "pending_approvals"
-
-    if any(token in q for token in ("outbox", "dead letter", "재시도 command", "전송 실패")):
-        return "outbox_attention"
-
-    if any(token in q for token in ("전체 현황", "운영 현황", "상태 알려", "문제 있어", "이상 있어")):
-        return "overview"
-
-    return "overview"
+    return deterministic_intent(query)[0]
 
 
 def _limit(value: int) -> int:
@@ -105,6 +65,7 @@ def query_operations_agent(
     query: str,
     limit: int = 20,
     allow_actions: bool = True,
+    intent_override: str = "",
 ) -> dict[str, Any]:
     """Answer one grounded operations question or create safe action proposals."""
     ensure_os_schema()
@@ -113,7 +74,9 @@ def query_operations_agent(
     if not text:
         raise ValueError("질문을 입력해주세요.")
 
-    intent = _detect_intent(text)
+    intent = str(intent_override or "").strip() or _detect_intent(text)
+    if intent not in ALLOWED_INTENTS:
+        raise ValueError(f"지원하지 않는 Operations Agent intent입니다: {intent}")
     row_limit = _limit(limit)
 
     if intent == "roadmap":
@@ -333,4 +296,76 @@ def query_operations_agent(
             for row in board["proposals"][:row_limit]
         ),
         "grounded_on": ["inventory_board", "pricing_board", "settlement_board", "operations_health"],
+    }
+
+
+
+def query_operations_conversation(
+    *,
+    tenant_id: int,
+    query: str,
+    conversation_id: str = "",
+    user_id: int | None = None,
+    limit: int = 20,
+    allow_actions: bool = True,
+) -> dict[str, Any]:
+    """Plan one turn with context, then execute only deterministic Commerce OS intents."""
+    tid = int(tenant_id)
+    text = str(query or "").strip()
+    if not text:
+        raise ValueError("질문을 입력해주세요.")
+
+    conversation = get_or_create_conversation(
+        tenant_id=tid,
+        conversation_key=str(conversation_id or ""),
+        user_id=user_id,
+        first_query=text,
+    )
+    history = recent_history(
+        tenant_id=tid,
+        conversation_id=int(conversation["id"]),
+    )
+    planner_history = [{
+        "role": str(row.get("role") or ""),
+        "content": str(row.get("content") or ""),
+        "intent": str(row.get("intent") or ""),
+    } for row in history]
+
+    decision = plan_operations_query(
+        query=text,
+        history=planner_history,
+        previous_intent=str(conversation.get("last_intent") or ""),
+    )
+    effective_limit = decision.requested_limit or limit
+    result = query_operations_agent(
+        tenant_id=tid,
+        query=text,
+        limit=effective_limit,
+        allow_actions=allow_actions,
+        intent_override=decision.intent,
+    )
+
+    record_turn(
+        tenant_id=tid,
+        conversation_id=int(conversation["id"]),
+        query=text,
+        answer=str(result.get("answer") or ""),
+        intent=decision.intent,
+        planner_provider=decision.provider,
+        result=result,
+    )
+    updated_history = recent_history(
+        tenant_id=tid,
+        conversation_id=int(conversation["id"]),
+        limit=6,
+    )
+    return {
+        **result,
+        "conversation_id": str(conversation["conversation_key"]),
+        "planner": decision.as_dict(),
+        "history": [{
+            "role": row["role"],
+            "content": row["content"],
+            "intent": row["intent"],
+        } for row in updated_history],
     }
