@@ -140,8 +140,11 @@ def set_shipment_hold(
                 db.add(row)
                 db.flush()
 
-            if not hold and row.claim_blocked:
-                blocked_claim_ids.append(item_id)
+            if row.claim_blocked:
+                # Claim lifecycle owns this hold. Generic bulk controls must not
+                # release it or overwrite its claim-generated reason.
+                if not hold:
+                    blocked_claim_ids.append(item_id)
                 continue
 
             before_hold = bool(row.shipment_hold)
