@@ -96,9 +96,9 @@ _PHASES: tuple[dict[str, Any], ...] = (
         "key": "release",
         "name": "성능·QA·상용 출시",
         "weight": 8,
-        "completion": 20,
-        "status": "planned",
-        "done": ["automated pytest/CI baseline"],
+        "completion": 35,
+        "status": "in_progress",
+        "done": ["automated pytest/CI baseline", "production readiness gate", "release readiness console", "deployment blocker report"],
         "remaining": ["load tests", "E2E marketplace sandbox tests", "billing/plan enforcement", "docs/onboarding", "production deployment"],
     },
 )
