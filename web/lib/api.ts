@@ -601,3 +601,26 @@ export type ObservabilityStatus = {
   request_id_enabled: boolean;
   send_default_pii: boolean;
 };
+
+
+export type ReleaseReadiness = {
+  tenant_id: number;
+  strict: boolean;
+  environment: string;
+  ready_for_production: boolean;
+  summary: {
+    total: number;
+    passed: number;
+    warnings: number;
+    blockers: number;
+  };
+  checks: Array<{
+    key: string;
+    label: string;
+    status: "pass" | "warn" | "fail";
+    blocking: boolean;
+    detail: string;
+    remediation: string;
+  }>;
+  blocker_keys: string[];
+};
