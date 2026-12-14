@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from uuid import uuid4
 
+import pytest
+
 from fastapi.testclient import TestClient
 
 from app.db import get_db
@@ -13,6 +15,8 @@ from app.os.auth import (
     create_user,
     resolve_session,
     revoke_session,
+    update_user_role,
+    update_user_status,
 )
 from app.os.saas_models import OSTenant, OSUser, OSUserSession
 from app.os.schema import ensure_os_schema
@@ -254,5 +258,113 @@ def test_viewer_agent_can_read_but_cannot_create_price_proposal():
             json={"query": "가격 변경안 만들어줘", "limit": 5},
         )
         assert action.status_code == 403
+    finally:
+        _cleanup(tenant_id)
+
+
+
+def test_last_active_owner_cannot_be_demoted_or_disabled():
+    tenant_id, _slug = _tenant()
+    try:
+        owner = create_user(
+            tenant_id=tenant_id,
+            email="only-owner@example.com",
+            password="OnlyOwner!123",
+            display_name="Only Owner",
+            role="owner",
+        )
+        with pytest.raises(ValueError):
+            update_user_role(
+                tenant_id=tenant_id,
+                user_id=int(owner["user_id"]),
+                role="admin",
+            )
+        with pytest.raises(ValueError):
+            update_user_status(
+                tenant_id=tenant_id,
+                user_id=int(owner["user_id"]),
+                status="disabled",
+                actor_user_id=None,
+            )
+    finally:
+        _cleanup(tenant_id)
+
+
+def test_disabling_user_revokes_active_sessions():
+    tenant_id, slug = _tenant()
+    try:
+        owner = create_user(
+            tenant_id=tenant_id,
+            email="owner2@example.com",
+            password="OwnerTwo!123",
+            display_name="Owner",
+            role="owner",
+        )
+        operator = create_user(
+            tenant_id=tenant_id,
+            email="operator2@example.com",
+            password="OperatorTwo!123",
+            display_name="Operator",
+            role="operator",
+        )
+        login = authenticate(
+            tenant_slug=slug,
+            email="operator2@example.com",
+            password="OperatorTwo!123",
+        )
+        token = login["session_token"]
+        assert resolve_session(token) is not None
+
+        changed = update_user_status(
+            tenant_id=tenant_id,
+            user_id=int(operator["user_id"]),
+            status="disabled",
+            actor_user_id=int(owner["user_id"]),
+        )
+        assert changed["status"] == "disabled"
+        assert resolve_session(token) is None
+    finally:
+        _cleanup(tenant_id)
+
+
+def test_owner_user_management_api_updates_role_and_status():
+    tenant_id, slug = _tenant()
+    try:
+        create_user(
+            tenant_id=tenant_id,
+            email="api-owner@example.com",
+            password="ApiOwner!123",
+            display_name="API Owner",
+            role="owner",
+        )
+        staff = create_user(
+            tenant_id=tenant_id,
+            email="api-staff@example.com",
+            password="ApiStaff!123",
+            display_name="API Staff",
+            role="viewer",
+        )
+        login = authenticate(
+            tenant_slug=slug,
+            email="api-owner@example.com",
+            password="ApiOwner!123",
+        )
+        headers = {"X-AutoSeller-Session": login["session_token"]}
+
+        role = client.post(
+            f"/api/v4/users/{staff['user_id']}/role",
+            headers=headers,
+            json={"role": "operator"},
+        )
+        assert role.status_code == 200
+        assert role.json()["role"] == "operator"
+
+        status = client.post(
+            f"/api/v4/users/{staff['user_id']}/status",
+            headers=headers,
+            json={"status": "disabled"},
+        )
+        assert status.status_code == 200
+        assert status.json()["status"] == "disabled"
     finally:
         _cleanup(tenant_id)
