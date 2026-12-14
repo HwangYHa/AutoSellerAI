@@ -64,7 +64,7 @@ def _loads(value: str, default: Any) -> Any:
         return default
 
 
-def sync_claims(hours_back: int = 24) -> dict[str, Any]:
+def sync_claims(hours_back: int = 24, *, tenant_id: int = 1) -> dict[str, Any]:
     """Collect real cancel/return/exchange changes from both marketplaces."""
     result: dict[str, Any] = {"coupang": {}, "smartstore": {}, "errors": []}
     all_claims: list[dict[str, Any]] = []
@@ -76,8 +76,10 @@ def sync_claims(hours_back: int = 24) -> dict[str, Any]:
         except Exception as exc:
             result[platform] = {"collected": 0, "error": f"{type(exc).__name__}: {exc}"}
             result["errors"].append(f"{platform}: {exc}")
-    ingested = ingest_claims(all_claims) if all_claims else {
-        "ok": True, "inserted": 0, "updated": 0, "blocked_order_items": 0,
+    ingested = ingest_claims(all_claims, tenant_id=int(tenant_id)) if all_claims else {
+        "ok": True, "tenant_id": int(tenant_id), "inserted": 0, "updated": 0,
+        "blocked_order_items": 0, "released_order_items": 0,
+        "workflow_events": 0, "state_transitions": 0, "state_conflicts": 0,
     }
     result["ingested"] = ingested
     return result
