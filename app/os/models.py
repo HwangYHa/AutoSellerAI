@@ -60,7 +60,7 @@ class OSProduct(Base):
         server_default=str(DEFAULT_TENANT_ID),
         index=True,
     )
-    sku: Mapped[str] = mapped_column(String(140), unique=True, index=True)
+    sku: Mapped[str] = mapped_column(String(140), index=True)
     name: Mapped[str] = mapped_column(String(400))
     brand: Mapped[str] = mapped_column(String(160), default="", index=True)
     category: Mapped[str] = mapped_column(String(240), default="", index=True)
@@ -74,13 +74,17 @@ class OSProduct(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
 
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "sku", name="uq_os_products_tenant_sku"),
+    )
+
 
 class OSProductVariant(Base):
     __tablename__ = "os_product_variants"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     product_id: Mapped[int] = mapped_column(ForeignKey("os_products.id", ondelete="CASCADE"), index=True)
-    sku: Mapped[str] = mapped_column(String(180), unique=True, index=True)
+    sku: Mapped[str] = mapped_column(String(180), index=True)
     option_key: Mapped[str] = mapped_column(String(300), default="")
     option_json: Mapped[str] = mapped_column(Text, default="{}")
     barcode: Mapped[str] = mapped_column(String(100), default="", index=True)
@@ -89,6 +93,7 @@ class OSProductVariant(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
 
     __table_args__ = (
+        UniqueConstraint("product_id", "sku", name="uq_os_variant_product_sku"),
         UniqueConstraint("product_id", "option_key", name="uq_os_variant_product_option"),
     )
 
@@ -158,7 +163,7 @@ class OSListing(Base):
 
     __table_args__ = (
         UniqueConstraint("product_id", "platform", "account_key", name="uq_os_listing_product_platform"),
-        UniqueConstraint("platform", "account_key", "external_product_id", name="uq_os_listing_external"),
+        UniqueConstraint("tenant_id", "platform", "account_key", "external_product_id", name="uq_os_listing_external_tenant"),
     )
 
 
@@ -210,7 +215,7 @@ class OSSalesOrder(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
 
     __table_args__ = (
-        UniqueConstraint("platform", "account_key", "external_order_id", name="uq_os_sales_order_external"),
+        UniqueConstraint("tenant_id", "platform", "account_key", "external_order_id", name="uq_os_sales_order_external_tenant"),
     )
 
 
