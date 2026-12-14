@@ -285,3 +285,93 @@ def list_users(tenant_id: int) -> list[dict]:
             "last_login_at": row.last_login_at,
             "created_at": row.created_at,
         } for row in rows]
+
+
+
+def update_user_role(
+    *,
+    tenant_id: int,
+    user_id: int,
+    role: str,
+) -> dict:
+    ensure_os_schema()
+    normalized_role = str(role or "").strip().lower()
+    if normalized_role not in ROLES:
+        raise ValueError(f"지원하지 않는 role입니다: {normalized_role}")
+
+    with get_db() as db:
+        row = db.query(OSUser).filter(
+            OSUser.id == int(user_id),
+            OSUser.tenant_id == int(tenant_id),
+        ).first()
+        if row is None:
+            raise LookupError("사용자를 찾을 수 없습니다.")
+
+        if row.role == "owner" and normalized_role != "owner":
+            owner_count = db.query(OSUser).filter(
+                OSUser.tenant_id == int(tenant_id),
+                OSUser.role == "owner",
+                OSUser.status == "active",
+            ).count()
+            if owner_count <= 1 and row.status == "active":
+                raise ValueError("마지막 활성 Owner의 역할은 변경할 수 없습니다.")
+
+        row.role = normalized_role
+        db.commit()
+        return {
+            "ok": True,
+            "user_id": int(row.id),
+            "role": row.role,
+            "status": row.status,
+        }
+
+
+def update_user_status(
+    *,
+    tenant_id: int,
+    user_id: int,
+    status: str,
+    actor_user_id: int | None = None,
+) -> dict:
+    ensure_os_schema()
+    normalized = str(status or "").strip().lower()
+    if normalized not in {"active", "disabled"}:
+        raise ValueError("status는 active/disabled 중 하나여야 합니다.")
+
+    with get_db() as db:
+        row = db.query(OSUser).filter(
+            OSUser.id == int(user_id),
+            OSUser.tenant_id == int(tenant_id),
+        ).first()
+        if row is None:
+            raise LookupError("사용자를 찾을 수 없습니다.")
+
+        if normalized == "disabled":
+            if actor_user_id is not None and int(row.id) == int(actor_user_id):
+                raise ValueError("현재 로그인한 자기 계정은 비활성화할 수 없습니다.")
+            if row.role == "owner" and row.status == "active":
+                owner_count = db.query(OSUser).filter(
+                    OSUser.tenant_id == int(tenant_id),
+                    OSUser.role == "owner",
+                    OSUser.status == "active",
+                ).count()
+                if owner_count <= 1:
+                    raise ValueError("마지막 활성 Owner는 비활성화할 수 없습니다.")
+
+        row.status = normalized
+        if normalized == "disabled":
+            now = datetime.utcnow()
+            sessions = db.query(OSUserSession).filter(
+                OSUserSession.tenant_id == int(tenant_id),
+                OSUserSession.user_id == int(row.id),
+                OSUserSession.revoked_at.is_(None),
+            ).all()
+            for session in sessions:
+                session.revoked_at = now
+        db.commit()
+        return {
+            "ok": True,
+            "user_id": int(row.id),
+            "role": row.role,
+            "status": row.status,
+        }
