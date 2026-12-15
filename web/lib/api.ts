@@ -109,6 +109,14 @@ export type ProductRow = {
   product_type: string;
   channels: string[];
   listing_count: number;
+  active_listing_count: number;
+  paused_listing_count: number;
+  supplier_count: number;
+  supplier_name: string;
+  best_supply_price_krw: number;
+  supplier_stock_qty: number | null;
+  min_sale_price_krw: number;
+  max_sale_price_krw: number;
   updated_at: string;
 };
 
