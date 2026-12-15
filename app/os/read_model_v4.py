@@ -98,6 +98,7 @@ def products(
     *,
     status: str = "",
     keyword: str = "",
+    channel: str = "",
     limit: int = 100,
     offset: int = 0,
 ) -> list[dict[str, Any]]:
@@ -107,6 +108,7 @@ def products(
         query = db.query(OSProduct).filter(OSProduct.tenant_id == tid)
         if status:
             query = query.filter(OSProduct.status == status)
+
         token = str(keyword or "").strip()
         if token:
             like = f"%{token}%"
@@ -115,18 +117,79 @@ def products(
                 | (OSProduct.sku.ilike(like))
                 | (OSProduct.brand.ilike(like))
             )
+
+        channel_code = str(channel or "").strip().lower()
+        if channel_code:
+            product_ids_for_channel = (
+                db.query(OSListing.product_id)
+                .filter(
+                    OSListing.tenant_id == tid,
+                    func.lower(OSListing.platform) == channel_code,
+                )
+                .subquery()
+            )
+            query = query.filter(OSProduct.id.in_(product_ids_for_channel))
+
         rows = (
             query.order_by(OSProduct.updated_at.desc(), OSProduct.id.desc())
             .offset(max(0, int(offset)))
             .limit(max(1, min(int(limit), 500)))
             .all()
         )
+        product_ids = [int(row.id) for row in rows]
+        if not product_ids:
+            return []
+
+        listing_rows = (
+            db.query(OSListing)
+            .filter(
+                OSListing.tenant_id == tid,
+                OSListing.product_id.in_(product_ids),
+            )
+            .all()
+        )
+        listings_by_product: dict[int, list[OSListing]] = {}
+        for row in listing_rows:
+            listings_by_product.setdefault(int(row.product_id), []).append(row)
+
+        offer_rows = (
+            db.query(OSSupplierOffer, OSSupplier)
+            .join(OSSupplier, OSSupplier.id == OSSupplierOffer.supplier_id)
+            .filter(
+                OSSupplierOffer.product_id.in_(product_ids),
+                OSSupplierOffer.status == "active",
+            )
+            .order_by(
+                OSSupplierOffer.product_id.asc(),
+                OSSupplierOffer.supply_price_krw.asc(),
+                OSSupplierOffer.id.asc(),
+            )
+            .all()
+        )
+        offers_by_product: dict[int, list[tuple[OSSupplierOffer, OSSupplier]]] = {}
+        for offer, supplier in offer_rows:
+            offers_by_product.setdefault(int(offer.product_id), []).append((offer, supplier))
+
         result: list[dict[str, Any]] = []
         for product in rows:
-            listings = db.query(OSListing).filter(
-                OSListing.tenant_id == tid,
-                OSListing.product_id == product.id,
-            ).all()
+            listings = listings_by_product.get(int(product.id), [])
+            offers = offers_by_product.get(int(product.id), [])
+            best_offer = next(
+                (
+                    (offer, supplier)
+                    for offer, supplier in offers
+                    if int(offer.supply_price_krw or 0) > 0
+                ),
+                None,
+            )
+            active_listings = [row for row in listings if row.status == "active"]
+            paused_listings = [row for row in listings if row.status == "paused"]
+            sale_prices = [
+                int(row.sale_price_krw or 0)
+                for row in listings
+                if int(row.sale_price_krw or 0) > 0
+            ]
+
             result.append({
                 "id": int(product.id),
                 "sku": product.sku,
@@ -136,11 +199,26 @@ def products(
                 "status": product.status,
                 "product_type": product.product_type,
                 "channels": sorted({
-                    row.platform
-                    for row in listings
-                    if row.status == "active"
+                    str(row.platform or "")
+                    for row in active_listings
+                    if str(row.platform or "")
                 }),
                 "listing_count": len(listings),
+                "active_listing_count": len(active_listings),
+                "paused_listing_count": len(paused_listings),
+                "supplier_count": len({int(supplier.id) for _, supplier in offers}),
+                "supplier_name": str(best_offer[1].name or "") if best_offer else "",
+                "best_supply_price_krw": (
+                    int(best_offer[0].supply_price_krw or 0)
+                    if best_offer else 0
+                ),
+                "supplier_stock_qty": (
+                    int(best_offer[0].stock_qty)
+                    if best_offer and best_offer[0].stock_qty is not None
+                    else None
+                ),
+                "min_sale_price_krw": min(sale_prices) if sale_prices else 0,
+                "max_sale_price_krw": max(sale_prices) if sale_prices else 0,
                 "updated_at": product.updated_at,
             })
         return result
