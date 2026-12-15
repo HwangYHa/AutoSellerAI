@@ -391,8 +391,9 @@ class CoupangUploader:
 
         kst = timezone(timedelta(hours=9))
         now = datetime.now(kst)
-        window_hours = min(max(1, int(hours_back)), 24)
-        start = now - timedelta(hours=window_hours)
+        requested_minutes = max(60, int(hours_back) * 60)
+        window_minutes = min(requested_minutes, (24 * 60) - 1)
+        start = now - timedelta(minutes=window_minutes)
 
         def _fmt(value: datetime) -> str:
             return value.isoformat(timespec="minutes")
