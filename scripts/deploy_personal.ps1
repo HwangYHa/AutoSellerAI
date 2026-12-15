@@ -37,8 +37,13 @@ if (-not (Test-Path ".git")) { throw "Run this script from the AutoSellerAI repo
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { throw "Docker CLI not found." }
 if (-not (Get-Command python -ErrorAction SilentlyContinue)) { throw "Python not found." }
 
-& docker info *> $null
-if ($LASTEXITCODE -ne 0) { throw "Docker Desktop is not running." }
+# Windows PowerShell 5.1 promotes native stderr to ErrorRecord. Docker Desktop can
+# emit benign capability warnings (for example missing blkio throttle support)
+# on stderr even when "docker info" succeeds. Run the probe through cmd.exe so
+# readiness is decided only by Docker's process exit code, not warning text.
+& cmd.exe /d /c "docker info 1>NUL 2>NUL"
+$dockerInfoExitCode = $LASTEXITCODE
+if ($dockerInfoExitCode -ne 0) { throw "Docker Desktop is not running." }
 
 if ($SkipBackup -and -not $SkipPiiMigration) {
     throw "PII migration requires a verified backup. Use neither switch, or use both -SkipBackup -SkipPiiMigration."
