@@ -16,6 +16,20 @@ branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
 
+def _unique_layout(table_name: str):
+    inspector = sa.inspect(op.get_bind())
+    constraints = [
+        (row.get("name"), tuple(row.get("column_names") or ()))
+        for row in inspector.get_unique_constraints(table_name)
+    ]
+    indexes = [
+        (row.get("name"), tuple(row.get("column_names") or ()))
+        for row in inspector.get_indexes(table_name)
+        if row.get("unique") and not row.get("duplicates_constraint")
+    ]
+    return constraints, indexes
+
+
 def upgrade() -> None:
     bind = op.get_bind()
     tables = set(sa.inspect(bind).get_table_names())
@@ -62,6 +76,22 @@ def upgrade() -> None:
             op.create_index(name, "os_order_claims", cols)
         return
 
+    constraints, unique_indexes = _unique_layout("os_order_claims")
+    legacy_columns = ("platform", "external_claim_id")
+    target_columns = ("tenant_id", "platform", "external_claim_id")
+    legacy_constraints = [
+        name for name, columns in constraints
+        if name and columns == legacy_columns
+    ]
+    legacy_indexes = [
+        name for name, columns in unique_indexes
+        if name and columns == legacy_columns
+    ]
+    target_exists = any(columns == target_columns for _, columns in constraints)
+    target_exists = target_exists or any(
+        columns == target_columns for _, columns in unique_indexes
+    )
+
     with op.batch_alter_table("os_order_claims") as batch:
         batch.add_column(
             sa.Column(
@@ -96,11 +126,15 @@ def upgrade() -> None:
             ["id"],
             ondelete="SET NULL",
         )
-        batch.drop_constraint("uq_os_claim_platform_external", type_="unique")
-        batch.create_unique_constraint(
-            "uq_os_claim_tenant_platform_external",
-            ["tenant_id", "platform", "external_claim_id"],
-        )
+        for name in legacy_constraints:
+            batch.drop_constraint(name, type_="unique")
+        for name in legacy_indexes:
+            batch.drop_index(name)
+        if not target_exists:
+            batch.create_unique_constraint(
+                "uq_os_claim_tenant_platform_external",
+                ["tenant_id", "platform", "external_claim_id"],
+            )
         batch.create_index("ix_os_order_claims_tenant_id", ["tenant_id"])
         batch.create_index("ix_os_order_claims_order_id", ["order_id"])
         batch.create_index("ix_os_order_claims_order_item_id", ["order_item_id"])
