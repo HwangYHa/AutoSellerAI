@@ -362,14 +362,16 @@ class SmartStoreUploader:
                     or product_order.get("initialQuantity")
                     or 1
                 )
-                unit_price = float(
-                    product_order.get("unitPrice")
-                    or product_order.get("remainPaymentAmount")
-                    or product_order.get("initialPaymentAmount")
-                    or 0
-                )
-                if quantity > 1 and unit_price:
-                    unit_price = unit_price / quantity
+                direct_unit_price = product_order.get("unitPrice")
+                if direct_unit_price not in (None, ""):
+                    unit_price = float(direct_unit_price or 0)
+                else:
+                    total_payment = float(
+                        product_order.get("remainPaymentAmount")
+                        or product_order.get("initialPaymentAmount")
+                        or 0
+                    )
+                    unit_price = total_payment / quantity if quantity > 0 else total_payment
 
                 results.append({
                     "orderId": str(order.get("orderId") or ""),
