@@ -39,7 +39,6 @@ def test_canonical_commerce_identities_are_tenant_scoped():
             slug=f"tenant-{token}",
             name="Tenant identity test",
             status="active",
-            plan_code="test",
             settings_json="{}",
         )
         db.add(tenant)
