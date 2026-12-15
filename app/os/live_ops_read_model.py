@@ -154,10 +154,11 @@ def pricing_board(
         if selected_product_ids:
             query = query.filter(OSListing.product_id.in_(selected_product_ids))
 
+        row_limit = 2000 if selected_product_ids else 500
         rows = (
             query
             .order_by(OSListing.updated_at.desc(), OSListing.id.desc())
-            .limit(max(1, min(int(limit), 500)))
+            .limit(max(1, min(int(limit), row_limit)))
             .all()
         )
 
