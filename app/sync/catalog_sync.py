@@ -162,6 +162,45 @@ def _apply_external_fields(product: Product, item: dict, platform: str) -> bool:
     return changed
 
 
+def _sync_marketplace_identities(db, *, platform: str, listing: Listing, item: dict) -> None:
+    """Persist channel identifiers while catalog detail is already in memory."""
+    from app.services.data_graph import _upsert_identity
+
+    pairs: list[tuple[str, str]] = []
+    platform_id = str(item.get("platform_id") or "").strip()
+    if platform == "coupang":
+        if platform_id:
+            pairs.append(("seller_product_id", platform_id))
+        for value in item.get("vendor_item_ids") or []:
+            value = str(value or "").strip()
+            if value:
+                pairs.append(("vendor_item_id", value))
+        for value in item.get("seller_product_item_ids") or []:
+            value = str(value or "").strip()
+            if value:
+                pairs.append(("seller_product_item_id", value))
+    elif platform == "smartstore":
+        if platform_id:
+            pairs.append(("origin_product_no", platform_id))
+        channel_product_no = str(item.get("channel_product_no") or "").strip()
+        if channel_product_no:
+            pairs.append(("channel_product_no", channel_product_no))
+
+    seen: set[tuple[str, str]] = set()
+    for identity_type, identity_value in pairs:
+        key = (identity_type, identity_value)
+        if key in seen:
+            continue
+        seen.add(key)
+        _upsert_identity(
+            db,
+            product_id=int(listing.product_id),
+            listing_id=int(listing.id),
+            platform=platform,
+            identity_type=identity_type,
+            identity_value=identity_value,
+        )
+
 def _sync_one(platform: str, item: dict) -> str:
     """한 상품만 짧은 트랜잭션으로 반영하고 결과 종류를 반환한다."""
     platform_id = str(item.get("platform_id", "") or "").strip()
@@ -205,22 +244,29 @@ def _sync_one(platform: str, item: dict) -> str:
                 listing.status = "success"
                 listing.error = ""
                 changed = True
+            _sync_marketplace_identities(db, platform=platform, listing=listing, item=item)
             db.commit()
             return "updated" if changed else "skipped"
 
         product, was_created = _find_or_link_product(db, platform, platform_id, item)
         _apply_external_fields(product, item, platform)
-        db.add(Listing(
+        listing = Listing(
             product_id=product.id,
             platform=platform,
             platform_id=platform_id,
             status="success",
-        ))
+        )
+        db.add(listing)
+        db.flush()
+        _sync_marketplace_identities(db, platform=platform, listing=listing, item=item)
         db.commit()
         return "created" if was_created else "linked"
 
 
 def _sync(platform: str, items: list[dict]) -> dict:
+    from app.services.data_graph import ensure_data_graph_schema
+
+    ensure_data_graph_schema()
     counts = {"created": 0, "linked": 0, "updated": 0, "skipped": 0}
     failed = 0
     errors: list[str] = []
@@ -295,6 +341,16 @@ def _coupang_item(summary: dict, detail: dict) -> dict:
     return {
         "platform_id": seller_id,
         "seller_sku": seller_sku,
+        "vendor_item_ids": [
+            str(x.get("vendorItemId") or "").strip()
+            for x in detail_items
+            if str(x.get("vendorItemId") or "").strip()
+        ],
+        "seller_product_item_ids": [
+            str(x.get("sellerProductItemId") or "").strip()
+            for x in detail_items
+            if str(x.get("sellerProductItemId") or "").strip()
+        ],
         "name": (
             detail.get("displayProductName")
             or detail.get("sellerProductName")
