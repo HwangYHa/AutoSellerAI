@@ -42,8 +42,6 @@ def supplier_mapping_board(
         products = (
             query
             .order_by(OSProduct.updated_at.desc(), OSProduct.id.desc())
-            .offset(max(0, int(offset)))
-            .limit(max(1, min(int(limit), 500)))
             .all()
         )
         product_ids = [int(row.id) for row in products]
@@ -92,7 +90,7 @@ def supplier_mapping_board(
                 (offer, supplier, verification)
             )
 
-        items: list[dict[str, Any]] = []
+        all_items: list[dict[str, Any]] = []
         metrics = {
             "products": 0,
             "needs_supplier_mapping": 0,
@@ -130,9 +128,6 @@ def supplier_mapping_board(
                 mapping_status = "NEEDS_SUPPLIER_MAPPING"
             else:
                 mapping_status = "NO_OFFER"
-
-            if requested_status and mapping_status != requested_status:
-                continue
 
             metrics["products"] += 1
             if mapping_status == "READY":
@@ -177,7 +172,7 @@ def supplier_mapping_board(
                     if not any(v.variant_identity_verified for v in verifications):
                         issues.append("옵션 식별 미검증")
 
-            items.append({
+            all_items.append({
                 "product_id": pid,
                 "sku": str(product.sku or ""),
                 "product_name": str(product.name or ""),
@@ -204,4 +199,17 @@ def supplier_mapping_board(
                 "updated_at": product.updated_at,
             })
 
-        return {"metrics": metrics, "items": items}
+        filtered = [
+            row for row in all_items
+            if not requested_status or row["mapping_status"] == requested_status
+        ]
+        start = max(0, int(offset))
+        page_size = max(1, min(int(limit), 500))
+        page = filtered[start:start + page_size]
+        return {
+            "metrics": metrics,
+            "items": page,
+            "count": len(filtered),
+            "limit": page_size,
+            "offset": start,
+        }
