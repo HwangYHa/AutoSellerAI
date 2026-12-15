@@ -7,6 +7,7 @@ endpoint is configured.
 from __future__ import annotations
 
 import contextvars
+import logging
 import os
 import uuid
 from dataclasses import dataclass
@@ -18,11 +19,14 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from app.config import get_settings
 
 
+logger = logging.getLogger(__name__)
+
 _request_id_var: contextvars.ContextVar[str] = contextvars.ContextVar(
     "autoseller_request_id", default=""
 )
 _INITIALIZED_SERVICES: set[str] = set()
 _OTEL_PROVIDERS: dict[str, Any] = {}
+_SERVICE_STATE: dict[str, ObservabilityState] = {}
 
 
 _SENSITIVE_HEADER_NAMES = {
@@ -209,30 +213,49 @@ def install_fastapi_observability(app: FastAPI, *, service_name: str | None = No
     sentry_enabled = False
     otel_enabled = False
     if name not in _INITIALIZED_SERVICES:
-        sentry_enabled = _configure_sentry(name)
-        otel_enabled = _configure_otel(app, name)
+        try:
+            sentry_enabled = _configure_sentry(name)
+        except Exception:
+            logger.exception("Sentry initialization failed for service=%s; continuing without Sentry", name)
+            sentry_enabled = False
+
+        try:
+            otel_enabled = _configure_otel(app, name)
+        except Exception:
+            logger.exception("OpenTelemetry initialization failed for service=%s; continuing without OTEL", name)
+            otel_enabled = False
+
         _INITIALIZED_SERVICES.add(name)
     else:
-        state = observability_status(name)
-        sentry_enabled = bool(state["sentry_enabled"])
-        otel_enabled = bool(state["otel_enabled"])
+        previous = _SERVICE_STATE.get(name)
+        if previous is not None:
+            sentry_enabled = previous.sentry_enabled
+            otel_enabled = previous.otel_enabled
+        else:
+            state = observability_status(name)
+            sentry_enabled = bool(state["sentry_enabled"])
+            otel_enabled = bool(state["otel_enabled"])
 
-    return ObservabilityState(
+    result = ObservabilityState(
         service_name=name,
         sentry_enabled=sentry_enabled,
         otel_enabled=otel_enabled,
         otel_endpoint_configured=bool(str(settings.otel_exporter_otlp_endpoint or "").strip()),
     )
+    _SERVICE_STATE[name] = result
+    return result
 
 
 def observability_status(service_name: str | None = None) -> dict[str, Any]:
     settings = get_settings()
     name = str(service_name or settings.otel_service_name or "autoseller-api").strip()
+    actual = _SERVICE_STATE.get(name)
     return {
         "service_name": name,
-        "sentry_enabled": bool(str(settings.sentry_dsn or "").strip()),
+        "sentry_enabled": actual.sentry_enabled if actual is not None else False,
+        "sentry_requested": bool(str(settings.sentry_dsn or "").strip()),
         "sentry_traces_sample_rate": _clamp_rate(settings.sentry_traces_sample_rate),
-        "otel_enabled": bool(settings.otel_enabled and str(settings.otel_exporter_otlp_endpoint or "").strip()),
+        "otel_enabled": actual.otel_enabled if actual is not None else False,
         "otel_requested": bool(settings.otel_enabled),
         "otel_endpoint_configured": bool(str(settings.otel_exporter_otlp_endpoint or "").strip()),
         "request_id_enabled": True,
