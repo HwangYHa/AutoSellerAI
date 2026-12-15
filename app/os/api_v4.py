@@ -363,11 +363,20 @@ def get_product_detail(
 @router.get("/orders")
 def get_orders(
     status: str = "",
+    keyword: str = "",
+    platform: str = "",
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     tid: int = Depends(tenant_id),
 ) -> dict[str, Any]:
-    rows = orders(tid, status=status, limit=limit, offset=offset)
+    rows = orders(
+        tid,
+        status=status,
+        keyword=keyword,
+        platform=platform,
+        limit=limit,
+        offset=offset,
+    )
     return CollectionResponse(items=rows, count=len(rows), limit=limit, offset=offset).model_dump()
 
 
