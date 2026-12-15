@@ -6,7 +6,7 @@ from app.os.models import OSBackgroundTask
 from app.os.runtime_health import QUEUE_NAMES, _task_journal_health, _worst, get_runtime_health
 from app.os.schema import ensure_os_schema
 from app.os.saas_models import OSTenant
-from app.os.task_recovery import recover_stale_safe_tasks
+from app.os.task_recovery import prune_missing_failed_registry_entries, recover_stale_safe_tasks
 
 
 def _task(task_type: str, status: str, created_at: datetime) -> OSBackgroundTask:
@@ -242,3 +242,41 @@ def test_recovery_can_be_scoped_to_one_tenant():
             if tenant:
                 db.delete(tenant)
             db.commit()
+
+
+def test_prune_missing_failed_registry_entries_removes_only_ghost_jobs(monkeypatch):
+    import app.os.task_recovery as recovery
+    from rq.exceptions import NoSuchJobError
+
+    class FakeRegistry:
+        removed = []
+
+        def __init__(self, name, connection):
+            self.name = name
+
+        def get_job_ids(self, start=0, end=-1, cleanup=True):
+            return ["live-job", "ghost-job"]
+
+        def remove(self, job_id, delete_job=False):
+            assert delete_job is False
+            self.removed.append(job_id)
+
+    monkeypatch.setattr(recovery, "FailedJobRegistry", FakeRegistry)
+
+    def fake_fetch(job_id, connection):
+        if job_id == "ghost-job":
+            raise NoSuchJobError
+        return object()
+
+    monkeypatch.setattr(recovery.Job, "fetch", staticmethod(fake_fetch))
+
+    result = prune_missing_failed_registry_entries(
+        redis=object(),
+        queue_names=["sync"],
+    )
+
+    assert result["ok"] is True
+    assert result["checked"] == 2
+    assert result["removed"] == 1
+    assert result["removed_by_queue"]["sync"] == ["ghost-job"]
+    assert FakeRegistry.removed == ["ghost-job"]
