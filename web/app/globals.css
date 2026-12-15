@@ -1196,3 +1196,96 @@ td strong { color: #f1f4f8; }
   .mappingMetricGrid { grid-template-columns: 1fr; }
   .mappingSearch { grid-template-columns: 1fr; }
 }
+
+
+.mappingDetailHeader {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  margin-bottom: 14px;
+}
+.mappingDetailHeader > div {
+  display: grid;
+  gap: 4px;
+}
+.mappingDetailHeader .ghostButton {
+  text-decoration: none;
+}
+.supplierCandidateSearchPanel {
+  margin-bottom: 14px;
+}
+.mappingCandidateSearch {
+  padding: 0 18px 16px;
+}
+.mappingSearchGuide {
+  display: grid;
+  grid-template-columns: 90px 1fr;
+  gap: 6px 12px;
+  padding: 0 18px 18px;
+}
+.mappingSearchGuide span {
+  color: var(--accent);
+  font-weight: 800;
+  font-size: 11px;
+}
+.mappingSearchGuide p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+.candidateSourceStatus {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.candidateSourceCard {
+  display: grid;
+  gap: 5px;
+}
+.candidateSourceCard > span {
+  color: var(--muted);
+  font-size: 10px;
+  text-transform: uppercase;
+}
+.candidateSourceCard > strong {
+  font-size: 18px;
+}
+.candidateSourceCard > small {
+  color: var(--muted);
+}
+.supplierCandidateTable table {
+  min-width: 1480px;
+}
+.candidateIdentityCell {
+  min-width: 320px;
+  max-width: 420px;
+}
+.inlineLink {
+  display: inline-block;
+  margin-top: 5px;
+  color: var(--accent);
+  font-size: 10px;
+}
+.candidateEmptyState {
+  margin-bottom: 14px;
+}
+.candidateEmptyState h2 {
+  margin: 7px 0 8px;
+}
+.candidateEmptyState p {
+  margin: 0;
+  max-width: 950px;
+  color: var(--muted);
+  line-height: 1.7;
+}
+
+@media (max-width: 900px) {
+  .candidateSourceStatus {
+    grid-template-columns: 1fr;
+  }
+  .mappingDetailHeader {
+    flex-direction: column;
+  }
+}

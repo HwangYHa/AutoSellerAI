@@ -227,10 +227,10 @@ export default async function ProductMappingPage({
                     </td>
                     <td>
                       <Link
-                        className="ghostButton compactButton"
-                        href={`/products?selected=${row.product_id}`}
+                        className="primaryButton compactButton"
+                        href={`/products/mapping/${row.product_id}`}
                       >
-                        상품 보기
+                        공급처 찾기
                       </Link>
                     </td>
                   </tr>

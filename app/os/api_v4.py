@@ -39,6 +39,7 @@ from app.os.commerce_ops import set_shipment_hold
 from app.os.models import OSApprovalRequest
 from app.os.product_bulk import create_bulk_price_proposals
 from app.os.supplier_mapping_read_model import supplier_mapping_board
+from app.os.supplier_mapping_service import link_supplier_candidate, search_supplier_candidates
 from app.os.live_ops_read_model import fulfillment_board, inventory_board, pricing_board, settlement_board
 from app.os.roadmap import get_roadmap
 from app.os.release_readiness import get_production_readiness
@@ -165,6 +166,11 @@ class BulkShipmentHoldRequest(BaseModel):
 
 class BulkProductPriceProposalRequest(BaseModel):
     product_ids: list[int] = Field(min_length=1, max_length=200)
+
+
+class SupplierLinkRequest(BaseModel):
+    supplier_code: str = Field(min_length=1, max_length=40)
+    supplier_product_id: str = Field(min_length=1, max_length=220)
 
 
 def _require_tenant_approval(approval_id: int, tid: int) -> OSApprovalRequest:
@@ -365,6 +371,49 @@ def get_product_mapping(
         limit=limit,
         offset=offset,
     )
+
+
+@router.get("/product-mapping/{product_id}/candidates")
+def get_supplier_mapping_candidates(
+    product_id: int,
+    keyword: str = "",
+    supplier: str = "",
+    limit: int = Query(default=20, ge=1, le=50),
+    tid: int = Depends(tenant_id),
+) -> dict[str, Any]:
+    try:
+        return search_supplier_candidates(
+            tenant_id=tid,
+            product_id=product_id,
+            keyword=keyword,
+            supplier_code=supplier,
+            limit=limit,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/product-mapping/{product_id}/link")
+def post_supplier_mapping_link(
+    product_id: int,
+    body: SupplierLinkRequest,
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    _ = actor
+    try:
+        return link_supplier_candidate(
+            tenant_id=tid,
+            product_id=product_id,
+            supplier_code=body.supplier_code,
+            supplier_product_id=body.supplier_product_id,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.get("/products/{product_id}")
