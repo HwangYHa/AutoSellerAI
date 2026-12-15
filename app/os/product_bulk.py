@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.os.ai_agent import _price_row
 from app.os.automation_engine import create_ai_action_proposal
 from app.os.live_ops_read_model import pricing_board
 
@@ -57,7 +56,15 @@ def create_bulk_price_proposals(
                 "current_price_krw": int(row["sale_price_krw"]),
             },
             evidence={
-                **_price_row(row),
+                "listing_id": int(row["listing_id"]),
+                "product_id": int(row["product_id"]),
+                "sku": str(row.get("sku") or ""),
+                "product_name": str(row.get("product_name") or ""),
+                "platform": str(row.get("platform") or ""),
+                "current_price_krw": int(row.get("sale_price_krw") or 0),
+                "recommended_price_krw": int(row.get("recommended_price_krw") or 0),
+                "estimated_margin_rate": float(row.get("estimated_margin_rate") or 0),
+                "risk": str(row.get("risk") or ""),
                 "supply_price_krw": int(row.get("supply_price_krw") or 0),
                 "supplier_shipping_krw": int(row.get("supplier_shipping_krw") or 0),
                 "estimated_fee_rate": float(row.get("estimated_fee_rate") or 0),
