@@ -43,7 +43,7 @@ jobs:
       - name: Upgrade canonical Seller OS schema
         run: alembic upgrade head
       - name: Verify migration head
-        run: alembic current | grep 20261215_0011
+        run: alembic current | grep 20261215_0012
       - name: Verify canonical tables
         run: |
           python - <<'PY'
@@ -84,6 +84,7 @@ jobs:
       - name: Prepare runtime environment
         run: |
           cp .env.example .env
+          echo "AUTOSELLER_DATA_ENCRYPTION_KEY=$(python -c 'import base64; print(base64.urlsafe_b64encode(b"K"*32).decode())')" >> .env
           mkdir -p data
           python - <<'PY'
           import sqlite3
@@ -192,6 +193,53 @@ jobs:
           test "$(docker compose exec -T postgres psql -U autoseller -d autoseller -tAc "SELECT payload FROM legacy_width_fixture WHERE id=1")" = "0123456789ABCDEF"
           test "$(docker compose exec -T postgres psql -U autoseller -d autoseller -tAc "SELECT data_type FROM information_schema.columns WHERE table_name='legacy_width_fixture' AND column_name='payload'")" = "text"
           test "$(docker compose exec -T postgres psql -U autoseller -d autoseller -tAc "SELECT data_type FROM information_schema.columns WHERE table_name='legacy_width_fixture' AND column_name='short_value'")" = "character varying"
+      - name: Verify PostgreSQL order PII encryption at rest
+        run: |
+          docker compose exec -T seller-api python - <<'PY'
+          from sqlalchemy import text
+          from app.db import get_db
+          from app.os.models import OSSalesOrder
+
+          with get_db() as db:
+              row = OSSalesOrder(
+                  tenant_id=1,
+                  platform="ci-pii",
+                  account_key="default",
+                  external_order_id="ci-pii-order-1",
+                  status="new",
+                  buyer_name="CI Buyer",
+                  receiver_name="CI Receiver",
+                  receiver_phone="010-1111-2222",
+                  shipping_address="Busan CI address",
+                  shipping_message="door",
+              )
+              db.add(row)
+              db.commit()
+              db.refresh(row)
+              order_id = int(row.id)
+
+          with get_db() as db:
+              raw = db.execute(
+                  text(
+                      "SELECT buyer_name,receiver_name,receiver_phone,"
+                      "shipping_address,shipping_message "
+                      "FROM os_sales_orders WHERE id=:id"
+                  ),
+                  {"id": order_id},
+              ).mappings().one()
+              assert all(str(value).startswith("enc:v1:") for value in raw.values()), raw
+
+              row = db.get(OSSalesOrder, order_id)
+              assert row.buyer_name == "CI Buyer"
+              assert row.receiver_name == "CI Receiver"
+              assert row.receiver_phone == "010-1111-2222"
+              assert row.shipping_address == "Busan CI address"
+              assert row.shipping_message == "door"
+
+              db.execute(text("DELETE FROM os_sales_orders WHERE id=:id"), {"id": order_id})
+              db.commit()
+          print("PostgreSQL PII encryption round-trip ok")
+          PY
       - name: Verify Seller API runtime readiness
         run: |
           set -e
