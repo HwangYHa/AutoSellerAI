@@ -12,7 +12,7 @@ from app.os.commerce_automation_models import (
     OSPaymentSession,
     OSSchedulerRule,
 )
-from app.os.scheduler import DEFAULT_JOBS
+from app.os.scheduler import DEFAULT_JOBS, ensure_default_scheduler_rules
 from app.os.tasks import TASK_TIMEOUT_SECONDS
 
 
@@ -98,3 +98,36 @@ def test_scheduler_rule_write_is_serialized_and_retried_on_sqlite():
     assert "sqlite_writer_guard" in source
     assert "retry_sqlite_write" in source
     assert "attempts=8" in source
+
+
+def test_scheduler_migrates_legacy_sync_queue_without_overwriting_custom_queue():
+    from app.db import get_db
+    from app.os.commerce_automation_models import OSSchedulerRule
+
+    ensure_default_scheduler_rules()
+    try:
+        with get_db() as db:
+            order = db.query(OSSchedulerRule).filter_by(task_type="order_sync").first()
+            claim = db.query(OSSchedulerRule).filter_by(task_type="claim_sync").first()
+            assert order is not None
+            assert claim is not None
+            order.queue_name = "sync"
+            claim.queue_name = "custom.claim.queue"
+            db.commit()
+
+        ensure_default_scheduler_rules()
+
+        with get_db() as db:
+            order = db.query(OSSchedulerRule).filter_by(task_type="order_sync").first()
+            claim = db.query(OSSchedulerRule).filter_by(task_type="claim_sync").first()
+            assert order.queue_name == DEFAULT_JOBS["order_sync"]["queue"]
+            assert claim.queue_name == "custom.claim.queue"
+    finally:
+        with get_db() as db:
+            order = db.query(OSSchedulerRule).filter_by(task_type="order_sync").first()
+            claim = db.query(OSSchedulerRule).filter_by(task_type="claim_sync").first()
+            if order:
+                order.queue_name = DEFAULT_JOBS["order_sync"]["queue"]
+            if claim:
+                claim.queue_name = DEFAULT_JOBS["claim_sync"]["queue"]
+            db.commit()
