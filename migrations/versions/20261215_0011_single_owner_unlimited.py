@@ -25,7 +25,10 @@ def upgrade() -> None:
 
     columns = {row["name"] for row in inspector.get_columns("os_tenants")}
     if "plan_code" in columns:
+        indexes = {row["name"] for row in inspector.get_indexes("os_tenants")}
         with op.batch_alter_table("os_tenants") as batch:
+            if "ix_os_tenants_plan_code" in indexes:
+                batch.drop_index("ix_os_tenants_plan_code")
             batch.drop_column("plan_code")
 
 
