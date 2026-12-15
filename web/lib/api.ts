@@ -120,6 +120,37 @@ export type ProductRow = {
   updated_at: string;
 };
 
+export type SupplierMappingBoard = {
+  metrics: {
+    products: number;
+    needs_supplier_mapping: number;
+    needs_verification: number;
+    ready: number;
+    no_offer: number;
+  };
+  items: Array<{
+    product_id: number;
+    sku: string;
+    product_name: string;
+    brand: string;
+    category: string;
+    product_status: string;
+    channels: string[];
+    mapping_status: "READY" | "NEEDS_VERIFICATION" | "NEEDS_SUPPLIER_MAPPING" | "NO_OFFER";
+    placeholder_suppliers: string[];
+    real_suppliers: string[];
+    real_offer_count: number;
+    verified_ready_offer_count: number;
+    best_supply_price_krw: number;
+    stock_qty: number | null;
+    issues: string[];
+    updated_at: string;
+  }>;
+  count: number;
+  limit: number;
+  offset: number;
+};
+
 export type OrderRow = {
   id: number;
   platform: string;
