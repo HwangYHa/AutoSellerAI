@@ -152,3 +152,12 @@ def test_personal_web_health_probe_is_auth_independent():
     assert "http://127.0.0.1:3000/api/health" in deploy
     assert 'service: "autoseller-web-console"' in route
     assert 'redirect("/login")' in api
+
+
+def test_personal_deploy_pauses_scheduler_and_gracefully_stops_workers():
+    script = Path("scripts/deploy_personal.ps1").read_text(encoding="utf-8")
+    assert "seller-os:maintenance:reset deploy EX 600" in script
+    assert "docker compose stop -t 60 seller-scheduler outbox-dispatcher" in script
+    assert "docker compose stop -t 180 seller-worker image-worker seller-dangerous-worker threads-worker" in script
+    assert "redis-cli DEL seller-os:maintenance:reset" in script
+    assert "docker compose down -v" not in script
