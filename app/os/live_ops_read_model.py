@@ -124,7 +124,12 @@ def _best_offer(db, product_id: int) -> OSSupplierOffer | None:
     )
 
 
-def pricing_board(tenant_id: int, *, limit: int = 300) -> dict[str, Any]:
+def pricing_board(
+    tenant_id: int,
+    *,
+    limit: int = 300,
+    product_ids: list[int] | tuple[int, ...] | None = None,
+) -> dict[str, Any]:
     """Tenant-safe price/margin intelligence based on canonical OS records.
 
     Marketplace fee is deliberately marked as an estimate until tenant-specific
@@ -133,7 +138,7 @@ def pricing_board(tenant_id: int, *, limit: int = 300) -> dict[str, Any]:
     ensure_os_schema()
     tid = int(tenant_id)
     with get_db() as db:
-        rows = (
+        query = (
             db.query(OSListing, OSProduct)
             .join(OSProduct, OSProduct.id == OSListing.product_id)
             .filter(
@@ -141,8 +146,19 @@ def pricing_board(tenant_id: int, *, limit: int = 300) -> dict[str, Any]:
                 OSProduct.tenant_id == tid,
                 OSListing.status.in_(["active", "paused", "failed", "pending_approval"]),
             )
+        )
+        selected_product_ids = sorted({
+            int(value) for value in (product_ids or [])
+            if int(value) > 0
+        })
+        if selected_product_ids:
+            query = query.filter(OSListing.product_id.in_(selected_product_ids))
+
+        row_limit = 2000 if selected_product_ids else 500
+        rows = (
+            query
             .order_by(OSListing.updated_at.desc(), OSListing.id.desc())
-            .limit(max(1, min(int(limit), 500)))
+            .limit(max(1, min(int(limit), row_limit)))
             .all()
         )
 

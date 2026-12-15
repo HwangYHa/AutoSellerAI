@@ -37,6 +37,7 @@ from app.os.control_center_read_model import (
 from app.os.commands import COMMAND_ROUTES, stage_command
 from app.os.commerce_ops import set_shipment_hold
 from app.os.models import OSApprovalRequest
+from app.os.product_bulk import create_bulk_price_proposals
 from app.os.live_ops_read_model import fulfillment_board, inventory_board, pricing_board, settlement_board
 from app.os.roadmap import get_roadmap
 from app.os.release_readiness import get_production_readiness
@@ -159,6 +160,10 @@ class BulkShipmentHoldRequest(BaseModel):
     order_item_ids: list[int] = Field(min_length=1, max_length=500)
     hold: bool
     reason: str = Field(default="", max_length=500)
+
+
+class BulkProductPriceProposalRequest(BaseModel):
+    product_ids: list[int] = Field(min_length=1, max_length=200)
 
 
 def _require_tenant_approval(approval_id: int, tid: int) -> OSApprovalRequest:
@@ -312,12 +317,36 @@ def roadmap(tid: int = Depends(tenant_id)) -> dict[str, Any]:
 def get_products(
     status: str = "",
     keyword: str = "",
+    channel: str = "",
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     tid: int = Depends(tenant_id),
 ) -> dict[str, Any]:
-    rows = products(tid, status=status, keyword=keyword, limit=limit, offset=offset)
+    rows = products(
+        tid,
+        status=status,
+        keyword=keyword,
+        channel=channel,
+        limit=limit,
+        offset=offset,
+    )
     return CollectionResponse(items=rows, count=len(rows), limit=limit, offset=offset).model_dump()
+
+
+@router.post("/products/bulk/price-proposals")
+def bulk_product_price_proposals(
+    body: BulkProductPriceProposalRequest,
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    try:
+        return create_bulk_price_proposals(
+            tenant_id=tid,
+            product_ids=body.product_ids,
+            requested_by=actor.email or actor.display_name or "product-workspace",
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.get("/products/{product_id}")
