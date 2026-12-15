@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from app.db import (
     get_db, init_db, Product, Listing, MarketInsight,
@@ -1693,126 +1693,212 @@ def _product_to_dict(p: Product, full: bool = False) -> dict:
 # ── 운영 자동화 (7단계: 주문수집 → 자동발주 → 송장등록 → 재고동기화) ──────────
 # ═══════════════════════════════════════════════════════════════════════════════
 
-def collect_platform_orders(hours_back: int = 3) -> dict:
-    """쿠팡·스마트스토어에서 신규 주문을 수집해 platform_orders 테이블에 저장한다.
+def _parse_marketplace_order_datetime(value: object) -> datetime:
+    raw = str(value or "").strip()
+    if not raw:
+        return datetime.utcnow()
+    try:
+        normalized = raw[:-1] + "+00:00" if raw.endswith("Z") else raw
+        parsed = datetime.fromisoformat(normalized)
+        if parsed.tzinfo is not None:
+            return parsed.astimezone(timezone.utc).replace(tzinfo=None)
+        return parsed
+    except Exception:
+        return datetime.utcnow()
 
-    Returns:
-        {"coupang": {"collected": int, "new": int},
-         "smartstore": {"collected": int, "new": int},
-         "total_new": int}
+
+def _resolve_platform_order_product_id(
+    db,
+    *,
+    platform: str,
+    vendor_item_id: str = "",
+    origin_product_no: str = "",
+) -> int | None:
+    """Resolve marketplace item identity to the legacy master Product id."""
+    from app.services.data_graph import MarketplaceIdentity
+
+    candidates: list[tuple[str, str]] = []
+    if platform == "coupang" and str(vendor_item_id or "").strip():
+        candidates.append(("vendor_item_id", str(vendor_item_id).strip()))
+    if platform == "smartstore" and str(origin_product_no or "").strip():
+        candidates.append(("origin_product_no", str(origin_product_no).strip()))
+
+    for identity_type, identity_value in candidates:
+        identity = db.query(MarketplaceIdentity).filter_by(
+            platform=platform,
+            identity_type=identity_type,
+            identity_value=identity_value,
+        ).first()
+        if identity and identity.product_id:
+            return int(identity.product_id)
+
+    # Conservative legacy fallback. SmartStore Listing.platform_id is normally
+    # originProductNo. Some old Coupang rows stored a vendor item id directly.
+    fallback = str(origin_product_no or vendor_item_id or "").strip()
+    if fallback:
+        listing = db.query(Listing).filter_by(
+            platform=platform,
+            platform_id=fallback,
+            status="success",
+        ).first()
+        if listing:
+            return int(listing.product_id)
+    return None
+
+
+def collect_platform_orders(hours_back: int = 3, *, raise_on_error: bool = False) -> dict:
+    """Collect marketplace orders into the legacy operational order table.
+
+    Normal UI/manual callers remain fail-soft by default. Scheduled order_sync
+    uses raise_on_error=True so a marketplace API outage cannot be reported as
+    a successful zero-order sync.
     """
-    result: dict = {"coupang": {"collected": 0, "new": 0},
-                    "smartstore": {"collected": 0, "new": 0}, "total_new": 0}
+    from app.services.data_graph import ensure_data_graph_schema
 
-    # ── 쿠팡 ──────────────────────────────────────────────────────────────────
+    ensure_data_graph_schema()
+    result: dict = {
+        "coupang": {"collected": 0, "new": 0},
+        "smartstore": {"collected": 0, "new": 0},
+        "total_new": 0,
+        "errors": [],
+    }
+
+    # Coupang
     try:
         from app.platforms.coupang import get_coupang_uploader
+
         uploader = get_coupang_uploader()
-        cp_orders = uploader.get_orders(status="ACCEPT", hours_back=hours_back)
+        cp_orders = uploader.get_orders(
+            status="ACCEPT",
+            hours_back=max(1, int(hours_back)),
+            raise_on_error=raise_on_error,
+        )
         result["coupang"]["collected"] = len(cp_orders)
 
         with get_db() as db:
             for o in cp_orders:
+                vendor_item_id = str(o.get("vendorItemId") or "")
+                product_id = _resolve_platform_order_product_id(
+                    db,
+                    platform="coupang",
+                    vendor_item_id=vendor_item_id,
+                )
                 exists = db.query(PlatformOrder).filter_by(
                     platform="coupang",
-                    platform_item_id=o["orderItemId"],
+                    platform_item_id=str(o.get("orderItemId") or ""),
                 ).first()
                 if exists:
+                    if not exists.product_id and product_id:
+                        exists.product_id = product_id
                     continue
-                # 내부 product 매칭 (vendorItemId 기반 listing 조회)
-                listing = db.query(Listing).filter_by(
-                    platform="coupang",
-                    platform_id=o["vendorItemId"],
-                ).first()
-                product_id = listing.product_id if listing else None
 
                 po = PlatformOrder(
                     platform="coupang",
-                    platform_order_id=o["orderId"],
-                    platform_item_id=o["orderItemId"],
-                    vendor_item_id=o["vendorItemId"],
+                    platform_order_id=str(o.get("orderId") or ""),
+                    platform_item_id=str(o.get("orderItemId") or ""),
+                    vendor_item_id=vendor_item_id,
                     product_id=product_id,
-                    product_name=o["productName"],
-                    quantity=o["quantity"],
-                    unit_price=o["salesPrice"],
-                    buyer_name=o["buyerName"],
-                    receiver_name=o["receiverName"],
-                    shipping_address=o["receiverAddr"],
-                    receiver_phone=o["receiverPhone"],
-                    shipping_message=o["shippingMessage"],
+                    product_name=str(o.get("productName") or ""),
+                    quantity=max(1, int(o.get("quantity") or 1)),
+                    unit_price=float(o.get("salesPrice") or 0),
+                    buyer_name=str(o.get("buyerName") or ""),
+                    receiver_name=str(o.get("receiverName") or ""),
+                    shipping_address=str(o.get("receiverAddr") or ""),
+                    receiver_phone=str(o.get("receiverPhone") or ""),
+                    shipping_message=str(o.get("shippingMessage") or ""),
                     status="new",
+                    ordered_at=_parse_marketplace_order_datetime(o.get("orderedAt")),
                 )
                 db.add(po)
                 result["coupang"]["new"] += 1
             db.commit()
     except Exception as exc:
+        message = f"coupang: {type(exc).__name__}: {exc}"
+        result["coupang"]["error"] = message
+        result["errors"].append(message)
         logger.error("쿠팡 주문 수집 실패: %s", exc)
 
-    # ── 스마트스토어 ──────────────────────────────────────────────────────────
+    # SmartStore
     try:
-        from datetime import datetime, timedelta
         from app.platforms.smartstore import get_smartstore_uploader
+
         ss_uploader = get_smartstore_uploader()
-        now = datetime.now()
-        from_date = (now - timedelta(hours=hours_back)).strftime("%Y%m%d")
-        to_date = now.strftime("%Y%m%d")
-        ss_orders = ss_uploader.get_orders(from_date=from_date, to_date=to_date)
+        kst = timezone(timedelta(hours=9))
+        now = datetime.now(kst)
+        start_at = now - timedelta(hours=max(1, int(hours_back)))
+        ss_orders = ss_uploader.get_orders(
+            from_date=start_at.isoformat(timespec="milliseconds"),
+            to_date=now.isoformat(timespec="milliseconds"),
+            limit=100,
+            raise_on_error=raise_on_error,
+        )
         result["smartstore"]["collected"] = len(ss_orders)
 
         with get_db() as db:
             for o in ss_orders:
+                origin_product_no = str(o.get("originProductNo") or "")
+                product_id = _resolve_platform_order_product_id(
+                    db,
+                    platform="smartstore",
+                    origin_product_no=origin_product_no,
+                )
                 exists = db.query(PlatformOrder).filter_by(
                     platform="smartstore",
-                    platform_item_id=o["productOrderId"],
+                    platform_item_id=str(o.get("productOrderId") or ""),
                 ).first()
                 if exists:
+                    if not exists.product_id and product_id:
+                        exists.product_id = product_id
                     continue
-                listing = db.query(Listing).filter_by(
-                    platform="smartstore",
-                    platform_id=o["originProductNo"],
-                ).first()
-                product_id = listing.product_id if listing else None
 
                 po = PlatformOrder(
                     platform="smartstore",
-                    platform_order_id=o["orderId"],
-                    platform_item_id=o["productOrderId"],
-                    origin_product_no=o["originProductNo"],
+                    platform_order_id=str(o.get("orderId") or ""),
+                    platform_item_id=str(o.get("productOrderId") or ""),
+                    origin_product_no=origin_product_no,
                     product_id=product_id,
-                    product_name=o["productName"],
-                    quantity=o["quantity"],
-                    unit_price=o["unitPrice"],
-                    buyer_name=o["buyerName"],
-                    receiver_name=o["receiverName"],
-                    shipping_address=o["receiverAddr"],
-                    receiver_phone=o["receiverPhone"],
-                    shipping_message=o["shippingMessage"],
+                    product_name=str(o.get("productName") or ""),
+                    quantity=max(1, int(o.get("quantity") or 1)),
+                    unit_price=float(o.get("unitPrice") or 0),
+                    buyer_name=str(o.get("buyerName") or ""),
+                    receiver_name=str(o.get("receiverName") or ""),
+                    shipping_address=str(o.get("receiverAddr") or ""),
+                    receiver_phone=str(o.get("receiverPhone") or ""),
+                    shipping_message=str(o.get("shippingMessage") or ""),
                     status="new",
+                    ordered_at=_parse_marketplace_order_datetime(o.get("orderedAt")),
                 )
                 db.add(po)
                 result["smartstore"]["new"] += 1
             db.commit()
     except Exception as exc:
+        message = f"smartstore: {type(exc).__name__}: {exc}"
+        result["smartstore"]["error"] = message
+        result["errors"].append(message)
         logger.error("스마트스토어 주문 수집 실패: %s", exc)
 
     result["total_new"] = result["coupang"]["new"] + result["smartstore"]["new"]
 
-    # 신규 주문 있으면 텔레그램 알림
     if result["total_new"] > 0:
         try:
-            from app.notify.events import notify, NotifyLevel, EventType
+            from app.notify.events import EventType, NotifyLevel, notify
+
             notify(
                 level=NotifyLevel.INFO,
                 title=f"신규 주문 {result['total_new']}건 수집",
-                body=(f"쿠팡 {result['coupang']['new']}건 "
-                      f"/ 스마트스토어 {result['smartstore']['new']}건"),
+                body=(
+                    f"쿠팡 {result['coupang']['new']}건 "
+                    f"/ 스마트스토어 {result['smartstore']['new']}건"
+                ),
                 event_type=EventType.ORDER_NEW,
             )
         except Exception:
             pass
 
-    return result
+    if raise_on_error and result["errors"]:
+        raise RuntimeError("주문 수집 일부 실패: " + " | ".join(result["errors"]))
 
+    return result
 
 def list_platform_orders(status: str = "", platform: str = "",
                          limit: int = 100) -> dict:
