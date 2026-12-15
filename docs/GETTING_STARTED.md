@@ -40,12 +40,11 @@ http://localhost:3000
 온보딩 화면은 다음을 자동 확인합니다.
 
 1. 계정/Tenant
-2. SaaS Plan
-3. Marketplace 연결
-4. Supplier 연결
-5. Runtime
-6. Workflow
-7. Release readiness
+2. Marketplace 연결
+3. Supplier 연결
+4. Runtime
+5. Workflow
+6. Release readiness
 
 ## 4. 계정 및 권한
 
@@ -97,7 +96,7 @@ python scripts\marketplace_credential_readonly_e2e.py --platform all --confirm-l
 
 위험 작업은 자동으로 외부 API를 변경하지 않고 Approval/Action Proposal 경계를 통과합니다.
 
-`AI`에서는 자연어로 운영 데이터를 조회하고 제안을 만들 수 있습니다. Plan별 일일 AI quota가 적용됩니다.
+`AI`에서는 자연어로 운영 데이터를 조회하고 제안을 만들 수 있습니다. 개인 전용 Owner 모드에서는 AI Agent, Workflow, Bulk Operations에 플랜 또는 일일 사용량 제한을 적용하지 않습니다.
 
 ## 8. 백업
 
