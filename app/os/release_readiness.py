@@ -57,6 +57,10 @@ def get_production_readiness(
     settings = get_settings()
     env = str(settings.env or "local").strip().lower()
     strict_mode = bool(strict) if strict is not None else env == "production"
+    deployment_mode = str(os.getenv("AUTOSELLER_DEPLOYMENT_MODE", "local_dev") or "").strip().lower()
+    bind_host = str(os.getenv("AUTOSELLER_BIND_HOST", "127.0.0.1") or "").strip().lower()
+    personal_local = deployment_mode == "personal_local"
+    loopback_only = bind_host in {"127.0.0.1", "localhost", "::1"}
 
     runtime = get_runtime_health()
     integrations = integration_board(int(tenant_id))
@@ -72,6 +76,20 @@ def get_production_readiness(
         owner_with_password = sum(1 for row in owners if bool(str(row.password_hash or "").strip()))
 
     rows: list[dict[str, Any]] = []
+
+    local_surface_ok = (not personal_local) or loopback_only
+    _check(
+        rows,
+        key="personal_local_bind",
+        label="Personal deployment loopback isolation",
+        status="pass" if local_surface_ok else "fail",
+        blocking=personal_local and not local_surface_ok,
+        detail=f"mode={deployment_mode}, bind_host={bind_host}",
+        remediation=(
+            "개인 Production 모드에서는 AUTOSELLER_BIND_HOST=127.0.0.1로 유지하고 "
+            "Docker published ports를 loopback에만 바인딩하세요."
+        ),
+    )
 
     env_ok = env == "production"
     _check(
@@ -182,14 +200,21 @@ def get_production_readiness(
     )
 
     cookie_secure = _truthy(os.getenv("AUTOSELLER_COOKIE_SECURE", "false"))
+    cookie_ok = cookie_secure or (personal_local and loopback_only)
     _check(
         rows,
         key="secure_cookie",
-        label="HTTPS-only browser session cookie",
-        status="pass" if cookie_secure else ("fail" if strict_mode else "warn"),
-        blocking=strict_mode and not cookie_secure,
-        detail=f"AUTOSELLER_COOKIE_SECURE={str(cookie_secure).lower()}",
-        remediation="HTTPS production에서는 AUTOSELLER_COOKIE_SECURE=true로 설정하세요.",
+        label="Browser session transport protection",
+        status="pass" if cookie_ok else ("fail" if strict_mode else "warn"),
+        blocking=strict_mode and not cookie_ok,
+        detail=(
+            f"AUTOSELLER_COOKIE_SECURE={str(cookie_secure).lower()}, "
+            f"mode={deployment_mode}, loopback_only={str(loopback_only).lower()}"
+        ),
+        remediation=(
+            "외부/원격 HTTPS 배포는 AUTOSELLER_COOKIE_SECURE=true가 필요합니다. "
+            "개인 PC HTTP 운영은 personal_local + 127.0.0.1 바인딩일 때만 예외 허용됩니다."
+        ),
     )
 
     debug_ok = not bool(settings.debug)
@@ -286,6 +311,8 @@ def get_production_readiness(
         "tenant_id": int(tenant_id),
         "strict": strict_mode,
         "environment": env,
+        "deployment_mode": deployment_mode,
+        "bind_host": bind_host,
         "ready_for_production": len(blockers) == 0,
         "summary": {
             "total": len(rows),
