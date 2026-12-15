@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from urllib.parse import parse_qs, urlparse
 
 import app.platforms.smartstore as smartstore_module
 from app.platforms.coupang import CoupangUploader
@@ -141,3 +142,30 @@ def test_smartstore_dispatch_uses_current_seller_endpoint(monkeypatch):
     assert result["ok"] is True
     assert captured["url"].endswith("/v1/pay-order/seller/product-orders/dispatch")
     assert captured["body"]["dispatchProductOrders"][0]["deliveryMethod"] == "DELIVERY"
+
+
+def test_coupang_order_collection_uses_v5_minute_query():
+    client = object.__new__(CoupangUploader)
+    client._vendor_id = "A00000001"
+    captured = {}
+
+    def fake_get(path):
+        captured["path"] = path
+        return _Response(200, {"data": []})
+
+    client._get = fake_get
+
+    rows = client.get_orders(hours_back=24, limit=1, raise_on_error=True)
+
+    parsed = urlparse(captured["path"])
+    query = parse_qs(parsed.query)
+
+    assert parsed.path == "/v2/providers/openapi/apis/api/v5/vendors/A00000001/ordersheets"
+    assert query["searchType"] == ["timeFrame"]
+    assert query["status"] == ["ACCEPT"]
+    assert query["createdAtFrom"][0].endswith("+09:00")
+    assert query["createdAtTo"][0].endswith("+09:00")
+    assert "T" in query["createdAtFrom"][0]
+    assert "T" in query["createdAtTo"][0]
+    assert "perPage" not in query
+    assert rows == []
