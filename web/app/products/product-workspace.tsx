@@ -255,8 +255,12 @@ export function ProductWorkspace({
                       </Link>
                     </td>
                     <td>
-                      <strong>{row.supplier_name || "미연결"}</strong>
-                      <small className="cellSub">{row.supplier_count ? `${row.supplier_count}개 공급처` : "공급 Offer 없음"}</small>
+                      <strong>
+                        {row.supplier_name || (row.supplier_count ? "공급정보 미확인" : "미연결")}
+                      </strong>
+                      <small className="cellSub">
+                        {row.supplier_count ? `${row.supplier_count}개 Offer · 매핑센터에서 확인` : "공급 Offer 없음"}
+                      </small>
                     </td>
                     <td>{row.best_supply_price_krw ? `₩${won.format(row.best_supply_price_krw)}` : "—"}</td>
                     <td>

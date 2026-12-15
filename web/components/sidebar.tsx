@@ -22,6 +22,7 @@ const groups: NavGroup[] = [
     label: "상품",
     items: [
       { label: "통합 상품", href: "/products" },
+      { label: "상품 매핑", href: "/products/mapping" },
       { label: "가격·마진", href: "/pricing" },
       { label: "재고", href: "/inventory" },
     ],
@@ -62,6 +63,10 @@ function isActive(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
+function isChildActive(pathname: string, href: string) {
+  return pathname === href;
+}
+
 export function Sidebar() {
   const pathname = usePathname();
 
@@ -92,7 +97,7 @@ export function Sidebar() {
           }
 
           const childActive = (group.items ?? []).some((item) =>
-            isActive(pathname, item.href),
+            isChildActive(pathname, item.href),
           );
 
           return (
@@ -103,7 +108,7 @@ export function Sidebar() {
               </div>
               <div className="navChildren">
                 {(group.items ?? []).map((item) => {
-                  const active = isActive(pathname, item.href);
+                  const active = isChildActive(pathname, item.href);
                   return (
                     <Link
                       className={`navChild ${active ? "navActive" : ""}`}
