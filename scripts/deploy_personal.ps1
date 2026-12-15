@@ -47,7 +47,9 @@ if ($SkipBackup -and -not $SkipPiiMigration) {
 if (-not $SkipGitSync) {
     Invoke-Checked "[1] Sync latest main" {
         & git switch main
+        if ($LASTEXITCODE -ne 0) { throw "git switch main failed." }
         & git pull --ff-only origin main
+        if ($LASTEXITCODE -ne 0) { throw "git pull --ff-only failed." }
     }
 } else {
     Write-Host "[1] Git sync skipped" -ForegroundColor Yellow
@@ -124,8 +126,11 @@ if (-not $healthy) {
 if (-not $SkipPiiMigration) {
     Invoke-Checked "[12] Encrypt existing canonical order PII" {
         & docker compose exec -T seller-api python scripts/encrypt_order_pii.py --dry-run
+        if ($LASTEXITCODE -ne 0) { throw "PII dry-run failed." }
         & docker compose exec -T seller-api python scripts/encrypt_order_pii.py
+        if ($LASTEXITCODE -ne 0) { throw "PII migration failed." }
         & docker compose exec -T seller-api python scripts/encrypt_order_pii.py --verify
+        if ($LASTEXITCODE -ne 0) { throw "PII verification failed." }
     }
 } else {
     Write-Host "[12] PII migration skipped by explicit request" -ForegroundColor Yellow
@@ -158,6 +163,16 @@ if ($RunAuthenticatedE2E) {
         Invoke-Checked "Authenticated concurrent load smoke" {
             & docker compose exec -T -e AUTOSELLER_SESSION_TOKEN=$sessionToken seller-api python scripts/load_smoke.py --base-url http://127.0.0.1:8001 --requests 100 --concurrency 10 --p95-ms 5000 --max-error-rate 0
         }
+    }
+
+    try {
+        $logoutHeaders = @{
+            Authorization = "Bearer $sellerToken"
+            "X-AutoSeller-Session" = $sessionToken
+        }
+        Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8001/api/v4/auth/logout" -Headers $logoutHeaders | Out-Null
+    } catch {
+        Write-Warning "Temporary E2E session could not be revoked automatically."
     }
 } else {
     Write-Host "[13] Authenticated E2E skipped (use -RunAuthenticatedE2E when desired)" -ForegroundColor Yellow
