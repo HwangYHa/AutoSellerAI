@@ -133,3 +133,10 @@ def test_postgres_rotation_skips_existing_custom_password(tmp_path: Path):
     env.write_text("POSTGRES_PASSWORD=already-strong-custom\n", encoding="utf-8")
     result = rotate(env)
     assert result["rotated"] is False
+
+
+def test_personal_deploy_docker_probe_uses_exit_code_not_native_stderr():
+    script = Path("scripts/deploy_personal.ps1").read_text(encoding="utf-8")
+    assert 'cmd.exe /d /c "docker info 1>NUL 2>NUL"' in script
+    assert "& docker info *> $null" not in script
+    assert "$dockerInfoExitCode = $LASTEXITCODE" in script
