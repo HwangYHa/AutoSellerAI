@@ -41,12 +41,6 @@ from app.os.live_ops_read_model import fulfillment_board, inventory_board, prici
 from app.os.roadmap import get_roadmap
 from app.os.release_readiness import get_production_readiness
 from app.os.outbox_recovery import retry_dead_outbox_event
-from app.os.plans import (
-    PlanLimitError,
-    consume_daily_usage,
-    plan_snapshot,
-    require_feature,
-)
 from app.os.runtime_health import get_runtime_health
 from app.os.task_recovery import recover_stale_safe_tasks
 from app.os.read_model_v4 import (
@@ -167,20 +161,6 @@ class BulkShipmentHoldRequest(BaseModel):
     reason: str = Field(default="", max_length=500)
 
 
-def _plan_http_error(exc: PlanLimitError) -> HTTPException:
-    status = 403 if exc.code == "FEATURE_NOT_INCLUDED" else 429
-    return HTTPException(
-        status_code=status,
-        detail={
-            "code": exc.code,
-            "message": str(exc),
-            "plan_code": exc.plan_code,
-            "limit": exc.limit,
-            "used": exc.used,
-        },
-    )
-
-
 def _require_tenant_approval(approval_id: int, tid: int) -> OSApprovalRequest:
     with get_db() as db:
         row = db.query(OSApprovalRequest).filter(
@@ -263,8 +243,6 @@ def post_user(
             display_name=body.display_name,
             role=body.role,
         )
-    except PlanLimitError as exc:
-        raise _plan_http_error(exc) from exc
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
@@ -302,15 +280,9 @@ def post_user_status(
         )
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except PlanLimitError as exc:
-        raise _plan_http_error(exc) from exc
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
-
-@router.get("/billing/plan")
-def get_billing_plan(tid: int = Depends(tenant_id)) -> dict[str, Any]:
-    return plan_snapshot(tid)
 
 
 @router.get("/meta", response_model=ApiMeta)
@@ -378,8 +350,6 @@ def bulk_order_shipment_hold(
 ) -> dict[str, Any]:
     try:
         require_feature(tid, "bulk_operations")
-    except PlanLimitError as exc:
-        raise _plan_http_error(exc) from exc
     return set_shipment_hold(
         body.order_item_ids,
         hold=body.hold,
@@ -455,8 +425,6 @@ def create_automation_rule(
             enabled=body.enabled,
             priority=body.priority,
         )
-    except PlanLimitError as exc:
-        raise _plan_http_error(exc) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -483,8 +451,6 @@ def update_automation_rule(
         )
     except LookupError as exc:
         raise HTTPException(status_code=404, detail="Workflow rule을 찾을 수 없습니다.") from exc
-    except PlanLimitError as exc:
-        raise _plan_http_error(exc) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -536,8 +502,6 @@ def query_ai_agent(
     actor: AuthActor = Depends(current_actor),
 ) -> dict[str, Any]:
     try:
-        require_feature(tid, "ai_agent")
-        consume_daily_usage(tid, "ai_agent_daily", amount=1)
         return query_operations_conversation(
             tenant_id=tid,
             query=body.query,
@@ -548,8 +512,6 @@ def query_ai_agent(
         )
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except PlanLimitError as exc:
-        raise _plan_http_error(exc) from exc
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
