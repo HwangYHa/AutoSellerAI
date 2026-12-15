@@ -1,0 +1,279 @@
+import Link from "next/link";
+
+import { PageShell } from "@/components/page-shell";
+import { commerceGet, type SupplierMappingBoard } from "@/lib/api";
+
+const won = new Intl.NumberFormat("ko-KR");
+
+function textParam(value: string | string[] | undefined) {
+  return String(Array.isArray(value) ? value[0] ?? "" : value ?? "").trim();
+}
+
+function numberParam(value: string | string[] | undefined, fallback = 0) {
+  const raw = Array.isArray(value) ? value[0] : value;
+  const parsed = Number(raw ?? fallback);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function mappingUrl(query: {
+  keyword: string;
+  status: string;
+  offset: number;
+  limit: number;
+}, patch: Partial<{ keyword: string; status: string; offset: number; limit: number }>) {
+  const merged = { ...query, ...patch };
+  const params = new URLSearchParams();
+  if (merged.keyword) params.set("keyword", merged.keyword);
+  if (merged.status) params.set("status", merged.status);
+  if (merged.offset > 0) params.set("offset", String(merged.offset));
+  if (merged.limit !== 100) params.set("limit", String(merged.limit));
+  const value = params.toString();
+  return value ? `/products/mapping?${value}` : "/products/mapping";
+}
+
+const statusMeta: Record<string, { label: string; className: string }> = {
+  READY: { label: "발주 준비 완료", className: "statePill" },
+  NEEDS_VERIFICATION: { label: "검증 필요", className: "riskPill" },
+  NEEDS_SUPPLIER_MAPPING: { label: "공급처 매핑 필요", className: "riskPill" },
+  NO_OFFER: { label: "Offer 없음", className: "riskPill" },
+};
+
+export default async function ProductMappingPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const params = await searchParams;
+  const query = {
+    keyword: textParam(params.keyword),
+    status: textParam(params.status).toUpperCase(),
+    offset: Math.max(0, numberParam(params.offset, 0)),
+    limit: Math.max(25, Math.min(200, numberParam(params.limit, 100))),
+  };
+
+  const api = new URLSearchParams({
+    limit: String(query.limit),
+    offset: String(query.offset),
+  });
+  if (query.keyword) api.set("keyword", query.keyword);
+  if (query.status) api.set("status", query.status);
+
+  const data = await commerceGet<SupplierMappingBoard>(
+    `/product-mapping?${api.toString()}`,
+  );
+
+  const tabs = [
+    ["", "전체"],
+    ["NEEDS_SUPPLIER_MAPPING", "공급처 매핑 필요"],
+    ["NEEDS_VERIFICATION", "검증 필요"],
+    ["READY", "발주 준비 완료"],
+    ["NO_OFFER", "Offer 없음"],
+  ];
+
+  return (
+    <PageShell
+      eyebrow="PIM · SUPPLIER MAPPING"
+      title="상품 매핑센터"
+      description="판매채널에서 가져온 상품을 실제 도매 공급상품과 분리해 보고, 공급가·재고·MOQ·옵션 검증 상태를 기준으로 자동발주 가능 여부를 판단합니다."
+    >
+      <section className="metricGrid mappingMetricGrid">
+        <div className="metricCard">
+          <span>전체 상품</span>
+          <strong>{won.format(data.metrics.products)}</strong>
+          <small>현재 검색 기준 Master Product</small>
+        </div>
+        <div className="metricCard">
+          <span>공급처 매핑 필요</span>
+          <strong>{won.format(data.metrics.needs_supplier_mapping)}</strong>
+          <small>마켓 import placeholder만 존재</small>
+        </div>
+        <div className="metricCard">
+          <span>검증 필요</span>
+          <strong>{won.format(data.metrics.needs_verification)}</strong>
+          <small>실제 공급처는 있으나 발주 조건 미검증</small>
+        </div>
+        <div className="metricCard">
+          <span>발주 준비 완료</span>
+          <strong>{won.format(data.metrics.ready)}</strong>
+          <small>가격·배송비·재고·MOQ·옵션 검증 완료</small>
+        </div>
+        <div className="metricCard">
+          <span>Offer 없음</span>
+          <strong>{won.format(data.metrics.no_offer)}</strong>
+          <small>공급상품 연결 자체가 없음</small>
+        </div>
+      </section>
+
+      <section className="workspaceToolbar panel">
+        <form className="workspaceSearch mappingSearch" action="/products/mapping" method="get">
+          <div className="searchField">
+            <span>⌕</span>
+            <input
+              name="keyword"
+              defaultValue={query.keyword}
+              placeholder="SKU · 상품명 · 브랜드 검색"
+            />
+          </div>
+          <input type="hidden" name="status" value={query.status} />
+          <input type="hidden" name="limit" value={query.limit} />
+          <button className="primaryButton" type="submit">검색</button>
+          <Link className="ghostButton" href="/products/mapping">초기화</Link>
+        </form>
+
+        <div className="statusTabs" aria-label="상품 매핑 상태 필터">
+          {tabs.map(([value, label]) => (
+            <Link
+              key={value || "all"}
+              className={`statusTab ${query.status === value ? "statusTabActive" : ""}`}
+              href={mappingUrl(query, { status: value, offset: 0 })}
+            >
+              {label}
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      <section className="panel tablePanel mappingWorkspaceTable">
+        <div className="panelHead">
+          <div>
+            <span className="eyebrow">SUPPLIER LINEAGE & VERIFICATION</span>
+            <h2>공급상품 연결 상태</h2>
+          </div>
+          <div className="tableHeadMeta">
+            <span>검색 결과 {won.format(data.count)}건</span>
+            <span>현재 페이지 {data.items.length}건</span>
+          </div>
+        </div>
+
+        <div className="tableWrap">
+          <table>
+            <thead>
+              <tr>
+                <th>SKU / 상품</th>
+                <th>판매채널</th>
+                <th>현재 공급 계보</th>
+                <th>실제 공급처</th>
+                <th>공급가</th>
+                <th>재고</th>
+                <th>검증</th>
+                <th>문제</th>
+                <th>작업</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.items.map((row) => {
+                const meta = statusMeta[row.mapping_status] ?? {
+                  label: row.mapping_status,
+                  className: "riskPill",
+                };
+                return (
+                  <tr key={row.product_id}>
+                    <td className="productIdentityCell">
+                      <strong>{row.product_name}</strong>
+                      <small className="cellSub mono">{row.sku}</small>
+                      <small className="cellSub">
+                        {row.brand || "브랜드 미지정"} · {row.category || "카테고리 미지정"}
+                      </small>
+                    </td>
+                    <td>
+                      <div className="channelPills">
+                        {row.channels.length
+                          ? row.channels.map((channel) => (
+                              <span className="channelPill" key={channel}>{channel}</span>
+                            ))
+                          : <span className="muted">미등록</span>}
+                      </div>
+                    </td>
+                    <td>
+                      {row.placeholder_suppliers.length ? (
+                        <>
+                          <strong>{row.placeholder_suppliers.join(", ")}</strong>
+                          <small className="cellSub">판매채널 import 계보 · 발주 공급처 아님</small>
+                        </>
+                      ) : (
+                        <span className="muted">없음</span>
+                      )}
+                    </td>
+                    <td>
+                      {row.real_suppliers.length ? (
+                        <>
+                          <strong>{row.real_suppliers.join(", ")}</strong>
+                          <small className="cellSub">{row.real_offer_count}개 실제 Offer</small>
+                        </>
+                      ) : (
+                        <span className="dangerText">미연결</span>
+                      )}
+                    </td>
+                    <td>
+                      {row.best_supply_price_krw
+                        ? `₩${won.format(row.best_supply_price_krw)}`
+                        : "—"}
+                    </td>
+                    <td>
+                      {row.stock_qty === null ? "미확인" : won.format(row.stock_qty)}
+                    </td>
+                    <td>
+                      <span className={meta.className}>{meta.label}</span>
+                      <small className="cellSub">
+                        ready offer {row.verified_ready_offer_count}
+                      </small>
+                    </td>
+                    <td className="mappingIssuesCell">
+                      {row.issues.length
+                        ? row.issues.map((issue) => (
+                            <small className="cellSub dangerText" key={issue}>{issue}</small>
+                          ))
+                        : <span className="muted">문제 없음</span>}
+                    </td>
+                    <td>
+                      <Link
+                        className="ghostButton compactButton"
+                        href={`/products?selected=${row.product_id}`}
+                      >
+                        상품 보기
+                      </Link>
+                    </td>
+                  </tr>
+                );
+              })}
+              {!data.items.length ? (
+                <tr>
+                  <td className="emptyCell" colSpan={9}>조건에 맞는 상품이 없습니다.</td>
+                </tr>
+              ) : null}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="tablePager">
+          <Link
+            className={`ghostButton ${query.offset <= 0 ? "disabledButton" : ""}`}
+            aria-disabled={query.offset <= 0}
+            href={mappingUrl(query, { offset: Math.max(0, query.offset - query.limit) })}
+          >
+            ← 이전
+          </Link>
+          <span>
+            {data.count ? query.offset + 1 : 0}–{query.offset + data.items.length} / {won.format(data.count)}
+          </span>
+          <Link
+            className={`ghostButton ${query.offset + data.items.length >= data.count ? "disabledButton" : ""}`}
+            aria-disabled={query.offset + data.items.length >= data.count}
+            href={mappingUrl(query, { offset: query.offset + query.limit })}
+          >
+            다음 →
+          </Link>
+        </div>
+      </section>
+
+      <section className="panel mappingSafetyPanel">
+        <span className="eyebrow">SAFETY GATE</span>
+        <h2>판매채널 import 상품은 자동발주 공급처로 간주하지 않습니다.</h2>
+        <p>
+          쿠팡·스마트스토어에서 역수집한 상품 정보에는 실제 도매 공급가·배송비·재고·MOQ가 없을 수 있습니다.
+          AutoSellerAI는 해당 값을 임의로 만들어 발주하지 않고, 실제 SupplierOffer와 검증 레코드가 준비된 경우에만 자동발주 후보로 승격합니다.
+        </p>
+      </section>
+    </PageShell>
+  );
+}
