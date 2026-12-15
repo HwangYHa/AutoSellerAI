@@ -171,3 +171,4 @@ def test_scheduled_order_sync_enables_strict_marketplace_reads(monkeypatch):
 
     assert calls == {"hours_back": 24, "raise_on_error": True}
     assert result["orders"]["total_new"] == 0
+    assert result["legacy_graph"]["fetch_remote_identities"] is False
