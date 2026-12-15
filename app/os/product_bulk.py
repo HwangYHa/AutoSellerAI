@@ -24,7 +24,7 @@ def create_bulk_price_proposals(
     if len(selected) > 200:
         raise ValueError("한 번에 최대 200개 상품까지 처리할 수 있습니다.")
 
-    board = pricing_board(tid, limit=500, product_ids=selected)
+    board = pricing_board(tid, limit=2000, product_ids=selected)
     candidates = [
         row for row in board["items"]
         if int(row.get("product_id") or 0) in selected
