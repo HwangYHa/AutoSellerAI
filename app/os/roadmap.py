@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import Any
 
 
-ROADMAP_UPDATED_AT = "2026-12-14"
+ROADMAP_UPDATED_AT = "2026-12-15"
 
 _PHASES: tuple[dict[str, Any], ...] = (
     {
@@ -78,10 +78,10 @@ _PHASES: tuple[dict[str, Any], ...] = (
         "key": "security_saas",
         "name": "개인 전용 보안·인증·권한",
         "weight": 8,
-        "completion": 88,
-        "status": "in_progress",
-        "done": ["tenant/account schema", "credential references", "control token", "tenant-scoped approval/operation gate", "bcrypt user authentication", "revocable user sessions", "RBAC API gates", "browser login/session UX", "account visibility", "tenant-scoped product/listing/order identities", "owner user management UX", "last-owner protection", "session revoke on disable"],
-        "remaining": ["secret manager", "PII encryption"],
+        "completion": 100,
+        "status": "complete",
+        "done": ["tenant/account schema", "credential references", "control token", "tenant-scoped approval/operation gate", "bcrypt user authentication", "revocable user sessions", "RBAC API gates", "browser login/session UX", "account visibility", "tenant-scoped product/listing/order identities", "owner user management UX", "last-owner protection", "session revoke on disable", "secret file indirection", "AES-GCM order PII encryption", "plaintext migration and readiness gate"],
+        "remaining": [],
     },
     {
         "key": "resilience",
