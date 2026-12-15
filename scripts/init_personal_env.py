@@ -2,17 +2,12 @@
 from __future__ import annotations
 
 import argparse
-import base64
 import secrets
 import shutil
 from datetime import datetime
 from pathlib import Path
 
 from dotenv import dotenv_values, set_key
-
-
-def _data_key() -> str:
-    return base64.urlsafe_b64encode(secrets.token_bytes(32)).decode("ascii")
 
 
 def plan(env_path: Path) -> dict:
@@ -28,7 +23,6 @@ def plan(env_path: Path) -> dict:
     for name, factory in {
         "SECRET_KEY": lambda: secrets.token_urlsafe(48),
         "SELLER_API_TOKEN": lambda: secrets.token_urlsafe(48),
-        "AUTOSELLER_DATA_ENCRYPTION_KEY": _data_key,
         "TRACKING_HASH_SALT": lambda: secrets.token_urlsafe(48),
     }.items():
         if not str(values.get(name) or "").strip():
