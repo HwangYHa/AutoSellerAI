@@ -116,7 +116,7 @@ $healthy = $false
 do {
     Start-Sleep -Seconds 5
     try { $a = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 "http://127.0.0.1:8001/health").StatusCode -eq 200 } catch { $a = $false }
-    try { $w = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 "http://127.0.0.1:3000").StatusCode -eq 200 } catch { $w = $false }
+    try { $w = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 "http://127.0.0.1:3000/api/health").StatusCode -eq 200 } catch { $w = $false }
     try { $s = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 "http://127.0.0.1:8501/_stcore/health").StatusCode -eq 200 } catch { $s = $false }
     try { $t = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 "http://127.0.0.1:8000/health").StatusCode -eq 200 } catch { $t = $false }
     $healthy = $a -and $w -and $s -and $t
