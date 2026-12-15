@@ -8,8 +8,9 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import text
 
-from app.db import get_db
+from app.db import PlatformOrder, get_db, init_db
 from app.os.models import OSSalesOrder
+from app.os.pii_protection import pii_protection_status
 from app.os.schema import ensure_os_schema
 from app.security.data_protection import (
     PREFIX,
@@ -132,3 +133,63 @@ def test_secret_file_indirection(tmp_path: Path, monkeypatch):
         assert os.environ["COUPANG_SECRET_KEY"] == "secret-from-file"
     finally:
         os.environ.pop("COUPANG_SECRET_KEY", None)
+
+
+def test_legacy_platform_order_pii_is_encrypted_at_rest_and_in_readiness(monkeypatch):
+    monkeypatch.setenv("AUTOSELLER_DATA_ENCRYPTION_KEY", _key(9))
+    clear_key_cache()
+    init_db()
+
+    token = uuid4().hex
+    item_id = f"LEGACY-PII-{token}"
+    row_id = None
+    try:
+        with get_db() as db:
+            row = PlatformOrder(
+                platform="pytest",
+                platform_order_id=f"ORDER-{token}",
+                platform_item_id=item_id,
+                product_name="PII legacy test",
+                quantity=1,
+                unit_price=10000,
+                buyer_name="레거시 구매자",
+                receiver_name="레거시 수취인",
+                receiver_phone="010-9999-8888",
+                shipping_address="부산광역시 레거시 주소",
+                shipping_message="경비실",
+                status="new",
+            )
+            db.add(row)
+            db.commit()
+            db.refresh(row)
+            row_id = int(row.id)
+
+        with get_db() as db:
+            raw = db.execute(
+                text(
+                    "SELECT buyer_name,receiver_name,receiver_phone,"
+                    "shipping_address,shipping_message "
+                    "FROM platform_orders WHERE id=:id"
+                ),
+                {"id": row_id},
+            ).mappings().one()
+            assert all(str(raw[name]).startswith(PREFIX) for name in raw.keys())
+
+            row = db.get(PlatformOrder, row_id)
+            assert row is not None
+            assert row.buyer_name == "레거시 구매자"
+            assert row.receiver_name == "레거시 수취인"
+            assert row.receiver_phone == "010-9999-8888"
+            assert row.shipping_address == "부산광역시 레거시 주소"
+            assert row.shipping_message == "경비실"
+
+        status = pii_protection_status()
+        assert status["key_configured"] is True
+        assert "platform_orders" in status["tables"]
+        assert status["tables"]["platform_orders"]["encrypted_values"] >= 5
+    finally:
+        if row_id is not None:
+            with get_db() as db:
+                db.execute(text("DELETE FROM platform_orders WHERE id=:id"), {"id": row_id})
+                db.commit()
+        clear_key_cache()

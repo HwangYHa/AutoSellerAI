@@ -9,6 +9,7 @@ from sqlalchemy import create_engine, DateTime, Float, Integer, String, Text, In
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 from app.config import get_settings
+from app.security.data_protection import EncryptedText
 
 
 class Base(DeclarativeBase):
@@ -423,11 +424,11 @@ class PlatformOrder(Base):
     quantity: Mapped[int] = mapped_column(Integer, default=1)
     unit_price: Mapped[float] = mapped_column(Float, default=0.0)
 
-    buyer_name: Mapped[str] = mapped_column(String(100), default="")
-    receiver_name: Mapped[str] = mapped_column(String(100), default="")
-    receiver_phone: Mapped[str] = mapped_column(String(50), default="")
-    shipping_address: Mapped[str] = mapped_column(Text, default="")
-    shipping_message: Mapped[str] = mapped_column(String(300), default="")
+    buyer_name: Mapped[str] = mapped_column(EncryptedText(), default="")
+    receiver_name: Mapped[str] = mapped_column(EncryptedText(), default="")
+    receiver_phone: Mapped[str] = mapped_column(EncryptedText(), default="")
+    shipping_address: Mapped[str] = mapped_column(EncryptedText(), default="")
+    shipping_message: Mapped[str] = mapped_column(EncryptedText(), default="")
 
     status: Mapped[str] = mapped_column(String(30), default="new", index=True)
     # new | fulfilling | shipped | completed | cancelled

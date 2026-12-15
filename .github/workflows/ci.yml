@@ -58,7 +58,7 @@ jobs:
       - name: Upgrade canonical Seller OS schema
         run: alembic upgrade head
       - name: Verify migration head
-        run: alembic current | grep 20261215_0012
+        run: alembic current | grep 20261215_0013
       - name: Verify canonical tables
         run: |
           python - <<'PY'
@@ -281,7 +281,7 @@ jobs:
         run: |
           docker compose exec -T seller-api python - <<'PY'
           from sqlalchemy import text
-          from app.db import get_db
+          from app.db import PlatformOrder, get_db
           from app.os.models import OSSalesOrder
 
           with get_db() as db:
@@ -320,9 +320,42 @@ jobs:
               assert row.shipping_address == "Busan CI address"
               assert row.shipping_message == "door"
 
+              legacy = PlatformOrder(
+                  platform="ci-pii",
+                  platform_order_id="ci-pii-legacy-order-1",
+                  platform_item_id="ci-pii-legacy-item-1",
+                  product_name="CI legacy PII",
+                  quantity=1,
+                  unit_price=10000,
+                  buyer_name="Legacy Buyer",
+                  receiver_name="Legacy Receiver",
+                  receiver_phone="010-3333-4444",
+                  shipping_address="Busan legacy address",
+                  shipping_message="guard",
+                  status="new",
+              )
+              db.add(legacy)
+              db.commit()
+              db.refresh(legacy)
+              legacy_id = int(legacy.id)
+
+              raw_legacy = db.execute(
+                  text(
+                      "SELECT buyer_name,receiver_name,receiver_phone,"
+                      "shipping_address,shipping_message "
+                      "FROM platform_orders WHERE id=:id"
+                  ),
+                  {"id": legacy_id},
+              ).mappings().one()
+              assert all(str(value).startswith("enc:v1:") for value in raw_legacy.values()), raw_legacy
+              legacy = db.get(PlatformOrder, legacy_id)
+              assert legacy.buyer_name == "Legacy Buyer"
+              assert legacy.receiver_name == "Legacy Receiver"
+
+              db.execute(text("DELETE FROM platform_orders WHERE id=:id"), {"id": legacy_id})
               db.execute(text("DELETE FROM os_sales_orders WHERE id=:id"), {"id": order_id})
               db.commit()
-          print("PostgreSQL PII encryption round-trip ok")
+          print("PostgreSQL canonical + legacy PII encryption round-trip ok")
           PY
       - name: Verify Seller API runtime readiness
         run: |
