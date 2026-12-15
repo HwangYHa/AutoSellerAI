@@ -168,4 +168,10 @@ def test_coupang_order_collection_uses_v5_minute_query():
     assert "T" in query["createdAtFrom"][0]
     assert "T" in query["createdAtTo"][0]
     assert "perPage" not in query
+
+    from datetime import datetime
+    start = datetime.fromisoformat(query["createdAtFrom"][0])
+    end = datetime.fromisoformat(query["createdAtTo"][0])
+    assert (end - start).total_seconds() == (23 * 60 + 59) * 60
+
     assert rows == []
