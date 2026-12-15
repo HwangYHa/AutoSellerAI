@@ -97,7 +97,19 @@ Invoke-Checked "[7] Safely ensure PII encryption key" {
     & python scripts\ensure_data_key.py --apply
 }
 
-Invoke-Checked "[8] Stop existing application containers (volumes preserved)" {
+Invoke-Checked "[8] Gracefully stop application containers (volumes preserved)" {
+    # Pause recurring scheduling before workers are stopped. The key expires on its
+    # own so a failed deployment cannot leave automation permanently paused.
+    & docker compose exec -T redis redis-cli SET seller-os:maintenance:reset deploy EX 600 *> $null
+    if ($LASTEXITCODE -ne 0) { throw "Could not enable scheduler maintenance pause." }
+
+    # Stop producers first, then give RQ workers time to finish their current job.
+    & docker compose stop -t 60 seller-scheduler outbox-dispatcher
+    if ($LASTEXITCODE -ne 0) { throw "Could not stop scheduler/dispatcher cleanly." }
+
+    & docker compose stop -t 180 seller-worker image-worker seller-dangerous-worker threads-worker
+    if ($LASTEXITCODE -ne 0) { throw "Could not stop RQ workers cleanly." }
+
     & docker compose down
 }
 
@@ -107,6 +119,10 @@ Invoke-Checked "[9] Build current images" {
 
 Invoke-Checked "[10] Start personal production stack" {
     & docker compose up -d --force-recreate
+    if ($LASTEXITCODE -ne 0) { throw "Could not start personal production stack." }
+
+    & docker compose exec -T redis redis-cli DEL seller-os:maintenance:reset *> $null
+    if ($LASTEXITCODE -ne 0) { throw "Could not resume scheduler after deployment." }
 }
 
 Write-Host ""

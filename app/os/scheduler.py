@@ -13,7 +13,7 @@ from app.config import get_settings
 from app.db import get_db
 from app.os.commerce_automation_models import OSSchedulerRule
 from app.os.schema import ensure_os_schema
-from app.os.task_recovery import recover_stale_safe_tasks
+from app.os.task_recovery import prune_missing_failed_registry_entries, recover_stale_safe_tasks
 from app.os.tasks import enqueue_task
 
 logger = logging.getLogger(__name__)
@@ -50,26 +50,45 @@ def _bucket(interval_minutes: int, now: float | None = None) -> int:
 
 
 def ensure_default_scheduler_rules() -> None:
-    """Seed defaults once; user-edited DB rules remain authoritative afterwards."""
+    """Seed defaults and migrate legacy scheduler queue routing safely.
+
+    Older installations stored every recurring task on the generic sync queue.
+    Once domain queues were introduced those persisted rows stayed authoritative,
+    so upgraded databases kept routing order/claim/catalog work through sync.
+    Only the known legacy queue value is rewritten; custom queue names, intervals,
+    enabled flags, payloads and descriptions remain user-controlled.
+    """
     ensure_os_schema()
     with get_db() as db:
-        existing = {x.task_type for x in db.query(OSSchedulerRule).all()}
+        rows = db.query(OSSchedulerRule).all()
+        existing = {x.task_type: x for x in rows}
         changed = False
         for task_type, spec in DEFAULT_JOBS.items():
-            if task_type in existing:
+            row = existing.get(task_type)
+            if row is None:
+                db.add(OSSchedulerRule(
+                    task_type=task_type,
+                    enabled=bool(spec.get("enabled", True)),
+                    interval_minutes=int(spec["default_minutes"]),
+                    queue_name=str(spec["queue"]),
+                    payload_json=json.dumps(spec["payload"], ensure_ascii=False),
+                    description=str(spec["description"]),
+                ))
+                changed = True
                 continue
-            db.add(OSSchedulerRule(
-                task_type=task_type,
-                enabled=bool(spec.get("enabled", True)),
-                interval_minutes=int(spec["default_minutes"]),
-                queue_name=str(spec["queue"]),
-                payload_json=json.dumps(spec["payload"], ensure_ascii=False),
-                description=str(spec["description"]),
-            ))
-            changed = True
+
+            canonical_queue = str(spec["queue"])
+            if str(row.queue_name or "").strip() == "sync" and canonical_queue != "sync":
+                logger.warning(
+                    "migrating legacy scheduler queue task_type=%s sync -> %s",
+                    task_type,
+                    canonical_queue,
+                )
+                row.queue_name = canonical_queue
+                changed = True
+
         if changed:
             db.commit()
-
 
 def _job_rules() -> list[dict]:
     ensure_default_scheduler_rules()
@@ -141,6 +160,16 @@ def run_forever() -> None:
                 continue
             now_mono = time.monotonic()
             if now_mono >= next_recovery_at:
+                registry_cleanup = prune_missing_failed_registry_entries(redis)
+                if registry_cleanup.get("removed"):
+                    logger.warning(
+                        "pruned missing FailedJobRegistry entries count=%s queues=%s",
+                        registry_cleanup.get("removed"),
+                        sorted((registry_cleanup.get("removed_by_queue") or {}).keys()),
+                    )
+                if registry_cleanup.get("errors"):
+                    logger.warning("FailedJobRegistry cleanup errors=%s", registry_cleanup.get("errors"))
+
                 recovery = recover_stale_safe_tasks(redis)
                 if recovery.get("reconciled"):
                     logger.info("reconciled completed RQ jobs count=%s ids=%s", recovery.get("reconciled"), recovery.get("reconciled_task_ids"))

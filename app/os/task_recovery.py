@@ -14,11 +14,13 @@ from typing import Any, Callable
 from redis import Redis
 from rq.exceptions import NoSuchJobError
 from rq.job import Job
+from rq.registry import FailedJobRegistry
 
 from app.config import get_settings
 from app.db import get_db
 from app.os.models import OSBackgroundTask
 from app.os.schema import ensure_os_schema
+from app.os.tasks import COMMERCE_QUEUE_NAMES
 from app.sqlite_runtime import retry_sqlite_write
 
 SAFE_RECOVERABLE_TYPES = {
@@ -111,6 +113,57 @@ def _persist_reconciliation(task_id: int, status: str, *, result: Any = None, er
 
     retry_sqlite_write(operation, attempts=6)
 
+
+def prune_missing_failed_registry_entries(
+    redis: Redis | None = None,
+    *,
+    queue_names: tuple[str, ...] | list[str] | None = None,
+    max_per_queue: int = 500,
+) -> dict[str, Any]:
+    """Remove only FailedJobRegistry pointers whose RQ job hash no longer exists.
+
+    This never requeues, retries or deletes a real job. It only removes broken
+    sorted-set references left behind after job metadata expired or was removed.
+    The DB task journal remains the durable source for historical failures.
+    """
+    redis = redis or _redis()
+    names = tuple(queue_names or COMMERCE_QUEUE_NAMES)
+    removed: dict[str, list[str]] = {}
+    checked = 0
+    errors: dict[str, str] = {}
+
+    for queue_name in names:
+        registry = FailedJobRegistry(name=str(queue_name), connection=redis)
+        try:
+            job_ids = registry.get_job_ids(start=0, end=max(0, int(max_per_queue) - 1), cleanup=True)
+        except Exception as exc:
+            errors[str(queue_name)] = f"{type(exc).__name__}: {exc}"[:300]
+            continue
+
+        missing: list[str] = []
+        for job_id in job_ids:
+            checked += 1
+            normalized = str(job_id)
+            try:
+                Job.fetch(normalized, connection=redis)
+            except NoSuchJobError:
+                missing.append(normalized)
+            except Exception as exc:
+                errors[f"{queue_name}:{normalized}"] = f"{type(exc).__name__}: {exc}"[:300]
+
+        for job_id in missing:
+            registry.remove(job_id, delete_job=False)
+
+        if missing:
+            removed[str(queue_name)] = missing
+
+    return {
+        "ok": not errors,
+        "checked": checked,
+        "removed": sum(len(ids) for ids in removed.values()),
+        "removed_by_queue": removed,
+        "errors": errors,
+    }
 
 def recover_stale_safe_tasks(
     redis: Redis | None = None,
