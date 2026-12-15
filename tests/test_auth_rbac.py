@@ -33,7 +33,6 @@ def _tenant():
             slug=slug,
             name="Auth test tenant",
             status="active",
-            plan_code="owner",
             settings_json="{}",
         )
         db.add(row)
