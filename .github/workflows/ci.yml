@@ -180,6 +180,75 @@ jobs:
             sleep 2
           done
           docker compose exec -T postgres psql -U autoseller -d autoseller -v ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS legacy_width_fixture (id INTEGER PRIMARY KEY, payload VARCHAR(5) NOT NULL, short_value VARCHAR(10) NOT NULL);"
+      - name: Verify historical PostgreSQL generated-constraint upgrades
+        run: |
+          set -e
+          docker compose exec -T postgres dropdb -U autoseller --if-exists autoseller_migration_edge
+          docker compose exec -T postgres createdb -U autoseller autoseller_migration_edge
+          docker compose exec -T postgres psql -U autoseller -d autoseller_migration_edge -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL);
+          INSERT INTO alembic_version(version_num) VALUES ('20261214_0006');
+
+          CREATE TABLE os_products (
+              id INTEGER PRIMARY KEY,
+              tenant_id INTEGER NOT NULL DEFAULT 1,
+              sku VARCHAR(140) NOT NULL UNIQUE
+          );
+          CREATE TABLE os_product_variants (
+              id INTEGER PRIMARY KEY,
+              product_id INTEGER NOT NULL,
+              sku VARCHAR(180) NOT NULL UNIQUE
+          );
+          CREATE TABLE os_listings (
+              id INTEGER PRIMARY KEY,
+              tenant_id INTEGER NOT NULL DEFAULT 1,
+              platform VARCHAR(40) NOT NULL,
+              account_key VARCHAR(80) NOT NULL,
+              external_product_id VARCHAR(220) NOT NULL,
+              UNIQUE (platform, account_key, external_product_id)
+          );
+          CREATE TABLE os_sales_orders (
+              id INTEGER PRIMARY KEY,
+              tenant_id INTEGER NOT NULL DEFAULT 1,
+              platform VARCHAR(40) NOT NULL,
+              account_key VARCHAR(80) NOT NULL,
+              external_order_id VARCHAR(220) NOT NULL,
+              UNIQUE (platform, account_key, external_order_id)
+          );
+          SQL
+
+          docker compose run --rm --no-deps             -e DATABASE_URL=postgresql+psycopg://autoseller:autoseller_local@postgres:5432/autoseller_migration_edge             db-bootstrap alembic upgrade 20261214_0007
+
+          test "$(docker compose exec -T postgres psql -U autoseller -d autoseller_migration_edge -tAc "SELECT version_num FROM alembic_version")" = "20261214_0007"
+          test "$(docker compose exec -T postgres psql -U autoseller -d autoseller_migration_edge -tAc "SELECT COUNT(*) FROM pg_constraint WHERE conrelid='os_products'::regclass AND contype='u' AND pg_get_constraintdef(oid)='UNIQUE (tenant_id, sku)'")" = "1"
+          test "$(docker compose exec -T postgres psql -U autoseller -d autoseller_migration_edge -tAc "SELECT COUNT(*) FROM pg_constraint WHERE conrelid='os_products'::regclass AND contype='u' AND pg_get_constraintdef(oid)='UNIQUE (sku)'")" = "0"
+
+          docker compose exec -T postgres psql -U autoseller -d autoseller_migration_edge -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE TABLE os_tenants (id INTEGER PRIMARY KEY);
+          INSERT INTO os_tenants(id) VALUES (1);
+          CREATE TABLE os_sales_order_items (id INTEGER PRIMARY KEY);
+          CREATE TABLE os_order_claims (
+              id INTEGER PRIMARY KEY,
+              platform VARCHAR(40) NOT NULL,
+              external_claim_id VARCHAR(220) NOT NULL,
+              external_order_id VARCHAR(220) NOT NULL DEFAULT '',
+              external_item_id VARCHAR(220) NOT NULL DEFAULT '',
+              claim_type VARCHAR(30) NOT NULL,
+              status VARCHAR(30) NOT NULL DEFAULT 'REQUESTED',
+              reason VARCHAR(500) NOT NULL DEFAULT '',
+              raw_json TEXT NOT NULL DEFAULT '{}',
+              detected_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              UNIQUE (platform, external_claim_id)
+          );
+          SQL
+
+          docker compose run --rm --no-deps             -e DATABASE_URL=postgresql+psycopg://autoseller:autoseller_local@postgres:5432/autoseller_migration_edge             db-bootstrap alembic upgrade 20261214_0008
+
+          test "$(docker compose exec -T postgres psql -U autoseller -d autoseller_migration_edge -tAc "SELECT version_num FROM alembic_version")" = "20261214_0008"
+          test "$(docker compose exec -T postgres psql -U autoseller -d autoseller_migration_edge -tAc "SELECT COUNT(*) FROM pg_constraint WHERE conrelid='os_order_claims'::regclass AND contype='u' AND pg_get_constraintdef(oid)='UNIQUE (tenant_id, platform, external_claim_id)'")" = "1"
+          test "$(docker compose exec -T postgres psql -U autoseller -d autoseller_migration_edge -tAc "SELECT COUNT(*) FROM pg_constraint WHERE conrelid='os_order_claims'::regclass AND contype='u' AND pg_get_constraintdef(oid)='UNIQUE (platform, external_claim_id)'")" = "0"
+
       - name: Start services
         run: docker compose up -d
       - name: Wait for Seller OS, Seller API and Social API
