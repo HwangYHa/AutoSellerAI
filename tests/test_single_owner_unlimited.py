@@ -92,7 +92,22 @@ def test_billing_plan_endpoint_is_removed():
     assert response.status_code == 404
 
 
-def test_ai_agent_has_no_daily_plan_metering():
+def test_ai_agent_has_no_daily_plan_metering(monkeypatch):
+    monkeypatch.setattr(
+        "app.os.api_v4.query_operations_conversation",
+        lambda **kwargs: {
+            "ok": True,
+            "query": kwargs["query"],
+            "answer": "ok",
+            "rows": [],
+            "proposals": [],
+            "requires_approval": False,
+            "grounded_on": [],
+            "conversation_id": "test",
+            "planner": {},
+            "history": [],
+        },
+    )
     for _ in range(25):
         response = client.post(
             "/api/v4/ai/agent/query",
