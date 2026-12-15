@@ -7,13 +7,35 @@ import {
   type OrderDetail,
   type OrderRow,
 } from "@/lib/api";
+import { OrderWorkspace } from "./order-workspace";
 
 const won = new Intl.NumberFormat("ko-KR");
 
-function selectedId(value: string | string[] | undefined) {
+function numberParam(value: string | string[] | undefined, fallback = 0) {
   const raw = Array.isArray(value) ? value[0] : value;
-  const parsed = Number(raw ?? 0);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  const parsed = Number(raw ?? fallback);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function textParam(value: string | string[] | undefined) {
+  return String(Array.isArray(value) ? value[0] ?? "" : value ?? "").trim();
+}
+
+function orderUrl(query: {
+  keyword: string;
+  status: string;
+  platform: string;
+  offset: number;
+  limit: number;
+}) {
+  const params = new URLSearchParams();
+  if (query.keyword) params.set("keyword", query.keyword);
+  if (query.status) params.set("status", query.status);
+  if (query.platform) params.set("platform", query.platform);
+  if (query.offset > 0) params.set("offset", String(query.offset));
+  if (query.limit !== 100) params.set("limit", String(query.limit));
+  const value = params.toString();
+  return value ? `/orders?${value}` : "/orders";
 }
 
 export default async function OrdersPage({
@@ -22,56 +44,49 @@ export default async function OrdersPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = await searchParams;
-  const selected = selectedId(params.selected);
-  const data = await commerceGet<Collection<OrderRow>>("/orders?limit=200");
+  const selected = Math.max(0, numberParam(params.selected, 0));
+  const query = {
+    keyword: textParam(params.keyword),
+    status: textParam(params.status),
+    platform: textParam(params.platform).toLowerCase(),
+    offset: Math.max(0, numberParam(params.offset, 0)),
+    limit: Math.max(25, Math.min(200, numberParam(params.limit, 100))),
+  };
+  const notice = textParam(params.notice);
+  const error = textParam(params.error);
+
+  const apiParams = new URLSearchParams({
+    limit: String(query.limit),
+    offset: String(query.offset),
+  });
+  if (query.keyword) apiParams.set("keyword", query.keyword);
+  if (query.status) apiParams.set("status", query.status);
+  if (query.platform) apiParams.set("platform", query.platform);
+
+  const data = await commerceGet<Collection<OrderRow>>(
+    `/orders?${apiParams.toString()}`,
+  );
   const detail = selected
     ? await commerceGet<OrderDetail>(`/orders/${selected}`)
     : null;
+  const closeHref = orderUrl(query);
 
   return (
     <PageShell
-      eyebrow="OMS · ORDER FLOW"
-      title="주문"
-      description="판매채널 주문부터 SKU 매칭·발주·송장·배송·클레임까지 한 흐름으로 추적합니다."
+      eyebrow="OMS · ORDER OPERATIONS"
+      title="주문센터"
+      description="판매채널 주문을 검색·상태별 분류하고, SKU·발주·송장·Claim 예외를 대량 운영합니다."
     >
-      <section className="panel tablePanel">
-        <div className="panelHead">
-          <h2>최근 주문 {data.count}건</h2>
-          <span className="muted">행을 눌러 주문 원장 상세 보기</span>
-        </div>
-        <div className="tableWrap">
-          <table>
-            <thead>
-              <tr><th>채널</th><th>주문번호</th><th>수취인</th><th>상품수</th><th>금액</th><th>예외</th><th>상태</th></tr>
-            </thead>
-            <tbody>
-              {data.items.map((row) => (
-                <tr key={row.id} className={selected === row.id ? "selectedRow" : ""}>
-                  <td>{row.platform}</td>
-                  <td className="mono">
-                    <Link className="rowLink" href={`/orders?selected=${row.id}`}>
-                      {row.external_order_id}
-                    </Link>
-                  </td>
-                  <td>
-                    <Link className="rowLink" href={`/orders?selected=${row.id}`}>
-                      {row.receiver_name || "—"}
-                    </Link>
-                  </td>
-                  <td>{row.item_count}</td>
-                  <td>₩{won.format(row.amount_krw)}</td>
-                  <td className={row.exception_count ? "dangerText" : ""}>{row.exception_count}</td>
-                  <td><span className="statePill">{row.status}</span></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <OrderWorkspace
+        items={data.items}
+        query={query}
+        notice={notice}
+        error={error}
+      />
 
       {detail ? (
         <>
-          <Link href="/orders" className="drawerBackdrop" aria-label="주문 상세 닫기" />
+          <Link href={closeHref} className="drawerBackdrop" aria-label="주문 상세 닫기" />
           <aside className="detailDrawer wideDrawer">
             <div className="drawerHead">
               <div>
@@ -79,7 +94,7 @@ export default async function OrdersPage({
                 <h2>{detail.order.platform} · {detail.order.external_order_id}</h2>
                 <small>{new Date(detail.order.ordered_at).toLocaleString("ko-KR")}</small>
               </div>
-              <Link href="/orders" className="drawerClose" aria-label="닫기">×</Link>
+              <Link href={closeHref} className="drawerClose" aria-label="닫기">×</Link>
             </div>
 
             <div className="detailFacts">
@@ -88,6 +103,7 @@ export default async function OrdersPage({
               <div><span>연락처</span><strong>{detail.order.receiver_phone || "—"}</strong></div>
               <div><span>Account</span><strong>{detail.order.account_key}</strong></div>
             </div>
+
             <div className="addressBox">
               <span>배송지</span>
               <strong>{detail.order.shipping_address || "—"}</strong>
@@ -108,12 +124,14 @@ export default async function OrdersPage({
                         {row.status}
                       </span>
                     </div>
+
                     <div className="drawerMetaGrid">
                       <span>수량 <b>{row.quantity}</b></span>
                       <span>판매 <b>₩{won.format(row.amount_krw)}</b></span>
                       <span>보류 <b>{row.shipment_hold ? "YES" : "NO"}</b></span>
                       <span>Claim <b>{row.claim_blocked ? "BLOCKED" : "—"}</b></span>
                     </div>
+
                     {row.fulfillment ? (
                       <div className="drawerSubCard">
                         <span>Fulfillment</span>
@@ -125,15 +143,20 @@ export default async function OrdersPage({
                         </small>
                       </div>
                     ) : null}
+
                     {row.settlement ? (
                       <div className="drawerSubCard">
                         <span>실손익</span>
                         <strong className={row.settlement.net_profit_krw < 0 ? "dangerText" : ""}>
                           ₩{won.format(row.settlement.net_profit_krw)}
                         </strong>
-                        <small>매출 ₩{won.format(row.settlement.gross_revenue_krw)} · 비용 ₩{won.format(row.settlement.total_cost_krw)}</small>
+                        <small>
+                          매출 ₩{won.format(row.settlement.gross_revenue_krw)} ·
+                          비용 ₩{won.format(row.settlement.total_cost_krw)}
+                        </small>
                       </div>
                     ) : null}
+
                     {row.hold_reason ? <small className="dangerText">{row.hold_reason}</small> : null}
                   </article>
                 ))}
