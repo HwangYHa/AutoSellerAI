@@ -175,7 +175,10 @@ def _task_callable(task_type: str) -> Callable[[dict[str, Any]], Any]:
             from app.os.bridge import migrate_legacy_to_os
             return {
                 "orders": result,
-                "legacy_graph": reconcile_data_graph(fetch_remote_identities=True),
+                # Catalog sync owns expensive remote identity refresh. Order sync
+                # must stay lightweight and only reconcile identities already
+                # captured in the local graph.
+                "legacy_graph": reconcile_data_graph(fetch_remote_identities=False),
                 "bridge": migrate_legacy_to_os(),
             }
         return sync_orders
