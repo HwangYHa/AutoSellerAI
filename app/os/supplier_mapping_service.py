@@ -335,7 +335,11 @@ def link_supplier_candidate(
         raise LookupError("공급처 상품 상세를 조회하지 못했습니다.")
 
     catalog_item = _catalog_item_from_candidate(normalized)
-    result = ingest_supplier_catalog_item(catalog_item, product_id=int(target.id))
+    result = ingest_supplier_catalog_item(
+        catalog_item,
+        product_id=int(target.id),
+        update_product_fields=False,
+    )
     if not result.get("ok"):
         raise ValueError(str(result.get("error") or "공급상품 연결에 실패했습니다."))
 
