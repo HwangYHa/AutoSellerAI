@@ -287,7 +287,6 @@ def test_child_state_transition_resolves_non_default_tenant():
             slug=f"state-{token}",
             name="State tenant",
             status="active",
-            plan_code="test",
             settings_json="{}",
         )
         db.add(tenant)

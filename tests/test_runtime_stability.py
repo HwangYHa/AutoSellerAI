@@ -207,7 +207,6 @@ def test_recovery_can_be_scoped_to_one_tenant():
             slug=f"recovery-{uuid4().hex}",
             name="recovery isolation tenant",
             status="active",
-            plan_code="test",
             settings_json="{}",
         )
         db.add(other_tenant)

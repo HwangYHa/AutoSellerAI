@@ -97,7 +97,6 @@ def test_agent_conversation_is_tenant_isolated():
             slug=f"agent-{token}",
             name="Agent isolation tenant",
             status="active",
-            plan_code="test",
             settings_json="{}",
         )
         db.add(tenant)

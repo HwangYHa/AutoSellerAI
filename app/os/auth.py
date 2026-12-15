@@ -11,7 +11,6 @@ import bcrypt
 
 from app.db import get_db
 from app.os.saas_models import OSUser, OSUserSession, OSTenant
-from app.os.plans import require_resource_capacity
 from app.os.schema import ensure_os_schema
 
 
@@ -130,8 +129,6 @@ def create_user(
         raise ValueError(f"지원하지 않는 role입니다: {normalized_role}")
     if not normalized or "@" not in normalized:
         raise ValueError("올바른 이메일이 필요합니다.")
-
-    require_resource_capacity(tenant_id, "users", additional=1)
 
     with get_db() as db:
         duplicate = db.query(OSUser).filter(
@@ -348,10 +345,6 @@ def update_user_status(
         ).first()
         if row is None:
             raise LookupError("사용자를 찾을 수 없습니다.")
-
-        if normalized == "active" and row.status != "active":
-            # Count capacity before reactivating a disabled user.
-            require_resource_capacity(tenant_id, "users", additional=1)
 
         if normalized == "disabled":
             if actor_user_id is not None and int(row.id) == int(actor_user_id):

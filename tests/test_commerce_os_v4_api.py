@@ -41,7 +41,6 @@ def test_v4_products_are_tenant_isolated():
             slug=slug,
             name="API isolation tenant",
             status="active",
-            plan_code="test",
             settings_json="{}",
         )
         db.add(tenant)
