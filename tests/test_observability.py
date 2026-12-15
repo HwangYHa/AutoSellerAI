@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
+
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.observability import scrub_sentry_event
@@ -70,3 +73,46 @@ def test_v4_observability_status_is_privacy_safe():
     assert "sentry_enabled" in body
     assert "otel_enabled" in body
     assert "otel_endpoint_configured" in body
+
+
+def test_observability_initialization_failure_never_blocks_api_startup(monkeypatch):
+    import app.observability as observability
+
+    service = "pytest-fail-open"
+    observability._INITIALIZED_SERVICES.discard(service)
+    observability._SERVICE_STATE.pop(service, None)
+
+    monkeypatch.setattr(
+        observability,
+        "get_settings",
+        lambda: SimpleNamespace(
+            otel_service_name=service,
+            otel_exporter_otlp_endpoint="http://invalid-otel",
+            sentry_dsn="https://invalid-sentry",
+            sentry_traces_sample_rate=0.1,
+            otel_enabled=True,
+        ),
+    )
+    monkeypatch.setattr(
+        observability,
+        "_configure_sentry",
+        lambda _name: (_ for _ in ()).throw(RuntimeError("bad sentry config")),
+    )
+    monkeypatch.setattr(
+        observability,
+        "_configure_otel",
+        lambda _app, _name: (_ for _ in ()).throw(RuntimeError("bad otel config")),
+    )
+
+    app = FastAPI()
+    state = observability.install_fastapi_observability(app, service_name=service)
+
+    assert state.sentry_enabled is False
+    assert state.otel_enabled is False
+    assert service in observability._INITIALIZED_SERVICES
+
+    status = observability.observability_status(service)
+    assert status["sentry_enabled"] is False
+    assert status["sentry_requested"] is True
+    assert status["otel_enabled"] is False
+    assert status["otel_requested"] is True
