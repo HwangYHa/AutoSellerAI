@@ -170,7 +170,7 @@ def _task_callable(task_type: str) -> Callable[[dict[str, Any]], Any]:
         def sync_orders(payload: dict[str, Any]) -> Any:
             from app.pipeline import collect_platform_orders
             hours = max(1, int(payload.get("hours", 24)))
-            result = collect_platform_orders(hours_back=hours)
+            result = collect_platform_orders(hours_back=hours, raise_on_error=True)
             from app.services.data_graph import reconcile_data_graph
             from app.os.bridge import migrate_legacy_to_os
             return {
