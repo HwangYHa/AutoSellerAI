@@ -387,12 +387,29 @@ class CoupangUploader:
         raise_on_error: bool = False,
     ) -> list[dict]:
         from datetime import datetime, timedelta, timezone
-        now = datetime.now(timezone.utc)
-        from_dt = (now - timedelta(hours=hours_back)).strftime("%Y-%m-%dT%H:%M:%S")
-        to_dt = now.strftime("%Y-%m-%dT%H:%M:%S")
+        from urllib.parse import quote, urlencode
+
+        kst = timezone(timedelta(hours=9))
+        now = datetime.now(kst)
+        window_hours = min(max(1, int(hours_back)), 24)
+        start = now - timedelta(hours=window_hours)
+
+        def _fmt(value: datetime) -> str:
+            return value.isoformat(timespec="minutes")
+
+        query = urlencode(
+            [
+                ("createdAtFrom", _fmt(start)),
+                ("createdAtTo", _fmt(now)),
+                ("searchType", "timeFrame"),
+                ("status", str(status or "ACCEPT").strip().upper()),
+            ],
+            quote_via=quote,
+            safe=":",
+        )
         path = (
-            f"/v2/providers/openapi/apis/api/v4/vendors/{self._vendor_id}/ordersheets"
-            f"?createdAtFrom={from_dt}&createdAtTo={to_dt}&status={status}&perPage={limit}"
+            f"/v2/providers/openapi/apis/api/v5/vendors/{self._vendor_id}/ordersheets"
+            f"?{query}"
         )
         try:
             r = self._get(path)
@@ -415,7 +432,7 @@ class CoupangUploader:
                         "receiverPhone": receiver.get("phone1", "") or receiver.get("safeNumber", ""),
                         "shippingMessage": receiver.get("shippingMessage", ""), "orderedAt": sheet.get("orderedAt", ""),
                     })
-            return results
+            return results[:max(1, int(limit))]
         except Exception as exc:
             if raise_on_error:
                 raise
