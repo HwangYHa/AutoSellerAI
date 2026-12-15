@@ -432,7 +432,7 @@ class CoupangUploader:
                         "receiverPhone": receiver.get("phone1", "") or receiver.get("safeNumber", ""),
                         "shippingMessage": receiver.get("shippingMessage", ""), "orderedAt": sheet.get("orderedAt", ""),
                     })
-            return results
+            return results[:max(1, int(limit))]
         except Exception as exc:
             if raise_on_error:
                 raise
