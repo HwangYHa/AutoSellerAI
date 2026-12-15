@@ -24,7 +24,6 @@ const groups: NavGroup[] = [
       { label: "통합 상품", href: "/products" },
       { label: "가격·마진", href: "/pricing" },
       { label: "재고", href: "/inventory" },
-      { label: "AI 상품 최적화", href: "/ai" },
     ],
   },
   {
