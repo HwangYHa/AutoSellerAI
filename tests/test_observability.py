@@ -116,3 +116,37 @@ def test_observability_initialization_failure_never_blocks_api_startup(monkeypat
     assert status["sentry_requested"] is True
     assert status["otel_enabled"] is False
     assert status["otel_requested"] is True
+
+
+def test_sentry_sdk_v3_configuration_avoids_removed_options(monkeypatch):
+    import app.observability as observability
+    import sentry_sdk
+
+    captured = {}
+
+    monkeypatch.setattr(
+        observability,
+        "get_settings",
+        lambda: SimpleNamespace(
+            sentry_dsn="https://public@example.invalid/1",
+            env="production",
+            sentry_traces_sample_rate=0.2,
+            sentry_profiles_sample_rate=0.0,
+        ),
+    )
+    monkeypatch.setattr(sentry_sdk, "init", lambda **kwargs: captured.update(kwargs))
+    monkeypatch.setattr(sentry_sdk, "set_tag", lambda *args, **kwargs: None)
+
+    assert observability._configure_sentry("pytest-sentry-v3") is True
+    assert "send_default_pii" not in captured
+    assert "profiles_sample_rate" not in captured
+    assert captured["data_collection"]["user_info"] is False
+    assert captured["data_collection"]["http_bodies"] == []
+    assert captured["data_collection"]["gen_ai"] == {"inputs": False, "outputs": False}
+    assert captured["data_collection"]["stack_frame_variables"]["mode"] == "denylist"
+
+
+def test_background_capture_uses_sentry_v3_scope_api():
+    source = __import__("pathlib").Path("app/observability.py").read_text(encoding="utf-8")
+    assert "sentry_sdk.push_scope()" not in source
+    assert "sentry_sdk.new_scope()" in source

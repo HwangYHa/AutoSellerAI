@@ -152,17 +152,49 @@ def _configure_sentry(service_name: str) -> bool:
     import sentry_sdk
     from sentry_sdk.integrations.fastapi import FastApiIntegration
 
-    sentry_sdk.init(
-        dsn=dsn,
-        environment=str(settings.env or "local"),
-        release=str(os.getenv("APP_RELEASE", "") or "") or None,
-        integrations=[FastApiIntegration()],
-        send_default_pii=False,
-        traces_sample_rate=_clamp_rate(settings.sentry_traces_sample_rate),
-        profiles_sample_rate=_clamp_rate(settings.sentry_profiles_sample_rate),
-        before_send=scrub_sentry_event,
-        server_name=service_name,
-    )
+    data_collection = {
+        "user_info": False,
+        "http_bodies": [],
+        "graphql": {"document": False, "variables": False},
+        "gen_ai": {"inputs": False, "outputs": False},
+        "mcp": {"inputs": False, "outputs": False},
+        "database_query_data": False,
+        "queues": False,
+        "stack_frame_variables": {
+            "mode": "denylist",
+            "terms": ["password", "secret", "token", "authorization", "cookie", "api_key"],
+        },
+        "http_headers": {
+            "request": {
+                "mode": "denylist",
+                "terms": ["forwarded", "-ip", "remote-", "via", "-user"],
+            },
+        },
+        "cookies": {
+            "mode": "denylist",
+            "terms": ["forwarded", "-ip", "remote-", "via", "-user"],
+        },
+        "url_query_params": {
+            "mode": "denylist",
+            "terms": ["forwarded", "-ip", "remote-", "via", "-user"],
+        },
+    }
+    init_options: dict[str, Any] = {
+        "dsn": dsn,
+        "environment": str(settings.env or "local"),
+        "release": str(os.getenv("APP_RELEASE", "") or "") or None,
+        "integrations": [FastApiIntegration()],
+        "data_collection": data_collection,
+        "traces_sample_rate": _clamp_rate(settings.sentry_traces_sample_rate),
+        "before_send": scrub_sentry_event,
+        "server_name": service_name,
+    }
+    profile_rate = _clamp_rate(settings.sentry_profiles_sample_rate)
+    if profile_rate > 0:
+        init_options["profile_session_sample_rate"] = profile_rate
+        init_options["profile_lifecycle"] = "trace"
+
+    sentry_sdk.init(**init_options)
     sentry_sdk.set_tag("service", service_name)
     return True
 
@@ -280,7 +312,7 @@ def capture_exception(
 
         import sentry_sdk
 
-        with sentry_sdk.push_scope() as scope:
+        with sentry_sdk.new_scope() as scope:
             scope.set_tag("request_id", current_request_id() or "background")
             scope.set_tag("service", service_name)
             for key, value in (tags or {}).items():

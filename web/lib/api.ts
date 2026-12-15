@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 
 const baseUrl =
@@ -73,6 +74,9 @@ export async function commerceGet<T>(path: string): Promise<T> {
     headers,
     cache: "no-store",
   });
+  if (response.status === 401) {
+    redirect("/login");
+  }
   if (!response.ok) {
     const detail = await response.text();
     throw new Error(`Commerce API ${response.status}: ${detail.slice(0, 300)}`);
