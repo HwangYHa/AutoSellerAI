@@ -74,6 +74,16 @@ def test_strict_production_readiness_passes_when_critical_requirements_are_met(m
             lambda service_name: {"sentry_enabled": True, "otel_enabled": False},
         )
         monkeypatch.setattr(
+            "app.os.release_readiness.pii_protection_status",
+            lambda: {
+                "key_configured": True,
+                "rows": 1,
+                "plaintext_values": 0,
+                "encrypted_values": 5,
+                "empty_values": 0,
+            },
+        )
+        monkeypatch.setattr(
             "app.os.release_readiness.get_settings",
             lambda: SimpleNamespace(
                 env="production",
@@ -122,6 +132,16 @@ def test_strict_production_readiness_reports_security_and_runtime_blockers(monke
             lambda service_name: {"sentry_enabled": False, "otel_enabled": False},
         )
         monkeypatch.setattr(
+            "app.os.release_readiness.pii_protection_status",
+            lambda: {
+                "key_configured": False,
+                "rows": 1,
+                "plaintext_values": 5,
+                "encrypted_values": 0,
+                "empty_values": 0,
+            },
+        )
+        monkeypatch.setattr(
             "app.os.release_readiness.get_settings",
             lambda: SimpleNamespace(
                 env="local",
@@ -148,6 +168,8 @@ def test_strict_production_readiness_reports_security_and_runtime_blockers(monke
             "postgres_password",
             "marketplace_integration",
             "supplier_integration",
+            "pii_encryption_key",
+            "pii_plaintext_migration",
         } <= keys
     finally:
         _cleanup(user_id)
