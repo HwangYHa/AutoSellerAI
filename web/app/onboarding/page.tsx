@@ -4,7 +4,6 @@ import {
   type AuthMe,
   type AutomationBoard,
   type IntegrationBoard,
-  type PlanSnapshot,
   type ReleaseReadiness,
   type RuntimeHealth,
 } from "@/lib/api";
@@ -19,9 +18,8 @@ type Step = {
 };
 
 export default async function OnboardingPage() {
-  const [me, plan, integrations, runtime, automation, readiness] = await Promise.all([
+  const [me, integrations, runtime, automation, readiness] = await Promise.all([
     commerceGet<AuthMe>("/auth/me"),
-    commerceGet<PlanSnapshot>("/billing/plan"),
     commerceGet<IntegrationBoard>("/integrations"),
     commerceGet<RuntimeHealth>("/operations/runtime"),
     commerceGet<AutomationBoard>("/automation"),
@@ -33,14 +31,6 @@ export default async function OnboardingPage() {
       key: "account",
       title: "계정·Tenant 확인",
       detail: `${me.email} · ${me.role} · Tenant ${me.tenant_id}`,
-      done: true,
-      required: true,
-      href: "/account",
-    },
-    {
-      key: "plan",
-      title: "SaaS Plan 확인",
-      detail: `${plan.label} · 사용자 ${plan.resources.users.used}/${plan.resources.users.limit ?? "∞"}`,
       done: true,
       required: true,
       href: "/account",
