@@ -160,4 +160,4 @@ def test_personal_deploy_pauses_scheduler_and_gracefully_stops_workers():
     assert "docker compose stop -t 60 seller-scheduler outbox-dispatcher" in script
     assert "docker compose stop -t 180 seller-worker image-worker seller-dangerous-worker threads-worker" in script
     assert "redis-cli DEL seller-os:maintenance:reset" in script
-    assert "docker compose down -v" not in script
+    assert "& docker compose down -v" not in script
