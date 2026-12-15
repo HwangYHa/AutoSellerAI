@@ -29,6 +29,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
 from app.os.saas_models import DEFAULT_TENANT_ID
+from app.security.data_protection import EncryptedText
 
 
 def _utcnow() -> datetime:
@@ -205,11 +206,11 @@ class OSSalesOrder(Base):
     external_order_id: Mapped[str] = mapped_column(String(220), index=True)
     status: Mapped[str] = mapped_column(String(30), default="new", index=True)
     # new | exception | ready_to_fulfill | fulfilling | shipped | completed | cancelled
-    buyer_name: Mapped[str] = mapped_column(String(120), default="")
-    receiver_name: Mapped[str] = mapped_column(String(120), default="")
-    receiver_phone: Mapped[str] = mapped_column(String(80), default="")
-    shipping_address: Mapped[str] = mapped_column(Text, default="")
-    shipping_message: Mapped[str] = mapped_column(String(400), default="")
+    buyer_name: Mapped[str] = mapped_column(EncryptedText(), default="")
+    receiver_name: Mapped[str] = mapped_column(EncryptedText(), default="")
+    receiver_phone: Mapped[str] = mapped_column(EncryptedText(), default="")
+    shipping_address: Mapped[str] = mapped_column(EncryptedText(), default="")
+    shipping_message: Mapped[str] = mapped_column(EncryptedText(), default="")
     ordered_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)

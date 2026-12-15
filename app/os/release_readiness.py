@@ -13,6 +13,7 @@ from app.config import get_settings
 from app.db import get_db
 from app.observability import observability_status
 from app.os.control_center_read_model import integration_board
+from app.os.pii_protection import pii_protection_status
 from app.os.runtime_health import get_runtime_health
 from app.os.saas_models import OSUser
 
@@ -60,6 +61,7 @@ def get_production_readiness(
     runtime = get_runtime_health()
     integrations = integration_board(int(tenant_id))
     obs = observability_status("autoseller-api")
+    pii = pii_protection_status()
 
     with get_db() as db:
         owners = db.query(OSUser).filter(
@@ -144,6 +146,39 @@ def get_production_readiness(
         blocking=strict_mode and not secret_ok,
         detail="configured" if secret_key else "missing",
         remediation="32자 이상의 무작위 SECRET_KEY를 Secret Manager에서 주입하세요.",
+    )
+
+    pii_key_ok = bool(pii.get("key_configured"))
+    _check(
+        rows,
+        key="pii_encryption_key",
+        label="PII data encryption key",
+        status="pass" if pii_key_ok else ("fail" if strict_mode else "warn"),
+        blocking=strict_mode and not pii_key_ok,
+        detail="configured" if pii_key_ok else "missing",
+        remediation=(
+            "scripts/generate_data_key.py로 256-bit 키를 생성하고 "
+            "AUTOSELLER_DATA_ENCRYPTION_KEY 또는 AUTOSELLER_DATA_ENCRYPTION_KEY_FILE로 주입하세요."
+        ),
+    )
+
+    plaintext_pii = int(pii.get("plaintext_values") or 0)
+    pii_data_ok = plaintext_pii == 0
+    _check(
+        rows,
+        key="pii_plaintext_migration",
+        label="Canonical order PII encrypted at rest",
+        status="pass" if pii_data_ok else ("fail" if strict_mode else "warn"),
+        blocking=strict_mode and not pii_data_ok,
+        detail=(
+            f"plaintext={plaintext_pii}, "
+            f"encrypted={int(pii.get('encrypted_values') or 0)}, "
+            f"rows={int(pii.get('rows') or 0)}"
+        ),
+        remediation=(
+            "alembic upgrade head 후 scripts/encrypt_order_pii.py --dry-run, "
+            "실행, --verify 순서로 기존 주문 PII를 암호화하세요."
+        ),
     )
 
     cookie_secure = _truthy(os.getenv("AUTOSELLER_COOKIE_SECURE", "false"))
