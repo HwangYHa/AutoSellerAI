@@ -1115,3 +1115,7 @@ td strong { color: #f1f4f8; }
     justify-content: space-between;
   }
 }
+
+@media (min-width: 761px) {
+  .appFrame { grid-template-columns: 260px minmax(0, 1fr); }
+}
