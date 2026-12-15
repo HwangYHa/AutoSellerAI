@@ -13,6 +13,8 @@ from functools import lru_cache
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from sqlalchemy.types import Text, TypeDecorator
 
+from app.security.secrets import resolve_secret
+
 
 PREFIX = "enc:v1:"
 _AAD = b"AutoSellerAI:PII:v1"
@@ -37,7 +39,7 @@ def _decode_key(raw: str) -> bytes:
 
 @lru_cache(maxsize=1)
 def encryption_key() -> bytes | None:
-    raw = os.getenv("AUTOSELLER_DATA_ENCRYPTION_KEY", "").strip()
+    raw = resolve_secret("AUTOSELLER_DATA_ENCRYPTION_KEY", "").strip()
     if not raw:
         return None
     return _decode_key(raw)
