@@ -1,0 +1,351 @@
+"use client";
+
+import Link from "next/link";
+import { useMemo, useState } from "react";
+
+import type { OrderRow } from "@/lib/api";
+import { bulkHoldOrders, bulkReleaseOrders } from "./actions";
+
+const won = new Intl.NumberFormat("ko-KR");
+
+type QueryState = {
+  keyword: string;
+  status: string;
+  platform: string;
+  offset: number;
+  limit: number;
+};
+
+function csvCell(value: unknown) {
+  const text = String(value ?? "");
+  return `"${text.replaceAll('"', '""')}"`;
+}
+
+function buildQuery(query: QueryState, patch: Partial<QueryState> & { selected?: number | null }) {
+  const params = new URLSearchParams();
+  const merged = { ...query, ...patch };
+  if (merged.keyword) params.set("keyword", merged.keyword);
+  if (merged.status) params.set("status", merged.status);
+  if (merged.platform) params.set("platform", merged.platform);
+  if (merged.offset > 0) params.set("offset", String(merged.offset));
+  if (merged.limit !== 100) params.set("limit", String(merged.limit));
+  if (patch.selected) params.set("selected", String(patch.selected));
+  const value = params.toString();
+  return value ? `/orders?${value}` : "/orders";
+}
+
+export function OrderWorkspace({
+  items,
+  query,
+  notice,
+  error,
+}: {
+  items: OrderRow[];
+  query: QueryState;
+  notice: string;
+  error: string;
+}) {
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const selectedRows = useMemo(
+    () => items.filter((row) => selected.has(row.id)),
+    [items, selected],
+  );
+  const selectedItemIds = useMemo(
+    () => Array.from(new Set(selectedRows.flatMap((row) => row.order_item_ids))),
+    [selectedRows],
+  );
+  const allSelected = items.length > 0 && selected.size === items.length;
+  const returnTo = buildQuery(query, {});
+
+  function toggle(id: number) {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleAll() {
+    setSelected(allSelected ? new Set() : new Set(items.map((row) => row.id)));
+  }
+
+  function exportCsv() {
+    if (!selectedRows.length) return;
+    const header = [
+      "채널",
+      "주문번호",
+      "상품",
+      "수취인",
+      "상품수",
+      "판매금액",
+      "공급처",
+      "발주상태",
+      "송장대기",
+      "배송보류",
+      "Claim보호",
+      "예외",
+      "주문상태",
+      "주문일시",
+    ];
+    const lines = [
+      header.map(csvCell).join(","),
+      ...selectedRows.map((row) =>
+        [
+          row.platform,
+          row.external_order_id,
+          row.product_names.join(" | "),
+          row.receiver_name,
+          row.item_count,
+          row.amount_krw,
+          row.supplier_codes.join("|"),
+          row.fulfillment_states.join("|"),
+          row.tracking_wait_count,
+          row.shipment_hold_count,
+          row.claim_blocked_count,
+          row.exception_count,
+          row.status,
+          row.ordered_at,
+        ]
+          .map(csvCell)
+          .join(","),
+      ),
+    ];
+    const blob = new Blob(["\uFEFF" + lines.join("\n")], {
+      type: "text/csv;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `autoseller-orders-${new Date().toISOString().slice(0, 10)}.csv`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  }
+
+  const statuses = [
+    ["", "전체"],
+    ["new", "신규"],
+    ["exception", "오류"],
+    ["ready_to_fulfill", "발주 대기"],
+    ["fulfilling", "처리중"],
+    ["shipped", "배송중"],
+    ["completed", "완료"],
+    ["cancelled", "취소"],
+  ];
+
+  return (
+    <>
+      {notice ? <div className="noticeBanner">{notice}</div> : null}
+      {error ? <div className="errorBanner">{error}</div> : null}
+
+      <section className="workspaceToolbar panel">
+        <form className="workspaceSearch" action="/orders" method="get">
+          <div className="searchField">
+            <span>⌕</span>
+            <input
+              name="keyword"
+              defaultValue={query.keyword}
+              placeholder="주문번호 · 상품명 검색"
+            />
+          </div>
+          <select name="platform" defaultValue={query.platform}>
+            <option value="">전체 채널</option>
+            <option value="coupang">쿠팡</option>
+            <option value="smartstore">스마트스토어</option>
+          </select>
+          <input type="hidden" name="status" value={query.status} />
+          <input type="hidden" name="limit" value={query.limit} />
+          <button className="primaryButton" type="submit">검색</button>
+          <Link className="ghostButton" href="/orders">초기화</Link>
+        </form>
+
+        <div className="statusTabs" aria-label="주문 상태 필터">
+          {statuses.map(([value, label]) => (
+            <Link
+              key={value || "all"}
+              className={`statusTab ${query.status === value ? "statusTabActive" : ""}`}
+              href={buildQuery(query, { status: value, offset: 0 })}
+            >
+              {label}
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      {selected.size ? (
+        <form action={bulkHoldOrders} className="selectionActionBar orderSelectionBar">
+          <input type="hidden" name="return_to" value={returnTo} />
+          {selectedItemIds.map((id) => (
+            <input key={id} type="hidden" name="order_item_ids" value={id} />
+          ))}
+          <div className="selectionSummary">
+            <strong>{selected.size}개 주문 · {selectedItemIds.length}개 품목 선택</strong>
+            <span>배송 보류는 내부 운영 상태만 변경하며 Claim 보호는 해제하지 않습니다.</span>
+          </div>
+          <input
+            className="bulkReason orderBulkReason"
+            name="reason"
+            placeholder="보류 사유 (예: 주소 확인, 고객 요청)"
+            maxLength={500}
+          />
+          <div className="selectionActions">
+            <button className="dangerButton" type="submit">
+              배송 보류
+            </button>
+            <button className="ghostButton" type="submit" formAction={bulkReleaseOrders}>
+              보류 해제
+            </button>
+            <button className="ghostButton" type="button" onClick={exportCsv}>
+              CSV 내보내기
+            </button>
+            <button
+              className="ghostButton"
+              type="button"
+              onClick={() => setSelected(new Set())}
+            >
+              선택 해제
+            </button>
+          </div>
+        </form>
+      ) : null}
+
+      <section className="panel tablePanel orderWorkspaceTable">
+        <div className="panelHead">
+          <div>
+            <span className="eyebrow">OMS · ORDER OPERATIONS</span>
+            <h2>주문 운영 원장</h2>
+          </div>
+          <div className="tableHeadMeta">
+            <span>현재 페이지 {items.length}건</span>
+            <span>offset {query.offset}</span>
+          </div>
+        </div>
+
+        <div className="tableWrap">
+          <table>
+            <thead>
+              <tr>
+                <th className="checkCell">
+                  <input
+                    className="rowCheckbox"
+                    type="checkbox"
+                    checked={allSelected}
+                    onChange={toggleAll}
+                    aria-label="현재 페이지 전체 선택"
+                  />
+                </th>
+                <th>채널 / 주문</th>
+                <th>상품</th>
+                <th>수취인</th>
+                <th>금액</th>
+                <th>공급처 / 발주</th>
+                <th>송장</th>
+                <th>보류 / Claim</th>
+                <th>예외</th>
+                <th>상태</th>
+                <th>주문일시</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((row) => {
+                const checked = selected.has(row.id);
+                return (
+                  <tr key={row.id} className={checked ? "bulkSelectedRow" : ""}>
+                    <td className="checkCell">
+                      <input
+                        className="rowCheckbox"
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggle(row.id)}
+                        aria-label={`주문 ${row.external_order_id} 선택`}
+                      />
+                    </td>
+                    <td>
+                      <Link
+                        className="rowLink"
+                        href={buildQuery(query, { selected: row.id })}
+                      >
+                        <strong>{row.platform}</strong>
+                        <small className="cellSub mono">{row.external_order_id}</small>
+                      </Link>
+                    </td>
+                    <td className="orderProductsCell">
+                      <strong>{row.product_names[0] || "상품명 미확인"}</strong>
+                      {row.product_names.slice(1).map((name) => (
+                        <small className="cellSub" key={name}>{name}</small>
+                      ))}
+                      {row.item_count > row.product_names.length ? (
+                        <small className="cellSub">외 {row.item_count - row.product_names.length}개 품목</small>
+                      ) : null}
+                    </td>
+                    <td>{row.receiver_name || "—"}</td>
+                    <td>₩{won.format(row.amount_krw)}</td>
+                    <td>
+                      <div className="channelPills">
+                        {row.supplier_codes.length
+                          ? row.supplier_codes.map((supplier) => (
+                              <span className="channelPill" key={supplier}>{supplier}</span>
+                            ))
+                          : <span className="muted">공급처 미지정</span>}
+                      </div>
+                      <small className="cellSub">
+                        {row.fulfillment_states.length
+                          ? row.fulfillment_states.join(" · ")
+                          : "발주 미생성"}
+                      </small>
+                    </td>
+                    <td>
+                      <span className={row.tracking_wait_count ? "riskPill" : "statePill"}>
+                        {row.tracking_wait_count ? `${row.tracking_wait_count}건 대기` : "정상"}
+                      </span>
+                    </td>
+                    <td>
+                      <span className={row.shipment_hold_count ? "riskPill" : "statePill"}>
+                        Hold {row.shipment_hold_count}
+                      </span>
+                      <small className={row.claim_blocked_count ? "cellSub dangerText" : "cellSub"}>
+                        Claim {row.claim_blocked_count}
+                      </small>
+                    </td>
+                    <td className={row.exception_count ? "dangerText" : ""}>
+                      {row.exception_count}
+                    </td>
+                    <td><span className={row.status === "exception" ? "riskPill" : "statePill"}>{row.status}</span></td>
+                    <td className="mono">{new Date(row.ordered_at).toLocaleString("ko-KR")}</td>
+                  </tr>
+                );
+              })}
+              {!items.length ? (
+                <tr>
+                  <td className="emptyCell" colSpan={11}>
+                    조건에 맞는 주문이 없습니다.
+                  </td>
+                </tr>
+              ) : null}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="tablePager">
+          <Link
+            className={`ghostButton ${query.offset <= 0 ? "disabledButton" : ""}`}
+            aria-disabled={query.offset <= 0}
+            href={buildQuery(query, { offset: Math.max(0, query.offset - query.limit) })}
+          >
+            ← 이전
+          </Link>
+          <span>
+            {query.offset + 1}–{query.offset + items.length}
+          </span>
+          <Link
+            className={`ghostButton ${items.length < query.limit ? "disabledButton" : ""}`}
+            aria-disabled={items.length < query.limit}
+            href={buildQuery(query, { offset: query.offset + query.limit })}
+          >
+            다음 →
+          </Link>
+        </div>
+      </section>
+    </>
+  );
+}
