@@ -38,6 +38,7 @@ from app.os.commands import COMMAND_ROUTES, stage_command
 from app.os.commerce_ops import set_shipment_hold
 from app.os.models import OSApprovalRequest
 from app.os.product_bulk import create_bulk_price_proposals
+from app.os.supplier_mapping_read_model import supplier_mapping_board
 from app.os.live_ops_read_model import fulfillment_board, inventory_board, pricing_board, settlement_board
 from app.os.roadmap import get_roadmap
 from app.os.release_readiness import get_production_readiness
@@ -347,6 +348,23 @@ def bulk_product_price_proposals(
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/product-mapping")
+def get_product_mapping(
+    status: str = "",
+    keyword: str = "",
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    tid: int = Depends(tenant_id),
+) -> dict[str, Any]:
+    return supplier_mapping_board(
+        tid,
+        status=status,
+        keyword=keyword,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.get("/products/{product_id}")
