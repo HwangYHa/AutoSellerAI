@@ -378,7 +378,14 @@ class CoupangUploader:
         except Exception:
             return "확인불가"
 
-    def get_orders(self, status: str = "ACCEPT", hours_back: int = 2, limit: int = 100) -> list[dict]:
+    def get_orders(
+        self,
+        status: str = "ACCEPT",
+        hours_back: int = 2,
+        limit: int = 100,
+        *,
+        raise_on_error: bool = False,
+    ) -> list[dict]:
         from datetime import datetime, timedelta, timezone
         now = datetime.now(timezone.utc)
         from_dt = (now - timedelta(hours=hours_back)).strftime("%Y-%m-%dT%H:%M:%S")
@@ -389,24 +396,31 @@ class CoupangUploader:
         )
         try:
             r = self._get(path)
-            if r.status_code == 200:
-                data = r.json(); sheets = data.get("data", []) or []; results = []
-                for sheet in (sheets if isinstance(sheets, list) else []):
-                    order_id = str(sheet.get("orderId", "")); buyer = sheet.get("buyer", {}) or {}; receiver = sheet.get("receiver", {}) or {}
-                    for item in sheet.get("orderItems", []):
-                        results.append({
-                            "orderId": order_id, "orderItemId": str(item.get("orderItemId", "")), "vendorItemId": str(item.get("vendorItemId", "")),
-                            "productName": item.get("productName", ""), "quantity": int(item.get("shippingCount", 1)), "salesPrice": float(item.get("salesPrice", 0)),
-                            "buyerName": buyer.get("name", ""), "receiverName": receiver.get("name", ""),
-                            "receiverAddr": (receiver.get("addr1", "") + " " + receiver.get("addr2", "")).strip(),
-                            "receiverPhone": receiver.get("phone1", "") or receiver.get("safeNumber", ""),
-                            "shippingMessage": receiver.get("shippingMessage", ""), "orderedAt": sheet.get("orderedAt", ""),
-                        })
-                return results
-            logger.warning("쿠팡 주문 수집 HTTP %s: %s", r.status_code, r.text[:200])
+            if r.status_code != 200:
+                message = f"쿠팡 주문 수집 HTTP {r.status_code}: {r.text[:300]}"
+                if raise_on_error:
+                    raise ValueError(message)
+                logger.warning("%s", message)
+                return []
+
+            data = r.json(); sheets = data.get("data", []) or []; results = []
+            for sheet in (sheets if isinstance(sheets, list) else []):
+                order_id = str(sheet.get("orderId", "")); buyer = sheet.get("buyer", {}) or {}; receiver = sheet.get("receiver", {}) or {}
+                for item in sheet.get("orderItems", []):
+                    results.append({
+                        "orderId": order_id, "orderItemId": str(item.get("orderItemId", "")), "vendorItemId": str(item.get("vendorItemId", "")),
+                        "productName": item.get("productName", ""), "quantity": int(item.get("shippingCount", 1)), "salesPrice": float(item.get("salesPrice", 0)),
+                        "buyerName": buyer.get("name", ""), "receiverName": receiver.get("name", ""),
+                        "receiverAddr": (receiver.get("addr1", "") + " " + receiver.get("addr2", "")).strip(),
+                        "receiverPhone": receiver.get("phone1", "") or receiver.get("safeNumber", ""),
+                        "shippingMessage": receiver.get("shippingMessage", ""), "orderedAt": sheet.get("orderedAt", ""),
+                    })
+            return results
         except Exception as exc:
+            if raise_on_error:
+                raise
             logger.error("쿠팡 주문 수집 실패: %s", exc)
-        return []
+            return []
 
     def register_shipment(self, order_id: str, order_item_id: str, delivery_company: str, invoice_number: str) -> dict:
         path = f"/v2/providers/openapi/apis/api/v4/vendors/{self._vendor_id}/orders/{order_id}/orderItems/{order_item_id}/shipments"
