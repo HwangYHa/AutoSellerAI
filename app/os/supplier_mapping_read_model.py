@@ -13,7 +13,12 @@ from app.os.schema import ensure_os_schema
 
 def _is_placeholder_supplier(code: str) -> bool:
     token = str(code or "").strip().lower()
-    return token.endswith("_import") or token.startswith("market_clone_")
+    return (
+        token.endswith("_import")
+        or token.startswith("coupang_import")
+        or token.startswith("smartstore_import")
+        or token.startswith("market_clone_")
+    )
 
 
 def supplier_mapping_board(
@@ -55,6 +60,9 @@ def supplier_mapping_board(
                     "no_offer": 0,
                 },
                 "items": [],
+                "count": 0,
+                "limit": max(1, min(int(limit), 500)),
+                "offset": max(0, int(offset)),
             }
 
         listings = (
