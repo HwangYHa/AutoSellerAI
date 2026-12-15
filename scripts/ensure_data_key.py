@@ -18,23 +18,27 @@ def _run_capture(args: list[str]) -> str:
 
 
 def _encrypted_value_count() -> int:
-    exists = _run_capture([
-        "docker", "compose", "exec", "-T", "postgres",
-        "psql", "-U", "autoseller", "-d", "autoseller", "-tAc",
-        "SELECT to_regclass('public.os_sales_orders') IS NOT NULL",
-    ]).lower()
-    if exists not in {"t", "true", "1"}:
-        return 0
-    sql = (
-        "SELECT COUNT(*) FROM os_sales_orders WHERE "
-        "buyer_name LIKE 'enc:v1:%' OR receiver_name LIKE 'enc:v1:%' OR "
-        "receiver_phone LIKE 'enc:v1:%' OR shipping_address LIKE 'enc:v1:%' OR "
-        "shipping_message LIKE 'enc:v1:%'"
-    )
-    return int(_run_capture([
-        "docker", "compose", "exec", "-T", "postgres",
-        "psql", "-U", "autoseller", "-d", "autoseller", "-tAc", sql,
-    ]) or 0)
+    """Count rows containing ciphertext across canonical and legacy order tables."""
+    total = 0
+    for table_name in ("os_sales_orders", "platform_orders"):
+        exists = _run_capture([
+            "docker", "compose", "exec", "-T", "postgres",
+            "psql", "-U", "autoseller", "-d", "autoseller", "-tAc",
+            f"SELECT to_regclass('public.{table_name}') IS NOT NULL",
+        ]).lower()
+        if exists not in {"t", "true", "1"}:
+            continue
+        sql = (
+            f"SELECT COUNT(*) FROM {table_name} WHERE "
+            "buyer_name LIKE 'enc:v1:%' OR receiver_name LIKE 'enc:v1:%' OR "
+            "receiver_phone LIKE 'enc:v1:%' OR shipping_address LIKE 'enc:v1:%' OR "
+            "shipping_message LIKE 'enc:v1:%'"
+        )
+        total += int(_run_capture([
+            "docker", "compose", "exec", "-T", "postgres",
+            "psql", "-U", "autoseller", "-d", "autoseller", "-tAc", sql,
+        ]) or 0)
+    return total
 
 
 def ensure(env_path: Path) -> dict:
