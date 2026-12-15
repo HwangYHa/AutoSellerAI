@@ -128,7 +128,14 @@ export type OrderRow = {
   status: string;
   receiver_name: string;
   item_count: number;
+  order_item_ids: number[];
+  product_names: string[];
   exception_count: number;
+  shipment_hold_count: number;
+  claim_blocked_count: number;
+  tracking_wait_count: number;
+  supplier_codes: string[];
+  fulfillment_states: string[];
   amount_krw: number;
   ordered_at: string;
 };
