@@ -151,6 +151,70 @@ export type SupplierMappingBoard = {
   offset: number;
 };
 
+export type SupplierCandidateSearch = {
+  ok: boolean;
+  product: {
+    id: number;
+    sku: string;
+    name: string;
+    brand: string;
+    category: string;
+  };
+  keyword: string;
+  supplier_code: string;
+  sources: Array<{
+    supplier_code: string;
+    available: boolean;
+    count: number;
+    error: string;
+  }>;
+  items: Array<{
+    supplier_code: string;
+    supplier_product_id: string;
+    name: string;
+    source_url: string;
+    supply_price_krw: number;
+    stock_qty: number | null;
+    shipping_fee_krw: number | null;
+    moq: number | null;
+    category: string;
+    brand: string;
+    origin: string;
+    image_url: string;
+    option_groups: number;
+    similarity: number;
+    evidence: {
+      price_known: boolean;
+      stock_known: boolean;
+      stock_qty: number | null;
+      shipping_fee_known: boolean;
+      shipping_fee_krw: number | null;
+      moq_known: boolean;
+      moq: number | null;
+      variant_identity_verified: boolean;
+    };
+    ready_after_link: boolean;
+  }>;
+  count: number;
+  marketplace_mutations_performed: number;
+  supplier_mutations_performed: number;
+};
+
+export type SupplierLinkResult = {
+  ok: boolean;
+  product_id: number;
+  supplier_code: string;
+  supplier_product_id: string;
+  offer_ids: number[];
+  verification_ids: number[];
+  dropship_order_ready: boolean;
+  verification: Record<string, boolean>;
+  data_quality_errors: string[];
+  compliance_unknowns: string[];
+  marketplace_mutations_performed: number;
+  supplier_mutations_performed: number;
+};
+
 export type OrderRow = {
   id: number;
   platform: string;
