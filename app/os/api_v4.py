@@ -348,8 +348,6 @@ def bulk_order_shipment_hold(
     tid: int = Depends(tenant_id),
     actor: AuthActor = Depends(require_permission("operate")),
 ) -> dict[str, Any]:
-    try:
-        require_feature(tid, "bulk_operations")
     return set_shipment_hold(
         body.order_item_ids,
         hold=body.hold,
