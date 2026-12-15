@@ -275,39 +275,137 @@ class SmartStoreUploader:
             return None
         return {"optionCombinationSortType": "CREATE", "optionCombinationGroupNames": groups, "optionCombinations": combinations, "useStockManagement": True}
 
-    def get_orders(self, from_date: str = "", to_date: str = "", pay_status: str = "PAYMENT_DONE", limit: int = 100) -> list[dict]:
+    @staticmethod
+    def _normalize_order_datetime(value: str, *, end_of_day: bool = False) -> str:
+        raw = str(value or "").strip()
+        if len(raw) == 8 and raw.isdigit():
+            from datetime import datetime, timezone, timedelta
+            parsed = datetime.strptime(raw, "%Y%m%d")
+            if end_of_day:
+                parsed = parsed.replace(hour=23, minute=59, second=59, microsecond=999000)
+            kst = timezone(timedelta(hours=9))
+            return parsed.replace(tzinfo=kst).isoformat(timespec="milliseconds")
+        return raw
+
+    def get_orders(
+        self,
+        from_date: str = "",
+        to_date: str = "",
+        pay_status: str = "PAYMENT_DONE",
+        limit: int = 100,
+        *,
+        raise_on_error: bool = False,
+    ) -> list[dict]:
         if not from_date or not to_date:
-            from datetime import datetime, timedelta
-            now = datetime.now(); from_date = (now - timedelta(days=2)).strftime("%Y%m%d"); to_date = now.strftime("%Y%m%d")
+            from datetime import datetime, timedelta, timezone
+            kst = timezone(timedelta(hours=9))
+            now = datetime.now(kst)
+            from_date = (now - timedelta(hours=24)).isoformat(timespec="milliseconds")
+            to_date = now.isoformat(timespec="milliseconds")
+        else:
+            from_date = self._normalize_order_datetime(from_date)
+            to_date = self._normalize_order_datetime(to_date, end_of_day=True)
+
         self._ensure_token()
-        params = {"dispatchFrom": from_date, "dispatchTo": to_date, "paymentDateType": "PAY_DATE", "payStatus": pay_status, "page": 1, "size": limit}
+        status_map = {
+            "PAYMENT_DONE": "PAYED",
+            "PAYED": "PAYED",
+        }
+        params = {
+            "from": from_date,
+            "to": to_date,
+            "rangeType": "PAYED_DATETIME",
+            "page": 1,
+            "pageSize": max(1, min(int(limit), 300)),
+            "quantityClaimCompatibility": "true",
+        }
+        normalized_status = status_map.get(str(pay_status or "").strip().upper())
+        if normalized_status:
+            params["productOrderStatuses"] = normalized_status
+
         try:
-            r = httpx.get(f"{API}/v1/pay-order/vendor/orders", params=params, headers=self._headers(), timeout=20)
-            if r.status_code == 200:
-                data = r.json(); orders_raw = data.get("data", {}).get("contents", []) or data.get("contents", []); results = []
-                for order in (orders_raw if isinstance(orders_raw, list) else []):
-                    order_id = str(order.get("orderId", ""))
-                    for po in order.get("productOrders", []):
-                        results.append({
-                            "orderId": order_id, "productOrderId": str(po.get("productOrderId", "")),
-                            "originProductNo": str(po.get("product", {}).get("originProductNo", "")), "productName": po.get("product", {}).get("name", ""),
-                            "quantity": int(po.get("quantity", 1)), "unitPrice": float(po.get("unitPrice", 0)),
-                            "buyerName": order.get("orderer", {}).get("name", ""), "receiverName": order.get("deliveryAddress", {}).get("name", ""),
-                            "receiverAddr": (order.get("deliveryAddress", {}).get("roadAddress", "") + " " + order.get("deliveryAddress", {}).get("detailAddress", "")).strip(),
-                            "receiverPhone": order.get("deliveryAddress", {}).get("tel1", ""), "shippingMessage": order.get("deliveryAddress", {}).get("message", ""),
-                            "orderedAt": order.get("paymentDate", ""),
-                        })
-                return results
-            logger.warning("스마트스토어 주문 수집 HTTP %s: %s", r.status_code, r.text[:200])
+            r = httpx.get(
+                f"{API}/v1/pay-order/seller/product-orders",
+                params=params,
+                headers=self._headers(),
+                timeout=20,
+            )
+            if r.status_code != 200:
+                message = f"스마트스토어 주문 수집 HTTP {r.status_code}: {r.text[:300]}"
+                if raise_on_error:
+                    raise ValueError(message)
+                logger.warning("%s", message)
+                return []
+
+            data = r.json()
+            contents = (data.get("data") or {}).get("contents", []) if isinstance(data, dict) else []
+            results: list[dict[str, Any]] = []
+            for row in contents if isinstance(contents, list) else []:
+                if not isinstance(row, dict):
+                    continue
+                content = row.get("content") or {}
+                if not isinstance(content, dict):
+                    content = {}
+                order = content.get("order") or {}
+                product_order = content.get("productOrder") or {}
+                shipping = product_order.get("shippingAddress") or content.get("shippingAddress") or {}
+                if not isinstance(order, dict):
+                    order = {}
+                if not isinstance(product_order, dict):
+                    product_order = {}
+                if not isinstance(shipping, dict):
+                    shipping = {}
+
+                quantity = int(
+                    product_order.get("remainQuantity")
+                    or product_order.get("quantity")
+                    or product_order.get("initialQuantity")
+                    or 1
+                )
+                direct_unit_price = product_order.get("unitPrice")
+                if direct_unit_price not in (None, ""):
+                    unit_price = float(direct_unit_price or 0)
+                else:
+                    total_payment = float(
+                        product_order.get("remainPaymentAmount")
+                        or product_order.get("initialPaymentAmount")
+                        or 0
+                    )
+                    unit_price = total_payment / quantity if quantity > 0 else total_payment
+
+                results.append({
+                    "orderId": str(order.get("orderId") or ""),
+                    "productOrderId": str(
+                        row.get("productOrderId")
+                        or product_order.get("productOrderId")
+                        or ""
+                    ),
+                    "originProductNo": str(product_order.get("originalProductId") or ""),
+                    "productName": str(product_order.get("productName") or ""),
+                    "quantity": quantity,
+                    "unitPrice": unit_price,
+                    "buyerName": str(order.get("ordererName") or ""),
+                    "receiverName": str(shipping.get("name") or ""),
+                    "receiverAddr": (
+                        f"{shipping.get('baseAddress') or ''} {shipping.get('detailedAddress') or ''}"
+                    ).strip(),
+                    "receiverPhone": str(shipping.get("tel1") or ""),
+                    "shippingMessage": str(product_order.get("shippingMemo") or ""),
+                    "orderedAt": str(order.get("paymentDate") or order.get("orderDate") or ""),
+                    "status": str(product_order.get("productOrderStatus") or ""),
+                })
+            return results
         except Exception as exc:
+            if raise_on_error:
+                raise
             logger.error("스마트스토어 주문 수집 실패: %s", exc)
-        return []
+            return []
 
     def dispatch_product_order(self, product_order_id: str, delivery_company: str, tracking_number: str) -> dict:
         self._ensure_token()
-        body = {"dispatchProductOrders": [{"productOrderId": product_order_id, "deliveryMethod": "PARCEL", "deliveryCompanyCode": delivery_company, "trackingNumber": tracking_number, "dispatchDate": __import__("datetime").datetime.now().strftime("%Y-%m-%dT%H:%M:%S")}]}
+        body = {"dispatchProductOrders": [{"productOrderId": product_order_id, "deliveryMethod": "DELIVERY", "deliveryCompanyCode": delivery_company, "trackingNumber": tracking_number, "dispatchDate": __import__("datetime").datetime.now().astimezone().isoformat(timespec="milliseconds")}]}
         try:
-            r = httpx.post(f"{API}/v1/pay-order/vendor/product-orders/dispatch", headers=self._headers(), json=body, timeout=20)
+            r = httpx.post(f"{API}/v1/pay-order/seller/product-orders/dispatch", headers=self._headers(), json=body, timeout=20)
             if r.status_code in (200, 201): return {"ok": True, "data": r.json()}
             return {"ok": False, "error": f"HTTP {r.status_code}: {r.text[:200]}"}
         except Exception as exc: return {"ok": False, "error": str(exc)}

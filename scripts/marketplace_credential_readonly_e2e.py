@@ -34,7 +34,11 @@ def verify_platform(platform: str, *, limit: int = 1) -> dict[str, Any]:
         raise ValueError(f"지원하지 않는 판매채널: {platform}")
 
     adapter = get_marketplace_adapter(code, account_key="credential-e2e")
-    rows = adapter.collect_orders(hours_back=24, limit=max(1, min(int(limit), 1)))
+    probe = getattr(adapter, "validate_readonly_credentials", None)
+    if callable(probe):
+        rows = probe(limit=max(1, min(int(limit), 1)))
+    else:
+        rows = adapter.collect_orders(hours_back=24, limit=max(1, min(int(limit), 1)))
     normalized = [dict(row) for row in rows if isinstance(row, dict)]
 
     return {

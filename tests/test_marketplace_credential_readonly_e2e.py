@@ -80,3 +80,23 @@ def test_cli_refuses_real_account_access_without_explicit_confirmation(monkeypat
     assert exit_code == 2
     assert '"refused": true' in output.lower()
     assert '"mutations_performed": 0' in output
+
+
+class FakeStrictFailureAdapter(FakeReadonlyAdapter):
+    def validate_readonly_credentials(self, *, limit=1):
+        raise ValueError("HTTP 401: Invalid signature")
+
+
+def test_live_readonly_verifier_fails_when_strict_probe_fails(monkeypatch):
+    monkeypatch.setattr(
+        verifier,
+        "get_marketplace_adapter",
+        lambda *args, **kwargs: FakeStrictFailureAdapter(),
+    )
+
+    result = verifier.run(["coupang"])
+
+    assert result["ok"] is False
+    assert result["results"][0]["ok"] is False
+    assert "Invalid signature" in result["results"][0]["error"]
+    assert result["mutations_performed"] == 0

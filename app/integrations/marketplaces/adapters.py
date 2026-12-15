@@ -56,6 +56,13 @@ class CoupangMarketplaceAdapter:
     def collect_orders(self, *, hours_back: int = 24, limit: int = 100) -> list[dict[str, Any]]:
         return self.client.get_orders(hours_back=max(1, int(hours_back)), limit=max(1, int(limit)))
 
+    def validate_readonly_credentials(self, *, limit: int = 1) -> list[dict[str, Any]]:
+        return self.client.get_orders(
+            hours_back=24,
+            limit=max(1, min(int(limit), 1)),
+            raise_on_error=True,
+        )
+
     def get_current_price(self, external_product_id: str) -> MarketplacePriceResult:
         raw = self.client.get_current_price(str(external_product_id))
         return MarketplacePriceResult(
@@ -143,12 +150,26 @@ class SmartStoreMarketplaceAdapter:
             return ListingPublishResult(ok=False, error=str(exc))
 
     def collect_orders(self, *, hours_back: int = 24, limit: int = 100) -> list[dict[str, Any]]:
-        now = datetime.now()
+        from datetime import timezone
+        kst = timezone(timedelta(hours=9))
+        now = datetime.now(kst)
         start = now - timedelta(hours=max(1, int(hours_back)))
         return self.client.get_orders(
-            from_date=start.strftime("%Y%m%d"),
-            to_date=now.strftime("%Y%m%d"),
+            from_date=start.isoformat(timespec="milliseconds"),
+            to_date=now.isoformat(timespec="milliseconds"),
             limit=max(1, int(limit)),
+        )
+
+    def validate_readonly_credentials(self, *, limit: int = 1) -> list[dict[str, Any]]:
+        from datetime import timezone
+        kst = timezone(timedelta(hours=9))
+        now = datetime.now(kst)
+        start = now - timedelta(hours=24)
+        return self.client.get_orders(
+            from_date=start.isoformat(timespec="milliseconds"),
+            to_date=now.isoformat(timespec="milliseconds"),
+            limit=max(1, min(int(limit), 1)),
+            raise_on_error=True,
         )
 
     def get_current_price(self, external_product_id: str) -> MarketplacePriceResult:
