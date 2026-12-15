@@ -13,7 +13,7 @@ from app.config import get_settings
 from app.db import get_db
 from app.os.commerce_automation_models import OSSchedulerRule
 from app.os.schema import ensure_os_schema
-from app.os.task_recovery import recover_stale_safe_tasks
+from app.os.task_recovery import prune_missing_failed_registry_entries, recover_stale_safe_tasks
 from app.os.tasks import enqueue_task
 
 logger = logging.getLogger(__name__)
@@ -160,6 +160,16 @@ def run_forever() -> None:
                 continue
             now_mono = time.monotonic()
             if now_mono >= next_recovery_at:
+                registry_cleanup = prune_missing_failed_registry_entries(redis)
+                if registry_cleanup.get("removed"):
+                    logger.warning(
+                        "pruned missing FailedJobRegistry entries count=%s queues=%s",
+                        registry_cleanup.get("removed"),
+                        sorted((registry_cleanup.get("removed_by_queue") or {}).keys()),
+                    )
+                if registry_cleanup.get("errors"):
+                    logger.warning("FailedJobRegistry cleanup errors=%s", registry_cleanup.get("errors"))
+
                 recovery = recover_stale_safe_tasks(redis)
                 if recovery.get("reconciled"):
                     logger.info("reconciled completed RQ jobs count=%s ids=%s", recovery.get("reconciled"), recovery.get("reconciled_task_ids"))
