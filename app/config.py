@@ -1,6 +1,8 @@
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.security.secrets import hydrate_secret_environment
+
 
 _IMAGE_MODELS = {"gpt-image-2", "gpt-image-1.5", "gpt-image-1-mini"}
 
@@ -198,6 +200,7 @@ _settings_cache: Settings | None = None
 def get_settings() -> Settings:
     global _settings_cache
     if _settings_cache is None:
+        hydrate_secret_environment()
         _settings_cache = Settings()
     return _settings_cache
 
