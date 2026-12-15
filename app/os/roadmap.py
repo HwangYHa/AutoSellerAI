@@ -76,7 +76,7 @@ _PHASES: tuple[dict[str, Any], ...] = (
     },
     {
         "key": "security_saas",
-        "name": "상용 SaaS 보안·인증·권한",
+        "name": "개인 전용 보안·인증·권한",
         "weight": 8,
         "completion": 88,
         "status": "in_progress",
@@ -98,7 +98,7 @@ _PHASES: tuple[dict[str, Any], ...] = (
         "weight": 8,
         "completion": 90,
         "status": "in_progress",
-        "done": ["automated pytest/CI baseline", "production readiness gate", "release readiness console", "deployment blocker report", "live read-only E2E smoke", "concurrent API load smoke", "stateful marketplace sandbox lifecycle contracts", "SaaS plan policy", "quota enforcement", "daily AI usage metering", "plan/quota account console", "credentialed live read-only marketplace verifier", "PII-safe credential validation guardrails", "tenant onboarding console", "getting-started operations guide"],
+        "done": ["automated pytest/CI baseline", "production readiness gate", "release readiness console", "deployment blocker report", "live read-only E2E smoke", "concurrent API load smoke", "stateful marketplace sandbox lifecycle contracts", "single-owner unlimited mode", "credentialed live read-only marketplace verifier", "PII-safe credential validation guardrails", "tenant onboarding console", "getting-started operations guide"],
         "remaining": ["credentialed live read-only validation run", "production deployment"],
     },
 )
