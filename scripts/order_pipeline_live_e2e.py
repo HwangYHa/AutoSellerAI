@@ -108,18 +108,31 @@ def run(
     timeout = max(30, int(timeout_seconds))
     redis = _redis()
     pause_ttl = max(300, timeout + 120)
+    pause_token = f"live-order-pipeline-e2e:{uuid4().hex}"
     pause_set = False
 
     try:
         # Prevent the recurring scheduler from racing this explicit verification.
-        # TTL guarantees automatic recovery even if this process is interrupted.
+        # Never overwrite another operator/deployment maintenance lock.
         pause_set = bool(
             redis.set(
                 MAINTENANCE_RESET_KEY,
-                "live-order-pipeline-e2e",
+                pause_token,
+                nx=True,
                 ex=pause_ttl,
             )
         )
+        if not pause_set:
+            return {
+                "ok": False,
+                "mode": "live-order-pipeline",
+                "phase": "maintenance-lock",
+                "tenant_id": tid,
+                "reason": "다른 maintenance 작업이 진행 중이므로 live order E2E를 시작하지 않았습니다.",
+                "marketplace_mutations_performed": 0,
+                "local_db_writes_performed": False,
+                "privacy": {"pii_emitted": False, "order_values_emitted": False},
+            }
 
         ensure_default_scheduler_rules()
         registry_cleanup = prune_missing_failed_registry_entries(redis)
@@ -215,7 +228,7 @@ def run(
             "scheduler_pause": {
                 "set": pause_set,
                 "ttl_seconds": pause_ttl,
-                "released": True,
+                "release_strategy": "owned-token-finally-with-ttl-fallback",
             },
             "marketplace_mutations_performed": 0,
             "local_db_writes_performed": True,
@@ -225,10 +238,17 @@ def run(
             },
         }
     finally:
-        try:
-            redis.delete(MAINTENANCE_RESET_KEY)
-        except Exception:
-            pass
+        if pause_set:
+            try:
+                current = redis.get(MAINTENANCE_RESET_KEY)
+                if isinstance(current, bytes):
+                    current = current.decode("utf-8", errors="replace")
+                if current == pause_token:
+                    redis.delete(MAINTENANCE_RESET_KEY)
+            except Exception:
+                # The TTL is the final safety net if Redis becomes unavailable
+                # between acquisition and release.
+                pass
 
 
 def main() -> int:
