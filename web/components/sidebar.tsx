@@ -1,24 +1,71 @@
-import Link from "next/link";
+"use client";
 
-const sections = [
-  ["🏠", "Overview", "/"],
-  ["🧭", "시작하기", "/onboarding"],
-  ["📦", "상품", "/products"],
-  ["🛒", "주문", "/orders"],
-  ["🚚", "발주·배송", "/fulfillment"],
-  ["📊", "재고", "/inventory"],
-  ["💰", "가격·마진", "/pricing"],
-  ["💳", "정산", "/settlement"],
-  ["✅", "승인", "/approvals"],
-  ["🤖", "AI", "/ai"],
-  ["⚡", "자동화", "/automation"],
-  ["🔌", "연동", "/integrations"],
-  ["🛠", "운영", "/operations"],
-  ["🚀", "출시 준비", "/release"],
-  ["👤", "계정", "/account"],
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+
+type NavItem = {
+  label: string;
+  href: string;
+};
+
+type NavGroup = {
+  icon: string;
+  label: string;
+  href?: string;
+  items?: NavItem[];
+};
+
+const groups: NavGroup[] = [
+  { icon: "🏠", label: "Overview", href: "/" },
+  {
+    icon: "📦",
+    label: "상품",
+    items: [
+      { label: "통합 상품", href: "/products" },
+      { label: "가격·마진", href: "/pricing" },
+      { label: "재고", href: "/inventory" },
+      { label: "AI 상품 최적화", href: "/ai" },
+    ],
+  },
+  {
+    icon: "🛒",
+    label: "주문",
+    items: [
+      { label: "주문 원장", href: "/orders" },
+      { label: "발주·배송", href: "/fulfillment" },
+      { label: "정산·실순이익", href: "/settlement" },
+    ],
+  },
+  {
+    icon: "⚡",
+    label: "자동화",
+    items: [
+      { label: "승인 작업함", href: "/approvals" },
+      { label: "Workflow", href: "/automation" },
+      { label: "AI 운영 Agent", href: "/ai" },
+    ],
+  },
+  {
+    icon: "🔌",
+    label: "시스템",
+    items: [
+      { label: "연동", href: "/integrations" },
+      { label: "운영", href: "/operations" },
+      { label: "출시 준비", href: "/release" },
+      { label: "계정", href: "/account" },
+    ],
+  },
+  { icon: "🧭", label: "시작하기", href: "/onboarding" },
 ];
 
+function isActive(pathname: string, href: string) {
+  if (href === "/") return pathname === "/";
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
+
 export function Sidebar() {
+  const pathname = usePathname();
+
   return (
     <aside className="sidebar">
       <div className="brand">
@@ -28,14 +75,53 @@ export function Sidebar() {
           <small>Commerce OS</small>
         </div>
       </div>
-      <nav>
-        {sections.map(([icon, label, href]) => (
-          <Link className="navItem" href={href} key={href}>
-            <span>{icon}</span>
-            <span>{label}</span>
-          </Link>
-        ))}
+
+      <nav className="navTree" aria-label="주요 메뉴">
+        {groups.map((group) => {
+          if (group.href) {
+            const active = isActive(pathname, group.href);
+            return (
+              <Link
+                className={`navTopItem ${active ? "navActive" : ""}`}
+                href={group.href}
+                key={group.label}
+              >
+                <span className="navIcon">{group.icon}</span>
+                <span>{group.label}</span>
+              </Link>
+            );
+          }
+
+          const childActive = (group.items ?? []).some((item) =>
+            isActive(pathname, item.href),
+          );
+
+          return (
+            <section className="navGroup" key={group.label}>
+              <div className={`navGroupLabel ${childActive ? "navGroupActive" : ""}`}>
+                <span className="navIcon">{group.icon}</span>
+                <span>{group.label}</span>
+              </div>
+              <div className="navChildren">
+                {(group.items ?? []).map((item) => {
+                  const active = isActive(pathname, item.href);
+                  return (
+                    <Link
+                      className={`navChild ${active ? "navActive" : ""}`}
+                      href={item.href}
+                      key={`${group.label}:${item.href}:${item.label}`}
+                    >
+                      <span className="navRail" />
+                      <span>{item.label}</span>
+                    </Link>
+                  );
+                })}
+              </div>
+            </section>
+          );
+        })}
       </nav>
+
       <div className="sidebarFoot">
         <span className="statusDot" />
         Commerce API v4
