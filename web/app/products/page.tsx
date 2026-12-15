@@ -7,13 +7,35 @@ import {
   type ProductDetail,
   type ProductRow,
 } from "@/lib/api";
+import { ProductWorkspace } from "./product-workspace";
 
 const won = new Intl.NumberFormat("ko-KR");
 
-function selectedId(value: string | string[] | undefined) {
+function numberParam(value: string | string[] | undefined, fallback = 0) {
   const raw = Array.isArray(value) ? value[0] : value;
-  const parsed = Number(raw ?? 0);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  const parsed = Number(raw ?? fallback);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function textParam(value: string | string[] | undefined) {
+  return String(Array.isArray(value) ? value[0] ?? "" : value ?? "").trim();
+}
+
+function productUrl(query: {
+  keyword: string;
+  status: string;
+  channel: string;
+  offset: number;
+  limit: number;
+}) {
+  const params = new URLSearchParams();
+  if (query.keyword) params.set("keyword", query.keyword);
+  if (query.status) params.set("status", query.status);
+  if (query.channel) params.set("channel", query.channel);
+  if (query.offset > 0) params.set("offset", String(query.offset));
+  if (query.limit !== 100) params.set("limit", String(query.limit));
+  const value = params.toString();
+  return value ? `/products?${value}` : "/products";
 }
 
 export default async function ProductsPage({
@@ -22,56 +44,49 @@ export default async function ProductsPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = await searchParams;
-  const selected = selectedId(params.selected);
-  const data = await commerceGet<Collection<ProductRow>>("/products?limit=200");
+  const selected = Math.max(0, numberParam(params.selected, 0));
+  const query = {
+    keyword: textParam(params.keyword),
+    status: textParam(params.status),
+    channel: textParam(params.channel).toLowerCase(),
+    offset: Math.max(0, numberParam(params.offset, 0)),
+    limit: Math.max(25, Math.min(200, numberParam(params.limit, 100))),
+  };
+  const notice = textParam(params.notice);
+  const error = textParam(params.error);
+
+  const apiParams = new URLSearchParams({
+    limit: String(query.limit),
+    offset: String(query.offset),
+  });
+  if (query.keyword) apiParams.set("keyword", query.keyword);
+  if (query.status) apiParams.set("status", query.status);
+  if (query.channel) apiParams.set("channel", query.channel);
+
+  const data = await commerceGet<Collection<ProductRow>>(
+    `/products?${apiParams.toString()}`,
+  );
   const detail = selected
     ? await commerceGet<ProductDetail>(`/products/${selected}`)
     : null;
+  const closeHref = productUrl(query);
 
   return (
     <PageShell
-      eyebrow="PIM · PRODUCT MASTER"
-      title="통합 상품"
-      description="공급상품과 판매채널 Listing을 하나의 Master Product 기준으로 관리합니다."
+      eyebrow="PIM · PRODUCT OPERATIONS"
+      title="상품센터"
+      description="Master Product 기준으로 공급처·원가·재고·판매채널을 검색하고 대량 작업을 승인 흐름으로 처리합니다."
     >
-      <section className="panel tablePanel">
-        <div className="panelHead">
-          <h2>{data.count}개 상품</h2>
-          <span className="muted">행을 눌러 상세 Drawer 열기</span>
-        </div>
-        <div className="tableWrap">
-          <table>
-            <thead>
-              <tr><th>SKU</th><th>상품명</th><th>카테고리</th><th>채널</th><th>상태</th><th>Listing</th></tr>
-            </thead>
-            <tbody>
-              {data.items.map((row) => (
-                <tr key={row.id} className={selected === row.id ? "selectedRow" : ""}>
-                  <td className="mono">
-                    <Link className="rowLink" href={`/products?selected=${row.id}`}>
-                      {row.sku}
-                    </Link>
-                  </td>
-                  <td>
-                    <Link className="rowLink" href={`/products?selected=${row.id}`}>
-                      <strong>{row.name}</strong>
-                      <small className="cellSub">{row.brand || "브랜드 미지정"}</small>
-                    </Link>
-                  </td>
-                  <td>{row.category || "—"}</td>
-                  <td>{row.channels.length ? row.channels.join(" · ") : "미등록"}</td>
-                  <td><span className="statePill">{row.status}</span></td>
-                  <td>{row.listing_count}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <ProductWorkspace
+        items={data.items}
+        query={query}
+        notice={notice}
+        error={error}
+      />
 
       {detail ? (
         <>
-          <Link href="/products" className="drawerBackdrop" aria-label="상품 상세 닫기" />
+          <Link href={closeHref} className="drawerBackdrop" aria-label="상품 상세 닫기" />
           <aside className="detailDrawer">
             <div className="drawerHead">
               <div>
@@ -79,7 +94,7 @@ export default async function ProductsPage({
                 <h2>{detail.product.name}</h2>
                 <small className="mono">{detail.product.sku}</small>
               </div>
-              <Link href="/products" className="drawerClose" aria-label="닫기">×</Link>
+              <Link href={closeHref} className="drawerClose" aria-label="닫기">×</Link>
             </div>
 
             <div className="detailFacts">
