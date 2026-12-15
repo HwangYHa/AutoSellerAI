@@ -1119,3 +1119,38 @@ td strong { color: #f1f4f8; }
 @media (min-width: 761px) {
   .appFrame { grid-template-columns: 260px minmax(0, 1fr); }
 }
+
+
+.orderSelectionBar {
+  grid-template-columns: minmax(260px, 1fr) minmax(240px, .7fr) auto;
+}
+.orderBulkReason {
+  min-width: 240px;
+}
+.orderWorkspaceTable table {
+  min-width: 1540px;
+}
+.orderProductsCell {
+  min-width: 260px;
+  max-width: 360px;
+}
+.orderProductsCell strong {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.orderWorkspaceTable td {
+  vertical-align: top;
+}
+.orderWorkspaceTable .channelPills {
+  margin-bottom: 4px;
+}
+
+@media (max-width: 1100px) {
+  .orderSelectionBar {
+    grid-template-columns: 1fr;
+  }
+  .orderBulkReason {
+    min-width: 0;
+    width: 100%;
+  }
+}

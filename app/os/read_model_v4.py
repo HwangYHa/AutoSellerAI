@@ -323,6 +323,8 @@ def orders(
     tenant_id: int,
     *,
     status: str = "",
+    keyword: str = "",
+    platform: str = "",
     limit: int = 100,
     offset: int = 0,
 ) -> list[dict[str, Any]]:
@@ -330,17 +332,94 @@ def orders(
     tid = int(tenant_id)
     with get_db() as db:
         query = db.query(OSSalesOrder).filter(OSSalesOrder.tenant_id == tid)
-        if status:
-            query = query.filter(OSSalesOrder.status == status)
+
+        status_code = str(status or "").strip()
+        if status_code:
+            query = query.filter(OSSalesOrder.status == status_code)
+
+        platform_code = str(platform or "").strip().lower()
+        if platform_code:
+            query = query.filter(func.lower(OSSalesOrder.platform) == platform_code)
+
+        token = str(keyword or "").strip()
+        if token:
+            like = f"%{token}%"
+            item_order_ids = (
+                db.query(OSSalesOrderItem.order_id)
+                .filter(OSSalesOrderItem.product_name.ilike(like))
+                .subquery()
+            )
+            query = query.filter(
+                (OSSalesOrder.external_order_id.ilike(like))
+                | (OSSalesOrder.id.in_(item_order_ids))
+            )
+
         rows = (
             query.order_by(OSSalesOrder.ordered_at.desc(), OSSalesOrder.id.desc())
             .offset(max(0, int(offset)))
             .limit(max(1, min(int(limit), 500)))
             .all()
         )
+        order_ids = [int(row.id) for row in rows]
+        if not order_ids:
+            return []
+
+        item_rows = (
+            db.query(OSSalesOrderItem)
+            .filter(OSSalesOrderItem.order_id.in_(order_ids))
+            .order_by(OSSalesOrderItem.order_id.asc(), OSSalesOrderItem.id.asc())
+            .all()
+        )
+        items_by_order: dict[int, list[OSSalesOrderItem]] = {}
+        item_ids: list[int] = []
+        for item in item_rows:
+            items_by_order.setdefault(int(item.order_id), []).append(item)
+            item_ids.append(int(item.id))
+
+        fulfillment_by_item = {
+            int(row.order_item_id): row
+            for row in db.query(OSFulfillment).filter(
+                OSFulfillment.order_item_id.in_(item_ids or [-1])
+            ).all()
+        }
+        ops_by_item = {
+            int(row.order_item_id): row
+            for row in db.query(OSOrderOpsState).filter(
+                OSOrderOpsState.order_item_id.in_(item_ids or [-1])
+            ).all()
+        }
+
         result: list[dict[str, Any]] = []
         for order in rows:
-            items = db.query(OSSalesOrderItem).filter_by(order_id=order.id).all()
+            items = items_by_order.get(int(order.id), [])
+            fulfillments = [
+                fulfillment_by_item[int(item.id)]
+                for item in items
+                if int(item.id) in fulfillment_by_item
+            ]
+            ops_states = [
+                ops_by_item[int(item.id)]
+                for item in items
+                if int(item.id) in ops_by_item
+            ]
+            product_names = [str(item.product_name or "") for item in items if str(item.product_name or "")]
+            suppliers = sorted({
+                str(row.supplier_code or "")
+                for row in fulfillments
+                if str(row.supplier_code or "")
+            })
+            fulfillment_states = sorted({
+                str(row.status or "")
+                for row in fulfillments
+                if str(row.status or "")
+            })
+            tracking_wait_count = sum(
+                1
+                for row in fulfillments
+                if str(row.status or "") in {"ordered", "shipping"}
+                and not str(row.tracking_number or "")
+            )
+
             result.append({
                 "id": int(order.id),
                 "platform": order.platform,
@@ -349,10 +428,17 @@ def orders(
                 "status": order.status,
                 "receiver_name": order.receiver_name,
                 "item_count": len(items),
+                "order_item_ids": [int(item.id) for item in items],
+                "product_names": product_names[:3],
                 "exception_count": sum(
                     1 for item in items
                     if item.status == "exception" and item.exception_code
                 ),
+                "shipment_hold_count": sum(1 for row in ops_states if bool(row.shipment_hold)),
+                "claim_blocked_count": sum(1 for row in ops_states if bool(row.claim_blocked)),
+                "tracking_wait_count": tracking_wait_count,
+                "supplier_codes": suppliers,
+                "fulfillment_states": fulfillment_states,
                 "amount_krw": sum(
                     int(item.unit_sale_price_krw or 0) * int(item.quantity or 0)
                     for item in items
