@@ -10,9 +10,15 @@ class FakeRedis:
         self.set_calls = []
         self.deleted = []
 
-    def set(self, key, value, ex=None):
-        self.set_calls.append((key, value, ex))
+    def set(self, key, value, ex=None, nx=False):
+        self.set_calls.append((key, value, ex, nx))
         return True
+
+    def get(self, key):
+        for stored_key, value, _ex, _nx in reversed(self.set_calls):
+            if stored_key == key and key not in self.deleted:
+                return value
+        return None
 
     def delete(self, key):
         self.deleted.append(key)
@@ -206,3 +212,20 @@ def test_live_order_pipeline_requires_explicit_confirmation_in_cli_source():
     assert "--confirm-live-order-sync" in source
     assert "local_db_writes_performed" in source
     assert "marketplace_mutations_performed" in source
+
+
+def test_live_order_pipeline_refuses_existing_maintenance_lock(monkeypatch):
+    class BusyRedis(FakeRedis):
+        def set(self, key, value, ex=None, nx=False):
+            self.set_calls.append((key, value, ex, nx))
+            return False
+
+    redis = BusyRedis()
+    monkeypatch.setattr(live_e2e, "_redis", lambda: redis)
+
+    result = live_e2e.run(timeout_seconds=30, poll_seconds=0.01)
+
+    assert result["ok"] is False
+    assert result["phase"] == "maintenance-lock"
+    assert result["local_db_writes_performed"] is False
+    assert result["marketplace_mutations_performed"] == 0
