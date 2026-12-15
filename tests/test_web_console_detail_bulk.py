@@ -62,7 +62,6 @@ def test_product_detail_contract_and_tenant_isolation():
             slug=f"detail-{token}",
             name="detail tenant",
             status="active",
-            plan_code="test",
             settings_json="{}",
         )
         db.add(tenant)
