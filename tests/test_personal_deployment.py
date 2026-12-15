@@ -113,3 +113,23 @@ def test_personal_local_readiness_allows_http_cookie_only_on_loopback(monkeypatc
     monkeypatch.setenv("AUTOSELLER_BIND_HOST", "0.0.0.0")
     report = release.get_production_readiness(1, strict=True)
     assert "personal_local_bind" in report["blocker_keys"]
+
+
+
+def test_personal_exposed_ports_are_loopback_only():
+    compose = Path("docker-compose.yml").read_text(encoding="utf-8").splitlines()
+    published = [line.strip() for line in compose if line.strip().startswith('- "')]
+    assert '- "127.0.0.1:3000:3000"' in published
+    assert '- "127.0.0.1:8000:8000"' in published
+    assert '- "127.0.0.1:8001:8001"' in published
+    assert '- "127.0.0.1:8501:8501"' in published
+    assert '- "127.0.0.1:8443:443"' in published
+
+
+def test_postgres_rotation_skips_existing_custom_password(tmp_path: Path):
+    from scripts.rotate_postgres_password import rotate
+
+    env = tmp_path / ".env"
+    env.write_text("POSTGRES_PASSWORD=already-strong-custom\n", encoding="utf-8")
+    result = rotate(env)
+    assert result["rotated"] is False
