@@ -150,7 +150,12 @@ def _upsert_offer_verification(
     return row
 
 
-def ingest_supplier_catalog_item(item: SupplierCatalogItem, *, product_id: int | None = None) -> dict[str, Any]:
+def ingest_supplier_catalog_item(
+    item: SupplierCatalogItem,
+    *,
+    product_id: int | None = None,
+    update_product_fields: bool = True,
+) -> dict[str, Any]:
     """Idempotently write one supplier item to canonical v3 tables.
 
     ``product_id`` is supplied only when the caller has positively matched this
@@ -170,25 +175,26 @@ def ingest_supplier_catalog_item(item: SupplierCatalogItem, *, product_id: int |
         quality = item.data_quality_errors()
         compliance_unknowns = item.compliance_unknowns()
 
-        product.name = item.name.strip() or product.name
-        product.brand = item.brand.strip()
-        product.category = item.category.strip()
-        product.origin = item.origin.strip()
-        product.material = item.material.strip()
-        if product.status in {"draft", "review", "ready"}:
-            product.status = "review" if quality else "ready"
-        product.content_json = _json({
-            "images": list(item.images),
-            "detail_images": list(item.detail_images),
-            "detail_html": item.detail_html,
-            "supplier_origin": {
-                "supplier_code": item.supplier_code,
-                "supplier_product_id": item.supplier_product_id,
-                "source_url": item.source_url,
-            },
-            "data_quality_errors": quality,
-            "compliance_unknowns": compliance_unknowns,
-        })
+        if update_product_fields:
+            product.name = item.name.strip() or product.name
+            product.brand = item.brand.strip()
+            product.category = item.category.strip()
+            product.origin = item.origin.strip()
+            product.material = item.material.strip()
+            if product.status in {"draft", "review", "ready"}:
+                product.status = "review" if quality else "ready"
+            product.content_json = _json({
+                "images": list(item.images),
+                "detail_images": list(item.detail_images),
+                "detail_html": item.detail_html,
+                "supplier_origin": {
+                    "supplier_code": item.supplier_code,
+                    "supplier_product_id": item.supplier_product_id,
+                    "source_url": item.source_url,
+                },
+                "data_quality_errors": quality,
+                "compliance_unknowns": compliance_unknowns,
+            })
 
         offer_ids: list[int] = []
         variant_ids: list[int] = []
