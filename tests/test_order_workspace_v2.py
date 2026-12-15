@@ -59,7 +59,8 @@ def test_order_workspace_search_platform_and_dense_fields():
             delivery_company="",
             tracking_number="",
             invoice_registered=False,
-            error="",
+            failure_code="",
+            failure_message="",
         )
         ops = OSOrderOpsState(
             order_item_id=item_id,
