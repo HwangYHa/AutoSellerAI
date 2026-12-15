@@ -25,6 +25,21 @@ jobs:
         run: pip install -r requirements.txt
       - name: Run full pytest suite
         run: pytest -q
+      - name: Validate personal deployment PowerShell syntax
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path "scripts/deploy_personal.ps1"),
+            [ref]$tokens,
+            [ref]$errors
+          ) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | Format-List
+            exit 1
+          }
+          Write-Host "deploy_personal.ps1 syntax ok"
 
   migration-smoke:
     runs-on: ubuntu-latest
