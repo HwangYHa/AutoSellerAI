@@ -1304,3 +1304,99 @@ export type GrowthWorkflowCreateResult = {
   legacy_product_id: number;
   workflow: GrowthBoard["workflows"][number];
 };
+
+
+export type SocialConsoleBoard = {
+  ok: boolean;
+  credential: {
+    connected: boolean;
+    username?: string;
+    status?: string;
+    expires_at?: string | null;
+    days_remaining?: number | null;
+    last_error?: string;
+    scopes?: string;
+  };
+  metrics: {
+    posts: number;
+    comments: number;
+    hot_leads: number;
+    human_required: number;
+    drafts: number;
+    scheduled: number;
+    tracking_links: number;
+    clicks: number;
+    attributed_orders: number;
+    attributed_revenue: number;
+    avg_confidence: number;
+  };
+  posts: Array<{
+    id: number;
+    threads_post_id: string;
+    product_id: number | null;
+    product_name: string;
+    campaign_key: string;
+    content: string;
+    cta_keyword: string;
+    status: string;
+    published_at: string;
+  }>;
+  comments: Array<{
+    id: number;
+    username: string;
+    text: string;
+    intent: string;
+    purchase_intent: number;
+    sentiment: string;
+    requires_human: boolean;
+    processed: boolean;
+    received_at: string;
+  }>;
+  drafts: Array<{
+    id: number;
+    product_id: number;
+    product_name: string;
+    angle: string;
+    body: string;
+    cta_keyword: string;
+    target_platform: string;
+    score: number;
+    status: string;
+    created_at: string;
+  }>;
+  schedules: Array<{
+    id: number;
+    product_id: number;
+    product_name: string;
+    campaign_key: string;
+    content: string;
+    media_type: string;
+    scheduled_at: string;
+    status: string;
+    error: string;
+  }>;
+  rules: Array<{
+    id: number;
+    keyword: string;
+    reply_template: string;
+    product_id: number | null;
+    enabled: boolean;
+    priority: number;
+    created_at: string;
+  }>;
+  attributions: Array<{
+    id: number;
+    platform: string;
+    platform_order_id: string;
+    product_id: number;
+    product_name: string;
+    campaign_key: string;
+    type: string;
+    confidence: number;
+    order_amount: number;
+    reason: string;
+    attributed_at: string;
+  }>;
+  marketplace_mutations_performed: number;
+  threads_mutations_performed: number;
+};
