@@ -200,6 +200,69 @@ export type SupplierCandidateSearch = {
   supplier_mutations_performed: number;
 };
 
+export type SupplierOfferVerificationBoard = {
+  ok: boolean;
+  product: {
+    id: number;
+    sku: string;
+    name: string;
+  };
+  items: Array<{
+    offer_id: number;
+    supplier_code: string;
+    supplier_name: string;
+    supplier_product_id: string;
+    supplier_variant_id: string;
+    source_url: string;
+    supply_price_krw: number;
+    shipping_fee_krw: number;
+    stock_qty: number | null;
+    moq: number;
+    lead_time_days: number;
+    verification: {
+      price_known: boolean;
+      shipping_fee_known: boolean;
+      stock_known: boolean;
+      moq_known: boolean;
+      variant_identity_verified: boolean;
+      online_sale_allowed: boolean;
+      authenticity_evidence_available: boolean;
+      verification_source: string;
+      note: string;
+      verified_at: string | null;
+      updated_at: string | null;
+    };
+    dropship_order_ready: boolean;
+  }>;
+  count: number;
+};
+
+export type SupplierOfferVerificationResult = {
+  ok: boolean;
+  product_id: number;
+  offer_id: number;
+  supplier_code: string;
+  supplier_product_id: string;
+  dropship_order_ready: boolean;
+  verification: {
+    supply_price_krw: number;
+    shipping_fee_krw: number;
+    stock_qty: number | null;
+    moq: number;
+    price_known: boolean;
+    shipping_fee_known: boolean;
+    stock_known: boolean;
+    moq_known: boolean;
+    variant_identity_verified: boolean;
+    online_sale_allowed: boolean;
+    authenticity_evidence_available: boolean;
+    verification_source: string;
+    note: string;
+  };
+  marketplace_mutations_performed: number;
+  supplier_mutations_performed: number;
+};
+
 export type SupplierLinkResult = {
   ok: boolean;
   product_id: number;
