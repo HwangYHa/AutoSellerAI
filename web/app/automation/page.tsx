@@ -5,6 +5,7 @@ import {
   type WorkflowCatalog,
 } from "@/lib/api";
 import { WorkflowVisualBuilder } from "./workflow-builder";
+import { koQueue, koStatus, koTask } from "@/lib/ko-labels";
 
 export default async function AutomationPage() {
   const [data, catalog] = await Promise.all([
@@ -14,25 +15,25 @@ export default async function AutomationPage() {
 
   return (
     <PageShell
-      eyebrow="AUTOMATION · VISUAL WORKFLOW"
-      title="자동화 Workflow"
-      description="WHEN → IF → THEN을 화면에서 조립하고, 안전 Task는 자동 실행하되 외부 가격·재고·송장 변경은 Approval → Outbox → Worker 경계를 유지합니다."
+      eyebrow="자동화 · 시각적 워크플로우"
+      title="자동화 워크플로우"
+      description="WHEN → IF → THEN을 화면에서 조립하고, 안전 작업은 자동 실행하되 외부 가격·재고·송장 변경은 Approval → Outbox → Worker 경계를 유지합니다."
     >
       <section className="metricGrid">
         <article className="metricCard">
-          <span>Workflow</span>
+          <span>워크플로우</span>
           <strong>{data.metrics.workflow_rules}</strong>
-          <small>{data.metrics.enabled_rules} enabled</small>
+          <small>활성 {data.metrics.enabled_rules}개</small>
         </article>
         <article className="metricCard">
-          <span>Scheduler</span>
+          <span>스케줄러</span>
           <strong>{data.metrics.scheduler_rules}</strong>
-          <small>{data.metrics.enabled_schedulers} enabled</small>
+          <small>활성 {data.metrics.enabled_schedulers}개</small>
         </article>
         <article className="metricCard">
-          <span>Action Proposal</span>
+          <span>작업 제안</span>
           <strong>{data.metrics.action_proposals}</strong>
-          <small>AI / Workflow 제안</small>
+          <small>AI / 워크플로우 제안</small>
         </article>
         <article className="metricCard">
           <span>승인 대기</span>
@@ -40,7 +41,7 @@ export default async function AutomationPage() {
           <small>외부 변경 전 검토</small>
         </article>
         <article className="metricCard">
-          <span>Workflow Runs</span>
+          <span>워크플로우 실행 이력</span>
           <strong>{data.metrics.workflow_runs}</strong>
           <small>
             실패 {data.metrics.failed_runs} · 부분 {data.metrics.partial_runs}
@@ -51,7 +52,7 @@ export default async function AutomationPage() {
       <section className="panel workflowSafetyIntro">
         <div className="panelHead">
           <div>
-            <span className="eyebrow">EXECUTION BOUNDARY</span>
+            <span className="eyebrow">실행 경계 정책</span>
             <h2>화면에서 자동화를 만들되, 위험 작업은 우회할 수 없습니다.</h2>
           </div>
           <span className="statePill">Commerce OS Safety Gate</span>
@@ -59,22 +60,22 @@ export default async function AutomationPage() {
         <div className="workflowSafetyIntroGrid">
           <div>
             <span>WHEN</span>
-            <strong>실제 Domain Event</strong>
+            <strong>실제 도메인 이벤트</strong>
             <small>주문·재고·클레임·정산·배송 이벤트 카탈로그에서 선택</small>
           </div>
           <div>
             <span>IF</span>
-            <strong>검증된 Fact Field</strong>
+            <strong>검증된 데이터 필드</strong>
             <small>Trigger가 실제 제공하는 필드만 조건식으로 저장 가능</small>
           </div>
           <div>
             <span>THEN</span>
-            <strong>$fact 동적 바인딩</strong>
+            <strong>이벤트 값 동적 바인딩</strong>
             <small>이벤트 값을 다음 Task/Proposal payload에 안전하게 전달</small>
           </div>
           <div>
             <span>SAFETY</span>
-            <strong>Approval 경계 유지</strong>
+            <strong>승인 경계 유지</strong>
             <small>가격·재고·송장 등 외부 변경은 승인 없이 Worker로 갈 수 없음</small>
           </div>
         </div>
@@ -85,8 +86,8 @@ export default async function AutomationPage() {
       <section className="panel tablePanel workflowRunPanel">
         <div className="panelHead">
           <div>
-            <span className="eyebrow">EXECUTION JOURNAL</span>
-            <h2>Workflow Run History</h2>
+            <span className="eyebrow">실행 이력</span>
+            <h2>워크플로우 실행 이력</h2>
           </div>
           <span className="muted">Event → Rule → Action 실행 추적</span>
         </div>
@@ -94,12 +95,12 @@ export default async function AutomationPage() {
           <table>
             <thead>
               <tr>
-                <th>Run</th>
-                <th>Rule</th>
-                <th>Event</th>
-                <th>Source</th>
+                <th>실행 번호</th>
+                <th>규칙</th>
+                <th>이벤트</th>
+                <th>출처</th>
                 <th>상태</th>
-                <th>Actions</th>
+                <th>작업 수</th>
                 <th>오류</th>
                 <th>시작</th>
               </tr>
@@ -115,7 +116,7 @@ export default async function AutomationPage() {
                     </small>
                   </td>
                   <td className="mono">{row.event_type}</td>
-                  <td className="mono">{row.source_event_id || "manual"}</td>
+                  <td className="mono">{row.source_event_id || "수동"}</td>
                   <td>
                     <span
                       className={
@@ -124,7 +125,7 @@ export default async function AutomationPage() {
                           : "riskPill"
                       }
                     >
-                      {row.status}
+                      {koStatus(row.status)}
                     </span>
                   </td>
                   <td>{row.action_count}</td>
@@ -151,33 +152,33 @@ export default async function AutomationPage() {
       <section className="panel tablePanel workflowSchedulerPanel">
         <div className="panelHead">
           <div>
-            <span className="eyebrow">SCHEDULED OPERATIONS</span>
-            <h2>Scheduler</h2>
+            <span className="eyebrow">예약 작업</span>
+            <h2>스케줄러</h2>
           </div>
-          <span className="muted">기존 주기 작업 · legacy global scope</span>
+          <span className="muted">기존 주기 작업 · 전역 범위</span>
         </div>
         <div className="tableWrap">
           <table>
             <thead>
               <tr>
-                <th>Task</th>
-                <th>Queue</th>
+                <th>작업</th>
+                <th>큐</th>
                 <th>주기</th>
                 <th>설명</th>
                 <th>상태</th>
-                <th>최근 enqueue</th>
+                <th>최근 등록</th>
               </tr>
             </thead>
             <tbody>
               {data.schedulers.map((row) => (
                 <tr key={row.id}>
-                  <td className="mono">{row.task_type}</td>
-                  <td>{row.queue_name}</td>
+                  <td><strong>{koTask(row.task_type)}</strong><small className="cellSub mono">{row.task_type}</small></td>
+                  <td>{koQueue(row.queue_name)}</td>
                   <td>{row.interval_minutes}분</td>
                   <td>{row.description || "—"}</td>
                   <td>
                     <span className={row.enabled ? "statePill" : "riskPill"}>
-                      {row.enabled ? "enabled" : "disabled"}
+                      {row.enabled ? "활성" : "비활성"}
                     </span>
                   </td>
                   <td className="mono">
