@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from app.db import get_db
 from app.integrations.marketplaces import list_marketplace_adapters
 from app.observability import observability_status
+from app.orchestration.oneclick import get_next_stage, get_process_status, run_safe_oneclick
 from app.os.ai_agent import query_operations_conversation
 from app.os.ai_conversation import conversation_view
 from app.os.approval_execution import stage_approved_action
@@ -101,6 +102,11 @@ class SafeTaskRequest(BaseModel):
     task_type: str
     payload: dict[str, Any] = Field(default_factory=dict)
     dedupe_key: str = ""
+
+
+class OneClickSafeRequest(BaseModel):
+    sync_marketplaces: bool = True
+    refresh_images: bool = True
 
 
 class WorkflowRuleRequest(BaseModel):
@@ -954,6 +960,27 @@ def command_supplier_order(
         event_key=f"tenant:{tid}:supplier.order.create:approval:{approval_id}",
     )
     return result
+
+
+@router.get("/operations/process-status")
+def get_operations_process_status(tid: int = Depends(tenant_id)) -> dict[str, Any]:
+    _ = tid
+    status = get_process_status()
+    return {**status, "next_stage": get_next_stage(status)}
+
+
+@router.post("/operations/oneclick-safe")
+def post_operations_oneclick_safe(
+    body: OneClickSafeRequest,
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    _ = tid
+    _ = actor
+    return run_safe_oneclick(
+        sync_marketplaces=body.sync_marketplaces,
+        refresh_images=body.refresh_images,
+    )
 
 
 @router.get("/operations/runtime")
