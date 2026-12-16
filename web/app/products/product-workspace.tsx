@@ -299,7 +299,7 @@ export function ProductWorkspace({
               })}
               {!items.length ? (
                 <tr>
-                  <td className="emptyCell" colSpan={10}>
+                  <td className="emptyCell" colSpan={11}>
                     조건에 맞는 상품이 없습니다.
                   </td>
                 </tr>
