@@ -443,180 +443,206 @@ def apply_channel_template(product: dict[str, Any], platform: str) -> dict[str, 
     return output
 
 
-def _observed_stock(product_id: int) -> int | None:
-    with get_db() as db:
-        stocks = [
-            x.stock_qty
-            for x in db.query(OSSupplierOffer).filter_by(product_id=int(product_id), status="active").all()
-            if x.stock_qty is not None
-        ]
-    return max(int(x) for x in stocks) if stocks else None
-
-
 def run_inventory_automation(confirmations_required: int = 2) -> dict[str, Any]:
-    """Auto sold-out/restock with hysteresis and ownership tracking.
+    """Observe verified supplier stock and create approval-required proposals.
 
-    Unknown stock never triggers an external mutation. A listing is auto-restored
-    only when this automation previously sold it out itself.
+    This task never mutates marketplaces directly. Only fresh stock facts whose
+    OSOfferVerification.stock_known=True can advance hysteresis counters.
+    Once the confirmation threshold is met, durable marketplace.stock.update
+    proposals are created and must continue through Approval -> Outbox -> Worker.
     """
+    from app.os.inventory_ops_service import create_inventory_stock_proposals
+    from app.os.live_ops_read_model import inventory_board
+
     ensure_os_schema()
     confirmations_required = max(2, int(confirmations_required))
-    result: dict[str, Any] = {"checked": 0, "sold_out": 0, "restored": 0, "skipped": 0, "errors": []}
+    result: dict[str, Any] = {
+        "checked": 0,
+        "proposal_batches": 0,
+        "sold_out_proposals": 0,
+        "restore_proposals": 0,
+        "skipped": 0,
+        "errors": [],
+        "marketplace_mutations_performed": 0,
+    }
+
     with get_db() as db:
-        product_ids = [x.product_id for x in db.query(OSInventoryPolicy).filter_by(auto_soldout=True, sellable=True).all()]
-    for product_id in product_ids:
-        stock = _observed_stock(product_id)
+        policy_rows = (
+            db.query(OSInventoryPolicy, OSProduct)
+            .join(OSProduct, OSProduct.id == OSInventoryPolicy.product_id)
+            .filter(
+                OSInventoryPolicy.auto_soldout.is_(True),
+                OSInventoryPolicy.sellable.is_(True),
+                OSProduct.status != "archived",
+            )
+            .all()
+        )
+        work = [
+            (
+                int(policy.product_id),
+                int(getattr(product, "tenant_id", 1) or 1),
+                str(getattr(product, "sku", "") or ""),
+            )
+            for policy, product in policy_rows
+        ]
+
+    for product_id, tenant_id, sku in work:
         result["checked"] += 1
-        with get_db() as db:
-            policy = db.query(OSInventoryPolicy).filter_by(product_id=product_id).first()
-            product = db.query(OSProduct).filter_by(id=product_id).first()
-            tenant_id = int(getattr(product, "tenant_id", 1) or 1)
-            state = db.query(OSInventoryAutomationState).filter_by(product_id=product_id).first()
-            if not state:
-                state = OSInventoryAutomationState(product_id=product_id)
-                db.add(state)
-            previous_stock = state.last_observed_stock
-            state.last_observed_stock = stock
-            state.last_checked_at = datetime.utcnow()
-            threshold = int(policy.safety_stock or 0) + int(policy.reserved_qty or 0)
-            if stock is None:
-                state.low_stock_confirmations = 0
-                state.restock_confirmations = 0
-                if previous_stock is not None:
+        try:
+            board = inventory_board(
+                tenant_id,
+                limit=10,
+                product_ids=[product_id],
+            )
+            row = next(
+                (item for item in board["items"] if int(item["product_id"]) == product_id),
+                None,
+            )
+            if row is None:
+                result["skipped"] += 1
+                continue
+
+            verified_fresh = bool(
+                row.get("stock_verified")
+                and not row.get("is_stale")
+                and row.get("observed_stock") is not None
+            )
+            stock = int(row["observed_stock"]) if verified_fresh else None
+            threshold = int(row.get("threshold_stock") or 0)
+
+            with get_db() as db:
+                state = db.query(OSInventoryAutomationState).filter_by(
+                    product_id=product_id
+                ).first()
+                if state is None:
+                    state = OSInventoryAutomationState(product_id=product_id)
+                    db.add(state)
+                    db.flush()
+
+                previous_stock = state.last_observed_stock
+                state.last_checked_at = datetime.utcnow()
+
+                if stock is None:
+                    state.low_stock_confirmations = 0
+                    state.restock_confirmations = 0
+                    state.last_error = (
+                        "verified supplier stock unavailable or stale; "
+                        "external mutation blocked"
+                    )
+                    if previous_stock is not None:
+                        stage_workflow_event(
+                            db,
+                            tenant_id=tenant_id,
+                            workflow_event_type="inventory.observed.changed",
+                            aggregate_type="product",
+                            aggregate_id=product_id,
+                            facts={
+                                "product_id": product_id,
+                                "sku": sku,
+                                "previous_stock": previous_stock,
+                                "stock": None,
+                                "threshold": threshold,
+                                "risk": str(row.get("risk") or "UNKNOWN"),
+                                "stock_verified": False,
+                                "auto_sold_out": bool(state.auto_sold_out),
+                            },
+                        )
+                    db.commit()
+                    result["skipped"] += 1
+                    continue
+
+                state.last_observed_stock = stock
+                state.last_error = ""
+                if stock <= threshold:
+                    state.low_stock_confirmations += 1
+                    state.restock_confirmations = 0
+                else:
+                    state.restock_confirmations += 1
+                    state.low_stock_confirmations = 0
+
+                should_soldout = bool(
+                    not state.auto_sold_out
+                    and state.low_stock_confirmations >= confirmations_required
+                    and str(row.get("proposal_action") or "") == "sold_out"
+                )
+                should_restore = bool(
+                    state.auto_sold_out
+                    and state.restock_confirmations >= confirmations_required
+                    and str(row.get("proposal_action") or "") == "restore"
+                )
+
+                if previous_stock != stock:
                     stage_workflow_event(
                         db,
                         tenant_id=tenant_id,
                         workflow_event_type="inventory.observed.changed",
                         aggregate_type="product",
-                        aggregate_id=int(product_id),
+                        aggregate_id=product_id,
                         facts={
-                            "product_id": int(product_id),
-                            "sku": str(getattr(product, "sku", "") or ""),
+                            "product_id": product_id,
+                            "sku": sku,
                             "previous_stock": previous_stock,
-                            "stock": None,
+                            "stock": stock,
                             "threshold": threshold,
-                            "risk": "UNKNOWN",
+                            "risk": str(row.get("risk") or ""),
+                            "stock_verified": True,
+                            "low_stock_confirmations": int(state.low_stock_confirmations or 0),
+                            "restock_confirmations": int(state.restock_confirmations or 0),
                             "auto_sold_out": bool(state.auto_sold_out),
                         },
                     )
-                db.commit(); result["skipped"] += 1
+                db.commit()
+
+            if not (should_soldout or should_restore):
                 continue
-            if stock <= threshold:
-                state.low_stock_confirmations += 1
-                state.restock_confirmations = 0
-            else:
-                state.restock_confirmations += 1
-                state.low_stock_confirmations = 0
-            should_soldout = not state.auto_sold_out and state.low_stock_confirmations >= confirmations_required
-            should_restore = state.auto_sold_out and state.restock_confirmations >= confirmations_required
-            if previous_stock != stock:
-                stage_workflow_event(
-                    db,
-                    tenant_id=tenant_id,
-                    workflow_event_type="inventory.observed.changed",
-                    aggregate_type="product",
-                    aggregate_id=int(product_id),
-                    facts={
-                        "product_id": int(product_id),
-                        "sku": str(getattr(product, "sku", "") or ""),
-                        "previous_stock": previous_stock,
-                        "stock": int(stock),
-                        "threshold": threshold,
-                        "risk": "SOLD_OUT" if stock <= 0 else ("LOW" if stock <= threshold else "OK"),
-                        "low_stock_confirmations": int(state.low_stock_confirmations or 0),
-                        "restock_confirmations": int(state.restock_confirmations or 0),
-                        "auto_sold_out": bool(state.auto_sold_out),
-                    },
-                )
-            db.commit()
-        if not (should_soldout or should_restore):
-            continue
-        target_qty = 0 if should_soldout else max(1, stock - int(policy.reserved_qty or 0))
-        with get_db() as db:
-            listings = db.query(OSListing).filter_by(product_id=product_id).filter(
-                OSListing.status.in_(["active", "paused"])
-            ).all()
-            listing_rows = [
-                (x.id, x.platform, x.external_product_id)
-                for x in listings
-                if x.external_product_id and not x.external_product_id.startswith("__pending__:")
-            ]
-        action_ok = True
-        errors: list[str] = []
-        for listing_id, platform, external_id in listing_rows:
-            try:
-                def mutate() -> dict[str, Any]:
-                    if platform == "coupang":
-                        return set_coupang_listing_stock(external_id, target_qty)
-                    if platform == "smartstore":
-                        return change_naver_sale_status(external_id, "SUSPENSION" if should_soldout else "SALE")
-                    raise RuntimeError(f"지원하지 않는 판매채널: {platform}")
-                op = execute_idempotent(
-                    action_type="marketplace.inventory.soldout" if should_soldout else "marketplace.inventory.restore",
-                    entity_type="listing",
-                    entity_id=str(listing_id),
-                    payload={"qty": target_qty, "observed_stock": stock, "confirmations": confirmations_required},
-                    executor=mutate,
-                    require_approval=False,
-                    actor="inventory-automation",
-                )
-                if not op.get("ok"):
-                    action_ok = False
-                    errors.append(f"listing {listing_id}: {op.get('error')}")
-            except Exception as exc:
-                action_ok = False
-                errors.append(f"listing {listing_id}: {type(exc).__name__}: {exc}")
-        result["errors"].extend(errors)
-        with get_db() as db:
-            state = db.query(OSInventoryAutomationState).filter_by(product_id=product_id).first()
-            if state and errors:
-                state.last_error = " | ".join(errors)[:2000]
-                db.commit()
-        if listing_rows and action_ok:
+
+            proposal_result = create_inventory_stock_proposals(
+                tenant_id=tenant_id,
+                product_ids=[product_id],
+                requested_by="inventory-automation",
+            )
+            count = int(proposal_result.get("proposal_count") or 0)
+            if count <= 0:
+                result["skipped"] += 1
+                continue
+
+            action = "sold_out" if should_soldout else "restore"
+            result["proposal_batches"] += 1
+            result[
+                "sold_out_proposals" if should_soldout else "restore_proposals"
+            ] += count
+
             with get_db() as db:
-                state = db.query(OSInventoryAutomationState).filter_by(product_id=product_id).first()
-                product = db.query(OSProduct).filter_by(id=product_id).first()
-                tenant_id = int(getattr(product, "tenant_id", 1) or 1)
-                state.auto_sold_out = should_soldout
-                state.last_action = "sold_out" if should_soldout else "restored"
-                state.last_action_at = datetime.utcnow()
-                state.last_error = ""
-                for listing_id, _, _ in listing_rows:
-                    listing = db.query(OSListing).filter_by(id=listing_id).first()
-                    if listing:
-                        target_status = "paused" if should_soldout else "active"
-                        if listing.status != target_status:
-                            transition_status(
-                                db,
-                                listing,
-                                LISTING_STATES,
-                                target_status,
-                                entity_type="listing",
-                                actor="inventory-automation",
-                                reason="supplier stock automation",
-                                metadata={
-                                    "product_id": int(product_id),
-                                    "observed_stock": int(stock),
-                                    "target_qty": int(target_qty),
-                                },
-                            )
+                state = db.query(OSInventoryAutomationState).filter_by(
+                    product_id=product_id
+                ).first()
+                if state is not None:
+                    # This records the proposal only. auto_sold_out is flipped
+                    # later, after an approved marketplace command succeeds.
+                    state.last_action = f"proposal_{action}"
+                    state.last_action_at = datetime.utcnow()
                 stage_workflow_event(
                     db,
                     tenant_id=tenant_id,
-                    workflow_event_type="inventory.automation.action",
+                    workflow_event_type="inventory.automation.proposed",
                     aggregate_type="product",
-                    aggregate_id=int(product_id),
+                    aggregate_id=product_id,
                     facts={
-                        "product_id": int(product_id),
-                        "sku": str(getattr(product, "sku", "") or ""),
-                        "action": "sold_out" if should_soldout else "restored",
-                        "stock": int(stock),
-                        "target_qty": int(target_qty),
-                        "listing_count": len(listing_rows),
+                        "product_id": product_id,
+                        "sku": sku,
+                        "action": action,
+                        "stock": stock,
+                        "threshold": threshold,
+                        "proposal_count": count,
+                        "marketplace_mutations_performed": 0,
                     },
                 )
                 db.commit()
-            result["sold_out" if should_soldout else "restored"] += 1
+        except Exception as exc:
+            result["errors"].append(
+                f"product {product_id}: {type(exc).__name__}: {exc}"
+            )
+
     return result
 
 
