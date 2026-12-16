@@ -1524,3 +1524,126 @@ td strong { color: #f1f4f8; }
     flex-direction: column;
   }
 }
+
+
+.inventorySafetyPanel {
+  margin-bottom: 14px;
+}
+.inventorySafetyGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  padding: 0 18px 18px;
+}
+.inventorySafetyGrid > div {
+  padding: 13px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: rgba(255,255,255,.012);
+}
+.inventorySafetyGrid span {
+  display: block;
+  color: var(--muted);
+  font-size: 10px;
+  text-transform: uppercase;
+  margin-bottom: 6px;
+}
+.inventorySafetyGrid strong {
+  display: block;
+  font-size: 13px;
+}
+.inventorySafetyGrid small {
+  display: block;
+  margin-top: 5px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.inventorySelectionStack {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.inventoryPolicyEditor,
+.inventoryProposalPreview {
+  overflow: hidden;
+}
+.inventoryPolicyFields {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  padding: 0 18px 12px;
+}
+.inventoryPolicyFields label,
+.inventoryPolicyNote {
+  display: grid;
+  gap: 7px;
+}
+.inventoryPolicyFields span,
+.inventoryPolicyNote span {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+}
+.inventoryPolicyFields input,
+.inventoryPolicyFields select,
+.inventoryPolicyNote input {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #0c1118;
+  color: var(--text);
+  padding: 10px 11px;
+  font: inherit;
+  outline: none;
+}
+.inventoryPolicyFields input:focus,
+.inventoryPolicyFields select:focus,
+.inventoryPolicyNote input:focus {
+  border-color: rgba(121,226,183,.55);
+}
+.inventoryPolicyNote {
+  padding: 0 18px 12px;
+}
+.inventoryPolicyFooter {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 18px;
+  border-top: 1px solid var(--line);
+}
+.inventoryPolicyFooter p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.55;
+}
+.inventoryPolicyFooter button:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+.inventoryPreviewTable table {
+  min-width: 1120px;
+}
+.inventoryWorkspaceTable table {
+  min-width: 1480px;
+}
+.inventoryWorkspaceTable .dangerText {
+  max-width: 260px;
+}
+@media (max-width: 1100px) {
+  .inventorySafetyGrid,
+  .inventoryPolicyFields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 760px) {
+  .inventorySafetyGrid,
+  .inventoryPolicyFields {
+    grid-template-columns: 1fr;
+  }
+  .inventoryPolicyFooter {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}

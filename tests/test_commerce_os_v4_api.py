@@ -139,8 +139,10 @@ def test_v4_inventory_and_settlement_boards_are_tenant_scoped_contracts():
     inventory = client.get("/api/v4/inventory", params={"limit": 20})
     assert inventory.status_code == 200
     ibody = inventory.json()
-    assert set(ibody) == {"metrics", "freshness_hours", "items"}
+    assert set(ibody) == {"metrics", "freshness_hours", "policy", "items", "count", "limit", "offset"}
     assert "unknown_stock" in ibody["metrics"]
+    assert ibody["policy"]["verified_stock_required"] is True
+    assert ibody["policy"]["stale_stock_can_mutate"] is False
 
     settlement = client.get("/api/v4/settlement", params={"limit": 20})
     assert settlement.status_code == 200

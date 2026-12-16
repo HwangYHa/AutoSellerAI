@@ -54,8 +54,10 @@ def test_inventory_automation_has_hysteresis_and_unknown_stock_guard():
     assert "confirmations_required = max(2" in source
     assert "if stock is None" in source
     assert "state.auto_sold_out" in source
-    assert "set_coupang_listing_stock" in source
-    assert "change_naver_sale_status" in source
+    assert "create_inventory_stock_proposals" in source
+    assert "marketplace_mutations_performed" in source
+    assert "set_coupang_listing_stock" not in source
+    assert "change_naver_sale_status" not in source
 
 
 def test_inquiry_sync_includes_product_and_customer_inquiries():

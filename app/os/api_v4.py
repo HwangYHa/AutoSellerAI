@@ -37,6 +37,7 @@ from app.os.control_center_read_model import (
 from app.os.commands import COMMAND_ROUTES, stage_command
 from app.os.commerce_ops import set_shipment_hold
 from app.os.models import OSApprovalRequest
+from app.os.inventory_ops_service import create_inventory_stock_proposals, update_inventory_policies
 from app.os.product_bulk import create_bulk_price_proposals, create_listing_price_proposals
 from app.os.supplier_mapping_read_model import supplier_mapping_board
 from app.os.supplier_mapping_service import link_supplier_candidate, search_supplier_candidates
@@ -171,6 +172,19 @@ class BulkProductPriceProposalRequest(BaseModel):
 
 class BulkListingPriceProposalRequest(BaseModel):
     listing_ids: list[int] = Field(min_length=1, max_length=200)
+
+
+class BulkInventoryPolicyRequest(BaseModel):
+    product_ids: list[int] = Field(min_length=1, max_length=200)
+    safety_stock: int | None = Field(default=None, ge=0)
+    reserved_qty: int | None = Field(default=None, ge=0)
+    auto_soldout: bool | None = None
+    sellable: bool | None = None
+    note: str | None = Field(default=None, max_length=500)
+
+
+class BulkInventoryStockProposalRequest(BaseModel):
+    product_ids: list[int] = Field(min_length=1, max_length=200)
 
 
 class SupplierLinkRequest(BaseModel):
@@ -552,10 +566,56 @@ def get_fulfillment(
 
 @router.get("/inventory")
 def get_inventory(
-    limit: int = Query(default=300, ge=1, le=500),
+    keyword: str = "",
+    risk: str = "",
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     tid: int = Depends(tenant_id),
 ) -> dict[str, Any]:
-    return inventory_board(tid, limit=limit)
+    return inventory_board(
+        tid,
+        keyword=keyword,
+        risk=risk,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.post("/inventory/bulk/policies")
+def bulk_inventory_policies(
+    body: BulkInventoryPolicyRequest,
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    try:
+        return update_inventory_policies(
+            tenant_id=tid,
+            product_ids=body.product_ids,
+            actor=actor.email or actor.display_name or "inventory-workspace",
+            safety_stock=body.safety_stock,
+            reserved_qty=body.reserved_qty,
+            auto_soldout=body.auto_soldout,
+            sellable=body.sellable,
+            note=body.note,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/inventory/bulk/stock-proposals")
+def bulk_inventory_stock_proposals(
+    body: BulkInventoryStockProposalRequest,
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    try:
+        return create_inventory_stock_proposals(
+            tenant_id=tid,
+            product_ids=body.product_ids,
+            requested_by=actor.email or actor.display_name or "inventory-workspace",
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.get("/settlement")

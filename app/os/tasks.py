@@ -342,6 +342,24 @@ def _task_callable(task_type: str) -> Callable[[dict[str, Any]], Any]:
                         operation_id=int(execution.get("operation_id") or 0) or None,
                         actor="worker",
                     )
+            elif event_type == "marketplace.stock.update":
+                product_id = int(command_payload.get("product_id") or 0)
+                listing_id = int(command_payload.get("listing_id") or 0)
+                inventory_action = str(command_payload.get("inventory_action") or "")
+                if product_id > 0 and listing_id > 0 and inventory_action:
+                    from app.os.inventory_ops_service import finalize_inventory_stock_update
+                    finalization = finalize_inventory_stock_update(
+                        tenant_id=tenant_id,
+                        product_id=product_id,
+                        listing_id=listing_id,
+                        inventory_action=inventory_action,
+                        observed_stock=(
+                            int(command_payload["observed_stock"])
+                            if command_payload.get("observed_stock") is not None
+                            else None
+                        ),
+                        actor="worker",
+                    )
 
             mark_proposal_executed(
                 tenant_id=tenant_id,

@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import Any
 
 
-ROADMAP_UPDATED_AT = "2026-12-15"
+ROADMAP_UPDATED_AT = "2026-12-16"
 
 _PHASES: tuple[dict[str, Any], ...] = (
     {
@@ -53,7 +53,7 @@ _PHASES: tuple[dict[str, Any], ...] = (
         "weight": 10,
         "completion": 100,
         "status": "complete",
-        "done": ["overview", "products", "orders", "fulfillment", "inventory", "pricing", "settlement", "operations", "approval execution UX", "workflow run history", "runtime recovery controls", "Dead Letter retry UX", "product/order detail drawers", "tenant-safe bulk shipment hold/release", "Streamlit retirement and rollback plan"],
+        "done": ["overview", "products", "orders", "fulfillment", "inventory", "pricing", "settlement", "operations", "approval execution UX", "workflow run history", "runtime recovery controls", "Dead Letter retry UX", "product/order detail drawers", "tenant-safe bulk shipment hold/release", "supplier mapping and verification workspace", "verified-cost pricing workspace with Preview→Approval", "verified-stock inventory workspace with bulk policy and Preview→Approval", "Streamlit retirement and rollback plan"],
         "remaining": [],
     },
     {
@@ -62,7 +62,7 @@ _PHASES: tuple[dict[str, Any], ...] = (
         "weight": 10,
         "completion": 100,
         "status": "complete",
-        "done": ["WHEN/IF/THEN rules", "safe task boundary", "state events", "inventory/settlement/pricing events", "order/claim event coverage", "workflow run journal and UI"],
+        "done": ["WHEN/IF/THEN rules", "safe task boundary", "state events", "inventory/settlement/pricing events", "order/claim event coverage", "workflow run journal and UI", "inventory automation converted from direct mutation to Proposal→Approval→Outbox→Worker", "verified fresh supplier stock gate for inventory automation"],
         "remaining": [],
     },
     {
