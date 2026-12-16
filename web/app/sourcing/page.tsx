@@ -137,6 +137,9 @@ export default async function SourcingPage({
                   <div><span>최근 평균</span><strong>{trend.recent_average?.toFixed(1)}</strong></div>
                   <div><span>최신 관심도</span><strong>{trend.latest?.toFixed(1)}</strong></div>
                   <div><span>직전 대비 추세</span><strong>{(trend.momentum ?? 0) >= 0 ? "+" : ""}{trend.momentum?.toFixed(1)}</strong></div>
+                  <div><span>현재 계절 적합도</span><strong>{trend.current_season_fit?.toFixed(1) ?? "—"}</strong></div>
+                  <div><span>계절성 강도</span><strong>{trend.seasonality_label || "—"}</strong></div>
+                  <div><span>최고 관심 시점</span><strong>{trend.peak_period || "—"}</strong></div>
                   <div><span>측정 기준</span><strong>최고값=100</strong></div>
                 </div>
               ) : (
@@ -174,9 +177,59 @@ export default async function SourcingPage({
               <div><span>검색 규모</span><strong>{data.score.volume_score.toFixed(1)}</strong></div>
               <div><span>최근 관심도</span><strong>{data.score.trend_score.toFixed(1)}</strong></div>
               <div><span>상승 추세</span><strong>{data.score.momentum_score.toFixed(1)}</strong></div>
+              <div><span>계절 적합도</span><strong>{data.score.seasonality_score.toFixed(1)}</strong></div>
+              <div><span>경쟁 유리도</span><strong>{data.score.competition_score.toFixed(1)}</strong></div>
               <div><span>공급 가능성</span><strong>{data.score.supply_score.toFixed(1)}</strong></div>
             </div>
+            <div className="sourcingDecision">
+              <span>판정</span>
+              <strong>{data.score.recommendation}</strong>
+            </div>
             <p className="muted">{data.score.method}</p>
+          </section>
+
+
+          <section className="panel tablePanel sourcingMeasureTable">
+            <div className="panelHead">
+              <div>
+                <span className="eyebrow">측정 기준</span>
+                <h2>소싱 판단에 사용하는 외부 데이터</h2>
+              </div>
+              <span className="muted">수요 규모와 방향을 서로 다른 지표로 교차검증</span>
+            </div>
+            <div className="tableWrap">
+              <table>
+                <thead>
+                  <tr><th>도구</th><th>주요 확인 지표</th><th>측정 기준</th><th>활용 목적</th></tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>네이버 데이터랩</strong></td>
+                    <td>검색어 트렌드 · 관심도 변화 · 계절성</td>
+                    <td>조회 기간 내 최고값을 100으로 한 상대값</td>
+                    <td>시기별 관심도, 상승·하락 추세, 성수기 접근 여부 판단</td>
+                  </tr>
+                  <tr>
+                    <td><strong>네이버 검색광고 키워드 도구</strong></td>
+                    <td>월간 검색수 · 연관 키워드 · 광고 경쟁도</td>
+                    <td>최근 월간 PC/모바일 검색량과 키워드 경쟁 지표</td>
+                    <td>실제 검색 규모와 키워드 확장성, 광고 경쟁 강도 확인</td>
+                  </tr>
+                  <tr>
+                    <td><strong>공급처 통합 검색</strong></td>
+                    <td>공급가 · 배송비 · 재고 · MOQ · 공급 안정성</td>
+                    <td>연결된 도매 공급처의 현재 조회값</td>
+                    <td>실제 판매 가능성, 원가 경쟁력, 발주 리스크 확인</td>
+                  </tr>
+                  <tr>
+                    <td><strong>AutoSellerAI 수익 계산</strong></td>
+                    <td>권장 시작가 · 예상 공헌이익 · 예상 마진</td>
+                    <td>공급가+배송비+판매채널 수수료+목표마진 기준</td>
+                    <td>검색 수요가 있어도 이익이 남지 않는 상품을 사전에 제외</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
           </section>
 
           {kw?.related?.length ? (
@@ -216,7 +269,7 @@ export default async function SourcingPage({
                 <thead>
                   <tr>
                     <th>점수</th><th>공급처 / 상품</th><th>공급가</th><th>배송비</th>
-                    <th>재고</th><th>MOQ</th><th>권장 시작가</th><th>가져오기</th>
+                    <th>재고</th><th>MOQ</th><th>권장 시작가</th><th>예상 공헌이익</th><th>예상 마진</th><th>가져오기</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -232,6 +285,8 @@ export default async function SourcingPage({
                       <td>{won.format(row.stock)}</td>
                       <td>{row.moq}</td>
                       <td><strong>₩{won.format(row.suggested_sale_price)}</strong></td>
+                      <td>₩{won.format(row.estimated_contribution_krw)}</td>
+                      <td>{row.estimated_margin_rate.toFixed(1)}%</td>
                       <td>
                         <form action={importSourcingProduct} className="inlineActionForm">
                           <input type="hidden" name="source" value={row.supplier_id} />
