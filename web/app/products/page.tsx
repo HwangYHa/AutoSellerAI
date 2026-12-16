@@ -116,6 +116,7 @@ export default async function ProductsPage({
                 <Link className="ghostButton" href={`/pricing?keyword=${encodeURIComponent(detail.product.sku)}`}>가격·마진</Link>
                 <Link className="ghostButton" href={`/inventory?keyword=${encodeURIComponent(detail.product.sku)}`}>재고</Link>
                 <Link className="ghostButton" href={`/sourcing?keyword=${encodeURIComponent(detail.product.name)}`}>유사상품 소싱</Link>
+                <Link className="ghostButton" href={`/growth?product_id=${detail.product.id}`}>성장 허브</Link>
                 <Link className="ghostButton" href="/automation">워크플로우</Link>
                 <Link className="ghostButton" href="/ai">AI 운영 에이전트</Link>
               </div>
