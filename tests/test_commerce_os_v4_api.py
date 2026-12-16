@@ -513,3 +513,124 @@ def test_v4_agent_multi_turn_api_contract():
                     db.delete(message)
                 db.delete(conversation)
                 db.commit()
+
+
+def test_v4_sourcing_intelligence_contract(monkeypatch):
+    captured = {}
+
+    def fake_sourcing(keyword, **kwargs):
+        captured["keyword"] = keyword
+        captured.update(kwargs)
+        return {
+            "ok": True,
+            "keyword": keyword,
+            "registered_suppliers": [],
+            "selected_suppliers": kwargs.get("suppliers") or [],
+            "supplier_result_count": 0,
+            "supplier_summary": {"connected": 0, "searched": 0, "median_landed_cost_krw": 0},
+            "market": {
+                "score": 0.0,
+                "demand_score": 0.0,
+                "trend_score": 0.0,
+                "competition_penalty": 10.0,
+                "signals_available": 0,
+            },
+            "naver_trend": {"configured": False, "available": False, "points": []},
+            "naver_keyword": {"configured": False, "available": False, "related_keywords": []},
+            "items": [],
+            "measurement": [],
+            "marketplace_mutations_performed": 0,
+            "supplier_mutations_performed": 0,
+        }
+
+    monkeypatch.setattr("app.os.api_v4.sourcing_intelligence", fake_sourcing)
+
+    response = client.get(
+        "/api/v4/sourcing/intelligence",
+        params={
+            "keyword": "차량용 청소기",
+            "suppliers": "onchannel,ownerclan",
+            "min_price": 5000,
+            "limit_per_supplier": 30,
+        },
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["ok"] is True
+    assert body["keyword"] == "차량용 청소기"
+    assert captured["suppliers"] == ["onchannel", "ownerclan"]
+    assert captured["min_price"] == 5000
+    assert captured["limit_per_supplier"] == 30
+    assert captured["include_market_signals"] is True
+    assert body["marketplace_mutations_performed"] == 0
+    assert body["supplier_mutations_performed"] == 0
+
+
+def test_v4_connected_process_status_contract(monkeypatch):
+    fake_status = {
+        "progress": 0.5,
+        "completed_required": 3,
+        "required_total": 7,
+        "connections": {"ready": True, "checks": {}},
+        "counts": {"products": 10},
+        "stages": [
+            {
+                "order": 1,
+                "key": "connections",
+                "title": "연결 점검",
+                "description": "연결 상태",
+                "page": "legacy",
+                "optional": False,
+                "safe_auto": False,
+                "approval_required": False,
+                "done": True,
+                "state": "완료",
+            }
+        ],
+    }
+    monkeypatch.setattr("app.os.api_v4.get_process_status", lambda: fake_status)
+    monkeypatch.setattr(
+        "app.os.api_v4.get_next_stage",
+        lambda status: {
+            "order": 2,
+            "key": "acquire",
+            "title": "상품 확보 · 동기화",
+            "description": "소싱",
+            "approval_required": False,
+        },
+    )
+
+    response = client.get("/api/v4/operations/process-status")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["completed_required"] == 3
+    assert body["next_stage"]["key"] == "acquire"
+
+
+def test_v4_safe_oneclick_contract_does_not_require_marketplace_mutation(monkeypatch):
+    captured = {}
+
+    def fake_run_safe_oneclick(**kwargs):
+        captured.update(kwargs)
+        return {
+            "ok": True,
+            "steps": [
+                {"key": "market_sync", "ok": True, "result": {}},
+                {"key": "images", "ok": True, "result": {}},
+            ],
+            "status": {"progress": 1.0},
+            "next_stage": None,
+        }
+
+    monkeypatch.setattr("app.os.api_v4.run_safe_oneclick", fake_run_safe_oneclick)
+
+    response = client.post(
+        "/api/v4/operations/oneclick-safe",
+        json={"sync_marketplaces": True, "refresh_images": True},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["ok"] is True
+    assert captured == {"sync_marketplaces": True, "refresh_images": True}
+    assert [row["key"] for row in body["steps"]] == ["market_sync", "images"]
