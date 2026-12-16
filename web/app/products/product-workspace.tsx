@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 
 import type { ProductRow } from "@/lib/api";
+import { koStatus } from "@/lib/ko-labels";
 import { createBulkPriceProposals } from "./actions";
 
 const won = new Intl.NumberFormat("ko-KR");
@@ -79,7 +80,7 @@ export function ProductWorkspace({
       "최고판매가",
       "채널",
       "상태",
-      "Listing",
+      "판매 등록 수",
     ];
     const lines = [
       header.map(csvCell).join(","),
@@ -192,12 +193,12 @@ export function ProductWorkspace({
       <section className="panel tablePanel productWorkspaceTable">
         <div className="panelHead">
           <div>
-            <span className="eyebrow">MASTER PRODUCT OPERATIONS</span>
+            <span className="eyebrow">통합 상품 운영</span>
             <h2>통합 상품 원장</h2>
           </div>
           <div className="tableHeadMeta">
             <span>현재 페이지 {items.length}건</span>
-            <span>offset {query.offset}</span>
+            <span>시작 위치 {query.offset}</span>
           </div>
         </div>
 
@@ -220,7 +221,7 @@ export function ProductWorkspace({
                 <th>재고</th>
                 <th>판매가</th>
                 <th>판매채널</th>
-                <th>Listing</th>
+                <th>판매 등록</th>
                 <th>상태</th>
                 <th>수정</th>
               </tr>
@@ -259,7 +260,7 @@ export function ProductWorkspace({
                         {row.supplier_name || (row.supplier_count ? "공급정보 미확인" : "미연결")}
                       </strong>
                       <small className="cellSub">
-                        {row.supplier_count ? `${row.supplier_count}개 Offer · 매핑센터에서 확인` : "공급 Offer 없음"}
+                        {row.supplier_count ? `${row.supplier_count}개 오퍼 · 매핑센터에서 확인` : "공급처 오퍼 없음"}
                       </small>
                     </td>
                     <td>{row.best_supply_price_krw ? `₩${won.format(row.best_supply_price_krw)}` : "—"}</td>
@@ -279,10 +280,10 @@ export function ProductWorkspace({
                       </div>
                     </td>
                     <td>
-                      <strong>{row.active_listing_count} active</strong>
-                      <small className="cellSub">{row.paused_listing_count} paused · total {row.listing_count}</small>
+                      <strong>활성 {row.active_listing_count}개</strong>
+                      <small className="cellSub">중지 {row.paused_listing_count}개 · 전체 {row.listing_count}개</small>
                     </td>
-                    <td><span className="statePill">{row.status}</span></td>
+                    <td><span className="statePill">{koStatus(row.status)}</span></td>
                     <td className="mono">{new Date(row.updated_at).toLocaleDateString("ko-KR")}</td>
                   </tr>
                 );
