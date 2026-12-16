@@ -5,8 +5,10 @@ import {
   commerceGet,
   type ProductDetail,
   type SupplierCandidateSearch,
+  type SupplierOfferVerificationBoard,
 } from "@/lib/api";
 import { linkSupplierCandidate } from "./actions";
+import { saveSupplierOfferVerification } from "./verification-actions";
 
 const won = new Intl.NumberFormat("ko-KR");
 
@@ -42,7 +44,12 @@ export default async function SupplierMappingDetailPage({
   const notice = textParam(queryParams.notice);
   const error = textParam(queryParams.error);
 
-  const detail = await commerceGet<ProductDetail>(`/products/${productId}`);
+  const [detail, verificationBoard] = await Promise.all([
+    commerceGet<ProductDetail>(`/products/${productId}`),
+    commerceGet<SupplierOfferVerificationBoard>(
+      `/product-mapping/${productId}/offers`,
+    ),
+  ]);
   const defaultQuery = query || detail.product.name;
 
   let candidates: SupplierCandidateSearch | null = null;
@@ -59,9 +66,9 @@ export default async function SupplierMappingDetailPage({
 
   return (
     <PageShell
-      eyebrow="PIM · SUPPLIER CANDIDATE SEARCH"
+      eyebrow="PIM · SUPPLIER MAPPING & VERIFICATION"
       title="공급상품 연결"
-      description="실제 공급처에서 후보 상품을 검색하고, 확인된 상업정보만 Canonical SupplierOffer로 연결합니다."
+      description="실제 공급처 후보를 연결하고, 확인된 공급가·배송비·재고·MOQ·옵션 정보만 검증값으로 승격합니다."
     >
       <div className="mappingDetailHeader">
         <Link className="ghostButton" href="/products/mapping">
@@ -78,6 +85,236 @@ export default async function SupplierMappingDetailPage({
 
       {notice ? <div className="noticeBanner">{notice}</div> : null}
       {error ? <div className="errorBanner">{error}</div> : null}
+
+      {verificationBoard.items.length ? (
+        <section className="panel supplierVerificationPanel">
+          <div className="panelHead">
+            <div>
+              <span className="eyebrow">CONNECTED SUPPLIER OFFERS</span>
+              <h2>공급정보 검증 편집기</h2>
+            </div>
+            <small className="muted">
+              검증 체크한 항목만 Canonical 값으로 확정됩니다.
+            </small>
+          </div>
+
+          <div className="supplierVerificationList">
+            {verificationBoard.items.map((offer) => (
+              <form
+                action={saveSupplierOfferVerification}
+                className="supplierVerificationCard"
+                key={offer.offer_id}
+              >
+                <input type="hidden" name="product_id" value={productId} />
+                <input type="hidden" name="offer_id" value={offer.offer_id} />
+                <input type="hidden" name="query" value={defaultQuery} />
+                <input type="hidden" name="search_supplier" value={supplier} />
+                <input
+                  type="hidden"
+                  name="search_active"
+                  value={shouldSearch ? "1" : "0"}
+                />
+
+                <div className="verificationCardHead">
+                  <div>
+                    <strong>{offer.supplier_name}</strong>
+                    <small className="cellSub">
+                      {offer.supplier_code} · {offer.supplier_product_id}
+                    </small>
+                    {offer.source_url ? (
+                      <a
+                        className="inlineLink"
+                        href={offer.source_url}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        공급처 원본 확인 ↗
+                      </a>
+                    ) : null}
+                  </div>
+                  <div className="verificationReadyState">
+                    <span className={offer.dropship_order_ready ? "statePill" : "riskPill"}>
+                      {offer.dropship_order_ready ? "발주 준비 완료" : "검증 필요"}
+                    </span>
+                    {offer.verification.verified_at ? (
+                      <small>
+                        마지막 검증 {new Date(offer.verification.verified_at).toLocaleString("ko-KR")}
+                      </small>
+                    ) : (
+                      <small>수동 검증 이력 없음</small>
+                    )}
+                  </div>
+                </div>
+
+                <div className="verificationFieldGrid">
+                  <label className="verificationField">
+                    <span>공급가</span>
+                    <input
+                      type="number"
+                      min="0"
+                      name="supply_price_krw"
+                      defaultValue={offer.supply_price_krw || ""}
+                      placeholder="실제 공급가"
+                    />
+                    <span className="verificationCheck">
+                      <input
+                        type="checkbox"
+                        name="price_known"
+                        defaultChecked={offer.verification.price_known}
+                      />
+                      실제값 확인
+                    </span>
+                  </label>
+
+                  <label className="verificationField">
+                    <span>배송비</span>
+                    <input
+                      type="number"
+                      min="0"
+                      name="shipping_fee_krw"
+                      defaultValue={
+                        offer.verification.shipping_fee_known
+                          ? offer.shipping_fee_krw
+                          : ""
+                      }
+                      placeholder="실제 배송비"
+                    />
+                    <span className="verificationCheck">
+                      <input
+                        type="checkbox"
+                        name="shipping_fee_known"
+                        defaultChecked={offer.verification.shipping_fee_known}
+                      />
+                      실제값 확인
+                    </span>
+                  </label>
+
+                  <label className="verificationField">
+                    <span>재고</span>
+                    <input
+                      type="number"
+                      min="0"
+                      name="stock_qty"
+                      defaultValue={
+                        offer.verification.stock_known && offer.stock_qty !== null
+                          ? offer.stock_qty
+                          : ""
+                      }
+                      placeholder="실제 재고"
+                    />
+                    <span className="verificationCheck">
+                      <input
+                        type="checkbox"
+                        name="stock_known"
+                        defaultChecked={offer.verification.stock_known}
+                      />
+                      실제값 확인
+                    </span>
+                  </label>
+
+                  <label className="verificationField">
+                    <span>MOQ</span>
+                    <input
+                      type="number"
+                      min="1"
+                      name="moq"
+                      defaultValue={
+                        offer.verification.moq_known ? offer.moq : ""
+                      }
+                      placeholder="최소주문수량"
+                    />
+                    <span className="verificationCheck">
+                      <input
+                        type="checkbox"
+                        name="moq_known"
+                        defaultChecked={offer.verification.moq_known}
+                      />
+                      실제값 확인
+                    </span>
+                  </label>
+                </div>
+
+                <div className="verificationFlags">
+                  <label>
+                    <input
+                      type="checkbox"
+                      name="variant_identity_verified"
+                      defaultChecked={offer.verification.variant_identity_verified}
+                    />
+                    옵션/Variant 식별 확인
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      name="online_sale_allowed"
+                      defaultChecked={offer.verification.online_sale_allowed}
+                    />
+                    온라인 판매 허용 확인
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      name="authenticity_evidence_available"
+                      defaultChecked={offer.verification.authenticity_evidence_available}
+                    />
+                    정품/진위 근거 확인
+                  </label>
+                </div>
+
+                <div className="verificationEvidenceGrid">
+                  <label>
+                    <span>검증 근거</span>
+                    <select
+                      name="verification_source"
+                      defaultValue={
+                        offer.verification.verification_source || "operator:supplier-page"
+                      }
+                    >
+                      <option value="operator:supplier-page">공급처 상품페이지 직접 확인</option>
+                      <option value="operator:supplier-api">공급처 API 응답 확인</option>
+                      <option value="operator:invoice">공급처 거래/정산 자료 확인</option>
+                      <option value="operator:manual">기타 수동 확인</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span>검증 메모</span>
+                    <textarea
+                      name="note"
+                      defaultValue={offer.verification.note}
+                      maxLength={4000}
+                      placeholder="확인한 페이지, 조건, 옵션 차이 등 근거를 남겨주세요."
+                    />
+                  </label>
+                </div>
+
+                <div className="verificationFooter">
+                  <div className="verificationChecklist">
+                    {knownBadge(offer.verification.price_known, "공급가")}
+                    {knownBadge(offer.verification.shipping_fee_known, "배송비")}
+                    {knownBadge(offer.verification.stock_known, "재고")}
+                    {knownBadge(offer.verification.moq_known, "MOQ")}
+                    {knownBadge(
+                      offer.verification.variant_identity_verified,
+                      "옵션 식별",
+                    )}
+                  </div>
+                  <button className="primaryButton" type="submit">
+                    검증 상태 저장
+                  </button>
+                </div>
+              </form>
+            ))}
+          </div>
+        </section>
+      ) : (
+        <section className="panel candidateEmptyState">
+          <span className="eyebrow">NO REAL SUPPLIER OFFER</span>
+          <h2>아직 연결된 실제 공급상품이 없습니다.</h2>
+          <p>
+            아래 공급처 검색에서 후보를 직접 선택해 연결하면 이 영역에 검증 편집기가 생성됩니다.
+          </p>
+        </section>
+      )}
 
       <section className="panel supplierCandidateSearchPanel">
         <div className="panelHead">
@@ -255,10 +492,10 @@ export default async function SupplierMappingDetailPage({
 
       <section className="panel mappingSafetyPanel">
         <span className="eyebrow">VERIFICATION POLICY</span>
-        <h2>어댑터 기본값은 검증 완료값으로 승격하지 않습니다.</h2>
+        <h2>검증 체크한 실제 확인값만 자동화 입력으로 사용합니다.</h2>
         <p>
-          공급가·배송비·재고·MOQ·옵션 식별정보 중 원본 응답으로 확인되지 않은 항목은 계속 미검증으로 남습니다.
-          연결에 성공해도 모든 필수 상업정보가 확인되기 전에는 자동발주가 차단됩니다.
+          공급가·배송비·재고·MOQ·옵션 식별정보 중 실제로 확인하지 않은 항목은 미검증으로 유지됩니다.
+          모든 필수 상업정보가 확인되기 전에는 자동발주가 차단되며, 저장한 검증 변경은 Audit Event에 기록됩니다.
         </p>
       </section>
     </PageShell>

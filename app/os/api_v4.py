@@ -40,6 +40,7 @@ from app.os.models import OSApprovalRequest
 from app.os.product_bulk import create_bulk_price_proposals
 from app.os.supplier_mapping_read_model import supplier_mapping_board
 from app.os.supplier_mapping_service import link_supplier_candidate, search_supplier_candidates
+from app.os.supplier_verification_service import supplier_offer_verification_board, update_supplier_offer_verification
 from app.os.live_ops_read_model import fulfillment_board, inventory_board, pricing_board, settlement_board
 from app.os.roadmap import get_roadmap
 from app.os.release_readiness import get_production_readiness
@@ -171,6 +172,22 @@ class BulkProductPriceProposalRequest(BaseModel):
 class SupplierLinkRequest(BaseModel):
     supplier_code: str = Field(min_length=1, max_length=40)
     supplier_product_id: str = Field(min_length=1, max_length=220)
+
+
+class SupplierOfferVerificationRequest(BaseModel):
+    supply_price_krw: int | None = Field(default=None, ge=0)
+    shipping_fee_krw: int | None = Field(default=None, ge=0)
+    stock_qty: int | None = Field(default=None, ge=0)
+    moq: int | None = Field(default=None, ge=1)
+    price_known: bool = False
+    shipping_fee_known: bool = False
+    stock_known: bool = False
+    moq_known: bool = False
+    variant_identity_verified: bool = False
+    online_sale_allowed: bool = False
+    authenticity_evidence_available: bool = False
+    verification_source: str = Field(default="operator:manual", max_length=80)
+    note: str = Field(default="", max_length=4000)
 
 
 def _require_tenant_approval(approval_id: int, tid: int) -> OSApprovalRequest:
@@ -409,6 +426,54 @@ def post_supplier_mapping_link(
             product_id=product_id,
             supplier_code=body.supplier_code,
             supplier_product_id=body.supplier_product_id,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/product-mapping/{product_id}/offers")
+def get_supplier_offer_verification_board(
+    product_id: int,
+    tid: int = Depends(tenant_id),
+) -> dict[str, Any]:
+    try:
+        return supplier_offer_verification_board(
+            tid,
+            product_id=product_id,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/product-mapping/{product_id}/offers/{offer_id}/verify")
+def post_supplier_offer_verification(
+    product_id: int,
+    offer_id: int,
+    body: SupplierOfferVerificationRequest,
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    try:
+        return update_supplier_offer_verification(
+            tenant_id=tid,
+            product_id=product_id,
+            offer_id=offer_id,
+            actor=actor.email or actor.display_name or "user",
+            supply_price_krw=body.supply_price_krw,
+            shipping_fee_krw=body.shipping_fee_krw,
+            stock_qty=body.stock_qty,
+            moq=body.moq,
+            price_known=body.price_known,
+            shipping_fee_known=body.shipping_fee_known,
+            stock_known=body.stock_known,
+            moq_known=body.moq_known,
+            variant_identity_verified=body.variant_identity_verified,
+            online_sale_allowed=body.online_sale_allowed,
+            authenticity_evidence_available=body.authenticity_evidence_available,
+            verification_source=body.verification_source,
+            note=body.note,
         )
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
