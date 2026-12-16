@@ -33,7 +33,7 @@ export async function createWorkflowRule(formData: FormData) {
   };
 
   if (Number.isFinite(ruleId) && ruleId > 0) {
-    await commerceWrite(`/automation/rules/${ruleId}`, payload, { method: "PUT" });
+    await commerceWrite(`/automation/rules/${ruleId}`, payload, "PUT");
   } else {
     await commerceWrite("/automation/rules", payload);
   }
