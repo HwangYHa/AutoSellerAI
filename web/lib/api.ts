@@ -442,27 +442,43 @@ export type InventoryBoard = {
     products: number;
     known_stock: number;
     unknown_stock: number;
+    stock_verified: number;
+    stock_unverified: number;
+    no_supplier_offer: number;
     low_stock: number;
     sold_out: number;
     stale: number;
     auto_sold_out: number;
+    proposal_eligible: number;
   };
   freshness_hours: number;
+  policy: {
+    verified_stock_required: boolean;
+    stale_stock_can_mutate: boolean;
+    auto_soldout_default: boolean;
+  };
   items: Array<{
     product_id: number;
     sku: string;
     product_name: string;
+    brand: string;
     product_status: string;
     product_type: string;
     observed_stock: number | null;
+    stock_verified: boolean;
+    stock_status: "VERIFIED" | "UNVERIFIED" | "NO_OFFER";
+    real_offer_count: number;
+    verified_stock_offer_count: number;
     safety_stock: number;
     reserved_qty: number;
+    threshold_stock: number;
     sellable_stock: number | null;
-    offer_count: number;
     best_supply_price_krw: number;
     best_shipping_fee_krw: number;
+    supplier_code: string;
     active_listing_count: number;
     paused_listing_count: number;
+    listing_count: number;
     auto_soldout_enabled: boolean;
     sellable: boolean;
     auto_sold_out: boolean;
@@ -472,9 +488,16 @@ export type InventoryBoard = {
     last_error: string;
     last_checked_at: string | null;
     offer_last_synced_at: string | null;
-    risk: string;
+    is_stale: boolean;
+    risk: "UNKNOWN" | "STALE" | "SOLD_OUT" | "LOW" | "OK";
+    proposal_action: "" | "sold_out" | "restore";
+    proposal_eligible: boolean;
   }>;
+  count: number;
+  limit: number;
+  offset: number;
 };
+
 
 export type SettlementBoard = {
   metrics: {
