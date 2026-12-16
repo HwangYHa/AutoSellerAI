@@ -1123,9 +1123,13 @@ export type SourcingSearchResult = {
     end_date?: string;
     time_unit?: string;
     peak?: number;
+    peak_period?: string;
     latest?: number;
     recent_average?: number;
     momentum?: number;
+    seasonality_strength?: number;
+    seasonality_label?: string;
+    current_season_fit?: number;
     series: Array<{ period: string; ratio: number }>;
   };
   keyword_tool: {
@@ -1152,7 +1156,10 @@ export type SourcingSearchResult = {
     volume_score: number;
     trend_score: number;
     momentum_score: number;
+    seasonality_score: number;
+    competition_score: number;
     supply_score: number;
+    recommendation: string;
     method: string;
   };
   items: Array<{
@@ -1173,6 +1180,9 @@ export type SourcingSearchResult = {
     image_count: number;
     detail_image_count: number;
     suggested_sale_price: number;
+    estimated_contribution_krw: number;
+    estimated_margin_rate: number;
+    cost_score: number;
     sourcing_score: number;
   }>;
   count: number;
