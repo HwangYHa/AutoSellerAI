@@ -345,22 +345,36 @@ export type PricingBoard = {
     profitable: number;
     below_target: number;
     cost_unknown: number;
+    cost_verified: number;
+    cost_unverified: number;
+    no_supplier_offer: number;
     negative_margin: number;
+    proposal_eligible: number;
   };
   policy: {
     target_margin_rate: number;
+    max_price_increase_rate: number;
     fallback_fee_rate: Record<string, number>;
     fee_estimated: boolean;
+    supplier_cost_requires_verification: boolean;
   };
   items: Array<{
     listing_id: number;
     product_id: number;
+    offer_id: number | null;
+    supplier_code: string;
+    verification_source: string;
     sku: string;
     product_name: string;
+    brand: string;
     platform: string;
     listing_status: string;
     external_product_id: string;
     sale_price_krw: number;
+    cost_verified: boolean;
+    cost_status: "VERIFIED" | "UNVERIFIED" | "NO_OFFER";
+    real_offer_count: number;
+    verified_cost_offer_count: number;
     supply_price_krw: number;
     supplier_shipping_krw: number;
     estimated_fee_rate: number;
@@ -368,14 +382,23 @@ export type PricingBoard = {
     estimated_contribution_krw: number;
     estimated_margin_rate: number;
     target_margin_rate: number;
+    uncapped_target_price_krw: number;
     recommended_price_krw: number;
-    risk: string;
+    recommendation_capped: boolean;
+    max_price_increase_rate: number;
+    proposal_eligible: boolean;
+    risk: "OK" | "BELOW_TARGET" | "NEGATIVE" | "COST_UNKNOWN";
     supplier_stock_qty: number | null;
+    stock_verified: boolean;
     offer_last_synced_at: string | null;
     listing_updated_at: string;
     estimation_note: string;
   }>;
+  count: number;
+  limit: number;
+  offset: number;
 };
+
 
 export type JobRow = {
   id: number;

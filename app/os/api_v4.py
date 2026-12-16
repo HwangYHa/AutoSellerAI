@@ -37,7 +37,7 @@ from app.os.control_center_read_model import (
 from app.os.commands import COMMAND_ROUTES, stage_command
 from app.os.commerce_ops import set_shipment_hold
 from app.os.models import OSApprovalRequest
-from app.os.product_bulk import create_bulk_price_proposals
+from app.os.product_bulk import create_bulk_price_proposals, create_listing_price_proposals
 from app.os.supplier_mapping_read_model import supplier_mapping_board
 from app.os.supplier_mapping_service import link_supplier_candidate, search_supplier_candidates
 from app.os.supplier_verification_service import supplier_offer_verification_board, update_supplier_offer_verification
@@ -167,6 +167,10 @@ class BulkShipmentHoldRequest(BaseModel):
 
 class BulkProductPriceProposalRequest(BaseModel):
     product_ids: list[int] = Field(min_length=1, max_length=200)
+
+
+class BulkListingPriceProposalRequest(BaseModel):
+    listing_ids: list[int] = Field(min_length=1, max_length=200)
 
 
 class SupplierLinkRequest(BaseModel):
@@ -564,10 +568,37 @@ def get_settlement(
 
 @router.get("/pricing")
 def get_pricing(
-    limit: int = Query(default=300, ge=1, le=500),
+    keyword: str = "",
+    platform: str = "",
+    risk: str = "",
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     tid: int = Depends(tenant_id),
 ) -> dict[str, Any]:
-    return pricing_board(tid, limit=limit)
+    return pricing_board(
+        tid,
+        keyword=keyword,
+        platform=platform,
+        risk=risk,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.post("/pricing/bulk/price-proposals")
+def bulk_pricing_price_proposals(
+    body: BulkListingPriceProposalRequest,
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    try:
+        return create_listing_price_proposals(
+            tenant_id=tid,
+            listing_ids=body.listing_ids,
+            requested_by=actor.email or actor.display_name or "pricing-workspace",
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.get("/automation")

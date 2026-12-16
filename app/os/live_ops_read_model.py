@@ -16,8 +16,10 @@ from app.os.models import (
     OSSettlementLine,
     OSSalesOrder,
     OSSalesOrderItem,
+    OSSupplier,
     OSSupplierOffer,
 )
+from app.os.quality_models import OSOfferVerification
 from app.os.schema import ensure_os_schema
 
 
@@ -26,6 +28,7 @@ _FALLBACK_FEE_RATE = {
     "smartstore": 0.06,
 }
 _TARGET_MARGIN_RATE = 0.36
+_MAX_PRICE_INCREASE_RATE = 0.05
 
 
 def fulfillment_board(tenant_id: int, *, limit: int = 300) -> dict[str, Any]:
@@ -106,21 +109,13 @@ def fulfillment_board(tenant_id: int, *, limit: int = 300) -> dict[str, Any]:
         return {"metrics": metrics, "items": items}
 
 
-def _best_offer(db, product_id: int) -> OSSupplierOffer | None:
-    """Choose the cheapest active, positive-price offer without inventing stock."""
+def _is_market_import_supplier(code: str) -> bool:
+    token = str(code or "").strip().lower()
     return (
-        db.query(OSSupplierOffer)
-        .filter(
-            OSSupplierOffer.product_id == int(product_id),
-            OSSupplierOffer.status == "active",
-            OSSupplierOffer.supply_price_krw > 0,
-        )
-        .order_by(
-            OSSupplierOffer.supply_price_krw.asc(),
-            OSSupplierOffer.shipping_fee_krw.asc(),
-            OSSupplierOffer.id.asc(),
-        )
-        .first()
+        token.endswith("_import")
+        or token.startswith("coupang_import")
+        or token.startswith("smartstore_import")
+        or token.startswith("market_clone_")
     )
 
 
@@ -128,15 +123,24 @@ def pricing_board(
     tenant_id: int,
     *,
     limit: int = 300,
+    offset: int = 0,
+    keyword: str = "",
+    platform: str = "",
+    risk: str = "",
     product_ids: list[int] | tuple[int, ...] | None = None,
+    listing_ids: list[int] | tuple[int, ...] | None = None,
 ) -> dict[str, Any]:
-    """Tenant-safe price/margin intelligence based on canonical OS records.
+    """Tenant-safe price/margin intelligence based on verified supplier costs.
 
-    Marketplace fee is deliberately marked as an estimate until tenant-specific
-    fee policies are moved into the v4 tenant schema.
+    Supplier price + supplier shipping must both be explicitly verified before
+    they can participate in margin calculations. Marketplace fee is still an
+    estimate until tenant/category-specific fee policies are connected.
+
+    Recommended upward changes are capped at +5% per proposal cycle.
     """
     ensure_os_schema()
     tid = int(tenant_id)
+
     with get_db() as db:
         query = (
             db.query(OSListing, OSProduct)
@@ -147,92 +151,248 @@ def pricing_board(
                 OSListing.status.in_(["active", "paused", "failed", "pending_approval"]),
             )
         )
+
         selected_product_ids = sorted({
-            int(value) for value in (product_ids or [])
-            if int(value) > 0
+            int(value) for value in (product_ids or []) if int(value) > 0
+        })
+        selected_listing_ids = sorted({
+            int(value) for value in (listing_ids or []) if int(value) > 0
         })
         if selected_product_ids:
             query = query.filter(OSListing.product_id.in_(selected_product_ids))
+        if selected_listing_ids:
+            query = query.filter(OSListing.id.in_(selected_listing_ids))
 
-        row_limit = 2000 if selected_product_ids else 500
+        token = str(keyword or "").strip()
+        if token:
+            like = f"%{token}%"
+            query = query.filter(
+                (OSProduct.name.ilike(like))
+                | (OSProduct.sku.ilike(like))
+                | (OSProduct.brand.ilike(like))
+                | (OSListing.external_product_id.ilike(like))
+            )
+
+        platform_code = str(platform or "").strip().lower()
+        if platform_code:
+            query = query.filter(func.lower(OSListing.platform) == platform_code)
+
         rows = (
             query
             .order_by(OSListing.updated_at.desc(), OSListing.id.desc())
-            .limit(max(1, min(int(limit), row_limit)))
+            .limit(10000)
             .all()
         )
 
-        items: list[dict[str, Any]] = []
+        product_id_set = sorted({int(product.id) for _, product in rows})
+        offer_rows = []
+        if product_id_set:
+            offer_rows = (
+                db.query(OSSupplierOffer, OSOfferVerification, OSSupplier)
+                .outerjoin(
+                    OSOfferVerification,
+                    OSOfferVerification.offer_id == OSSupplierOffer.id,
+                )
+                .join(OSSupplier, OSSupplier.id == OSSupplierOffer.supplier_id)
+                .filter(
+                    OSSupplierOffer.product_id.in_(product_id_set),
+                    OSSupplierOffer.status == "active",
+                )
+                .order_by(
+                    OSSupplierOffer.product_id.asc(),
+                    OSSupplierOffer.supply_price_krw.asc(),
+                    OSSupplierOffer.shipping_fee_krw.asc(),
+                    OSSupplierOffer.id.asc(),
+                )
+                .all()
+            )
+
+        real_offer_counts: dict[int, int] = {}
+        verified_cost_counts: dict[int, int] = {}
+        best_verified: dict[int, tuple[OSSupplierOffer, OSOfferVerification, OSSupplier]] = {}
+        for offer, verification, supplier in offer_rows:
+            pid = int(offer.product_id)
+            if _is_market_import_supplier(str(supplier.code or "")):
+                continue
+            real_offer_counts[pid] = real_offer_counts.get(pid, 0) + 1
+            if not (
+                verification is not None
+                and bool(verification.price_known)
+                and bool(verification.shipping_fee_known)
+                and int(offer.supply_price_krw or 0) > 0
+            ):
+                continue
+            verified_cost_counts[pid] = verified_cost_counts.get(pid, 0) + 1
+            best_verified.setdefault(pid, (offer, verification, supplier))
+
+        all_items: list[dict[str, Any]] = []
         metrics = {
             "listings": len(rows),
             "profitable": 0,
             "below_target": 0,
             "cost_unknown": 0,
+            "cost_verified": 0,
+            "cost_unverified": 0,
+            "no_supplier_offer": 0,
             "negative_margin": 0,
+            "proposal_eligible": 0,
         }
 
         for listing, product in rows:
-            offer = _best_offer(db, int(product.id))
+            pid = int(product.id)
+            selected_offer = best_verified.get(pid)
+            offer = selected_offer[0] if selected_offer else None
+            verification = selected_offer[1] if selected_offer else None
+            supplier = selected_offer[2] if selected_offer else None
+
             sale_price = max(0, int(listing.sale_price_krw or 0))
+            cost_verified = offer is not None
             supply_price = int(offer.supply_price_krw or 0) if offer else 0
             supplier_shipping = int(offer.shipping_fee_krw or 0) if offer else 0
-            fee_rate = float(_FALLBACK_FEE_RATE.get(str(listing.platform or "").lower(), 0.10))
+            fee_rate = float(
+                _FALLBACK_FEE_RATE.get(
+                    str(listing.platform or "").lower(),
+                    0.10,
+                )
+            )
             fee_amount = int(round(sale_price * fee_rate)) if sale_price > 0 else 0
-            contribution = sale_price - supply_price - supplier_shipping - fee_amount
-            margin_rate = (contribution / sale_price) if sale_price > 0 and supply_price > 0 else 0.0
+            contribution = (
+                sale_price - supply_price - supplier_shipping - fee_amount
+                if cost_verified
+                else 0
+            )
+            margin_rate = (
+                contribution / sale_price
+                if cost_verified and sale_price > 0
+                else 0.0
+            )
 
-            if supply_price <= 0:
-                risk = "COST_UNKNOWN"
+            real_count = int(real_offer_counts.get(pid, 0))
+            if not cost_verified:
+                risk_code = "COST_UNKNOWN"
                 metrics["cost_unknown"] += 1
-            elif contribution < 0:
-                risk = "NEGATIVE"
-                metrics["negative_margin"] += 1
-            elif margin_rate < _TARGET_MARGIN_RATE:
-                risk = "BELOW_TARGET"
-                metrics["below_target"] += 1
+                if real_count:
+                    cost_status = "UNVERIFIED"
+                    metrics["cost_unverified"] += 1
+                else:
+                    cost_status = "NO_OFFER"
+                    metrics["no_supplier_offer"] += 1
             else:
-                risk = "OK"
-                metrics["profitable"] += 1
+                cost_status = "VERIFIED"
+                metrics["cost_verified"] += 1
+                if contribution < 0:
+                    risk_code = "NEGATIVE"
+                    metrics["negative_margin"] += 1
+                elif margin_rate < _TARGET_MARGIN_RATE:
+                    risk_code = "BELOW_TARGET"
+                    metrics["below_target"] += 1
+                else:
+                    risk_code = "OK"
+                    metrics["profitable"] += 1
 
-            target_price = 0
+            uncapped_target_price = 0
+            recommended_price = 0
+            recommendation_capped = False
             denominator = 1.0 - fee_rate - _TARGET_MARGIN_RATE
-            if supply_price > 0 and denominator > 0.01:
-                target_price = int(
+            if cost_verified and sale_price > 0 and denominator > 0.01:
+                uncapped_target_price = int(
                     ((supply_price + supplier_shipping) / denominator + 9) // 10 * 10
                 )
+                if uncapped_target_price > sale_price:
+                    max_safe_price = int(
+                        (sale_price * (1.0 + _MAX_PRICE_INCREASE_RATE)) // 10 * 10
+                    )
+                    max_safe_price = max(sale_price, max_safe_price)
+                    recommended_price = min(uncapped_target_price, max_safe_price)
+                    recommendation_capped = recommended_price < uncapped_target_price
 
-            items.append({
+            proposal_eligible = bool(
+                cost_verified
+                and risk_code in {"NEGATIVE", "BELOW_TARGET"}
+                and recommended_price > sale_price
+                and str(listing.external_product_id or "")
+            )
+            if proposal_eligible:
+                metrics["proposal_eligible"] += 1
+
+            stock_verified = bool(verification and verification.stock_known)
+            all_items.append({
                 "listing_id": int(listing.id),
-                "product_id": int(product.id),
+                "product_id": pid,
+                "offer_id": int(offer.id) if offer else None,
+                "supplier_code": str(supplier.code or "") if supplier else "",
+                "verification_source": (
+                    str(verification.verification_source or "")
+                    if verification else ""
+                ),
                 "sku": str(product.sku or ""),
                 "product_name": str(product.name or ""),
+                "brand": str(product.brand or ""),
                 "platform": str(listing.platform or ""),
                 "listing_status": str(listing.status or ""),
                 "external_product_id": str(listing.external_product_id or ""),
                 "sale_price_krw": sale_price,
+                "cost_verified": cost_verified,
+                "cost_status": cost_status,
+                "real_offer_count": real_count,
+                "verified_cost_offer_count": int(verified_cost_counts.get(pid, 0)),
                 "supply_price_krw": supply_price,
                 "supplier_shipping_krw": supplier_shipping,
                 "estimated_fee_rate": fee_rate,
                 "estimated_fee_krw": fee_amount,
-                "estimated_contribution_krw": contribution if supply_price > 0 else 0,
+                "estimated_contribution_krw": contribution,
                 "estimated_margin_rate": margin_rate,
                 "target_margin_rate": _TARGET_MARGIN_RATE,
-                "recommended_price_krw": target_price,
-                "risk": risk,
-                "supplier_stock_qty": int(offer.stock_qty) if offer and offer.stock_qty is not None else None,
+                "uncapped_target_price_krw": uncapped_target_price,
+                "recommended_price_krw": recommended_price,
+                "recommendation_capped": recommendation_capped,
+                "max_price_increase_rate": _MAX_PRICE_INCREASE_RATE,
+                "proposal_eligible": proposal_eligible,
+                "risk": risk_code,
+                "supplier_stock_qty": (
+                    int(offer.stock_qty)
+                    if offer and stock_verified and offer.stock_qty is not None
+                    else None
+                ),
+                "stock_verified": stock_verified,
                 "offer_last_synced_at": offer.last_synced_at if offer else None,
                 "listing_updated_at": listing.updated_at,
-                "estimation_note": "판매채널 수수료는 tenant별 실제 카테고리 수수료가 연결되기 전 fallback 추정치입니다.",
+                "estimation_note": (
+                    "공급가·공급처 배송비는 검증 완료된 SupplierOffer만 사용합니다. "
+                    "판매채널 수수료는 tenant/카테고리 실제 수수료 연결 전 fallback 추정치입니다."
+                ),
             })
+
+        risk_filter = str(risk or "").strip().upper()
+        filtered = [
+            row for row in all_items
+            if not risk_filter or str(row["risk"]) == risk_filter
+        ]
+
+        # Exact selected-listing/product calls are used by proposal creation and
+        # should not be silently paginated.
+        if selected_listing_ids or selected_product_ids:
+            page = filtered
+            page_offset = 0
+            page_limit = len(filtered)
+        else:
+            page_offset = max(0, int(offset))
+            page_limit = max(1, min(int(limit), 500))
+            page = filtered[page_offset:page_offset + page_limit]
 
         return {
             "metrics": metrics,
             "policy": {
                 "target_margin_rate": _TARGET_MARGIN_RATE,
+                "max_price_increase_rate": _MAX_PRICE_INCREASE_RATE,
                 "fallback_fee_rate": dict(_FALLBACK_FEE_RATE),
                 "fee_estimated": True,
+                "supplier_cost_requires_verification": True,
             },
-            "items": items,
+            "items": page,
+            "count": len(filtered),
+            "limit": page_limit,
+            "offset": page_offset,
         }
 
 

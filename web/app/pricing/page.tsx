@@ -1,89 +1,113 @@
 import { PageShell } from "@/components/page-shell";
 import { commerceGet, type PricingBoard } from "@/lib/api";
+import { PricingWorkspace } from "./pricing-workspace";
 
-const won = new Intl.NumberFormat("ko-KR");
+function textParam(value: string | string[] | undefined) {
+  return String(Array.isArray(value) ? value[0] ?? "" : value ?? "").trim();
+}
+
+function numberParam(value: string | string[] | undefined, fallback = 0) {
+  const raw = Array.isArray(value) ? value[0] : value;
+  const parsed = Number(raw ?? fallback);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
 
 function pct(value: number) {
   return `${(value * 100).toFixed(1)}%`;
 }
 
-export default async function PricingPage() {
-  const data = await commerceGet<PricingBoard>("/pricing?limit=300");
+export default async function PricingPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const params = await searchParams;
+  const query = {
+    keyword: textParam(params.keyword),
+    platform: textParam(params.platform).toLowerCase(),
+    risk: textParam(params.risk).toUpperCase(),
+    offset: Math.max(0, numberParam(params.offset, 0)),
+    limit: Math.max(25, Math.min(200, numberParam(params.limit, 100))),
+  };
+  const notice = textParam(params.notice);
+  const error = textParam(params.error);
+
+  const api = new URLSearchParams({
+    limit: String(query.limit),
+    offset: String(query.offset),
+  });
+  if (query.keyword) api.set("keyword", query.keyword);
+  if (query.platform) api.set("platform", query.platform);
+  if (query.risk) api.set("risk", query.risk);
+
+  const data = await commerceGet<PricingBoard>(
+    `/pricing?${api.toString()}`,
+  );
+
   const metrics = [
-    ["Listing", data.metrics.listings],
-    ["목표마진 충족", data.metrics.profitable],
-    ["목표마진 미달", data.metrics.below_target],
-    ["원가 미확인", data.metrics.cost_unknown],
-    ["역마진", data.metrics.negative_margin],
+    ["Listing", data.metrics.listings, "검색/채널 기준"],
+    ["검증 원가", data.metrics.cost_verified, "공급가+배송비 검증"],
+    ["역마진", data.metrics.negative_margin, "공헌이익 < 0"],
+    ["목표마진 미달", data.metrics.below_target, `목표 ${pct(data.policy.target_margin_rate)}`],
+    ["Proposal 가능", data.metrics.proposal_eligible, `상승 상한 ${pct(data.policy.max_price_increase_rate)}`],
   ];
 
   return (
     <PageShell
-      eyebrow="PRICING INTELLIGENCE"
-      title="가격·마진"
-      description="Master Product·Listing·Supplier Offer를 연결해 현재 수익성과 권장 판매가를 계산합니다."
+      eyebrow="PRICING · MARGIN OPERATIONS"
+      title="가격·마진센터"
+      description="검증된 공급가·배송비만 사용해 수익성과 권장가를 계산하고, Listing별 Preview 후 승인 요청을 생성합니다."
     >
       <section className="metricGrid">
-        {metrics.map(([label, value]) => (
+        {metrics.map(([label, value, note]) => (
           <article className="metricCard" key={String(label)}>
             <span>{label}</span>
             <strong>{value}</strong>
-            <small>목표 마진 {pct(data.policy.target_margin_rate)}</small>
+            <small>{note}</small>
           </article>
         ))}
       </section>
 
-      <section className="panel">
+      <section className="panel pricingPolicyPanel">
         <div className="panelHead">
           <div>
-            <span className="eyebrow">ESTIMATION NOTICE</span>
-            <h2>수수료 추정 정책</h2>
+            <span className="eyebrow">PRICING SAFETY POLICY</span>
+            <h2>검증 원가 + 승인필수 + 5% 상승 상한</h2>
           </div>
         </div>
-        <p className="muted">
-          현재 v4는 tenant별 카테고리 실제 수수료 테이블 전환 전 단계라 쿠팡 {pct(data.policy.fallback_fee_rate.coupang ?? 0)} ·
-          스마트스토어 {pct(data.policy.fallback_fee_rate.smartstore ?? 0)} fallback을 사용합니다.
-          따라서 아래 마진은 추정치이며 자동 가격변경 근거로 단독 사용하지 않습니다.
-        </p>
+        <div className="pricingPolicyGrid">
+          <div>
+            <span>Supplier Cost</span>
+            <strong>검증 완료값만 사용</strong>
+            <small>공급가와 공급처 배송비가 모두 known=true여야 계산</small>
+          </div>
+          <div>
+            <span>Marketplace Fee</span>
+            <strong>아직 추정치</strong>
+            <small>
+              쿠팡 {pct(data.policy.fallback_fee_rate.coupang ?? 0)} · 스마트스토어{" "}
+              {pct(data.policy.fallback_fee_rate.smartstore ?? 0)}
+            </small>
+          </div>
+          <div>
+            <span>Target Margin</span>
+            <strong>{pct(data.policy.target_margin_rate)}</strong>
+            <small>목표가격 산출 기준</small>
+          </div>
+          <div>
+            <span>One-step Increase</span>
+            <strong>최대 {pct(data.policy.max_price_increase_rate)}</strong>
+            <small>목표가격이 높아도 한 번의 Proposal은 상한 적용</small>
+          </div>
+        </div>
       </section>
 
-      <section className="panel tablePanel" style={{marginTop: 18}}>
-        <div className="panelHead">
-          <h2>Listing Margin Board</h2>
-          <span className="muted">원가·배송비·추정 수수료 반영</span>
-        </div>
-        <div className="tableWrap">
-          <table>
-            <thead>
-              <tr>
-                <th>채널</th><th>SKU / 상품</th><th>판매가</th><th>공급가</th>
-                <th>배송비</th><th>추정 수수료</th><th>추정 마진</th><th>권장가</th><th>위험</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.items.map((row) => (
-                <tr key={row.listing_id}>
-                  <td>{row.platform}</td>
-                  <td>
-                    <strong>{row.product_name}</strong>
-                    <small className="cellSub mono">{row.sku}</small>
-                  </td>
-                  <td>₩{won.format(row.sale_price_krw)}</td>
-                  <td>{row.supply_price_krw ? `₩${won.format(row.supply_price_krw)}` : "미확인"}</td>
-                  <td>₩{won.format(row.supplier_shipping_krw)}</td>
-                  <td>{pct(row.estimated_fee_rate)}<small className="cellSub">₩{won.format(row.estimated_fee_krw)}</small></td>
-                  <td className={row.estimated_contribution_krw < 0 ? "dangerText" : ""}>
-                    {row.supply_price_krw ? pct(row.estimated_margin_rate) : "—"}
-                    {row.supply_price_krw ? <small className="cellSub">₩{won.format(row.estimated_contribution_krw)}</small> : null}
-                  </td>
-                  <td>{row.recommended_price_krw ? `₩${won.format(row.recommended_price_krw)}` : "—"}</td>
-                  <td><span className={row.risk === "OK" ? "statePill" : "riskPill"}>{row.risk}</span></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <PricingWorkspace
+        data={data}
+        query={query}
+        notice={notice}
+        error={error}
+      />
     </PageShell>
   );
 }

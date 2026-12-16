@@ -6,6 +6,7 @@ from app.db import get_db
 from app.os.ai_agent import query_operations_agent
 from app.os.automation_models import OSAIActionProposal
 from app.os.models import OSApprovalRequest, OSListing, OSProduct, OSSupplier, OSSupplierOffer
+from app.os.quality_models import OSOfferVerification
 from app.os.schema import ensure_os_schema
 
 
@@ -64,12 +65,32 @@ def _seed_negative_margin_listing():
             error="",
         )
         db.add_all([offer, listing])
+        db.flush()
+        verification = OSOfferVerification(
+            offer_id=int(offer.id),
+            price_known=True,
+            shipping_fee_known=True,
+            stock_known=True,
+            moq_known=True,
+            variant_identity_verified=True,
+            online_sale_allowed=False,
+            authenticity_evidence_available=False,
+            verification_source="pytest",
+            note="",
+        )
+        db.add(verification)
         db.commit()
-        return int(supplier.id), int(product.id), int(offer.id), int(listing.id)
+        return (
+            int(supplier.id),
+            int(product.id),
+            int(offer.id),
+            int(listing.id),
+            int(verification.id),
+        )
 
 
 def _cleanup(seed_ids, proposal_ids=()):
-    supplier_id, product_id, offer_id, listing_id = seed_ids
+    supplier_id, product_id, offer_id, listing_id, verification_id = seed_ids
     with get_db() as db:
         for proposal_id in proposal_ids:
             approvals = db.query(OSApprovalRequest).filter(
@@ -81,6 +102,9 @@ def _cleanup(seed_ids, proposal_ids=()):
             row = db.get(OSAIActionProposal, int(proposal_id))
             if row:
                 db.delete(row)
+        verification = db.get(OSOfferVerification, verification_id)
+        if verification:
+            db.delete(verification)
         listing = db.get(OSListing, listing_id)
         if listing:
             db.delete(listing)
