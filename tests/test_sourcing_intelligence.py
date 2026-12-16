@@ -31,6 +31,10 @@ def test_sourcing_intelligence_combines_demand_and_supplier_signals(monkeypatch)
             "source": "NAVER API HUB 검색어 트렌드",
             "recent_average": 72.0,
             "momentum": 8.0,
+            "current_season_fit": 84.0,
+            "seasonality_strength": 31.0,
+            "seasonality_label": "보통",
+            "peak_period": "2026-11-01",
             "series": [],
         },
     )
@@ -65,8 +69,13 @@ def test_sourcing_intelligence_combines_demand_and_supplier_signals(monkeypatch)
     assert result["keyword"] == "캠핑 랜턴"
     assert result["keyword_tool"]["monthly_total"] == 10000
     assert result["score"]["score"] > 0
+    assert result["score"]["seasonality_score"] == 84.0
+    assert result["score"]["competition_score"] == 65.0
+    assert result["score"]["recommendation"] in {"우선 소싱 검토", "조건부 테스트 소싱", "관찰 후보"}
     assert result["items"][0]["supplier_id"] == "onchannel"
     assert result["items"][0]["suggested_sale_price"] > 15000
+    assert result["items"][0]["estimated_contribution_krw"] > 0
+    assert result["items"][0]["estimated_margin_rate"] > 0
     assert result["items"][0]["sourcing_score"] > 0
     assert result["marketplace_mutations_performed"] == 0
     assert result["supplier_mutations_performed"] == 0
@@ -79,3 +88,8 @@ def test_sourcing_intelligence_requires_keyword():
         assert "검색어" in str(exc)
     else:
         raise AssertionError("blank keyword must be rejected")
+
+
+def test_competition_score_rewards_lower_ad_competition():
+    assert service._competition_score("낮음") > service._competition_score("중간")
+    assert service._competition_score("중간") > service._competition_score("높음")
