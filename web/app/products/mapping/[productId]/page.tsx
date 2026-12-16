@@ -5,10 +5,10 @@ import {
   commerceGet,
   type ProductDetail,
   type SupplierCandidateSearch,
-  type Supplier오퍼VerificationBoard,
+  type SupplierOfferVerificationBoard,
 } from "@/lib/api";
 import { linkSupplierCandidate } from "./actions";
-import { saveSupplier오퍼Verification } from "./verification-actions";
+import { saveSupplierOfferVerification } from "./verification-actions";
 
 const won = new Intl.NumberFormat("ko-KR");
 
@@ -46,7 +46,7 @@ export default async function SupplierMappingDetailPage({
 
   const [detail, verificationBoard] = await Promise.all([
     commerceGet<ProductDetail>(`/products/${productId}`),
-    commerceGet<Supplier오퍼VerificationBoard>(
+    commerceGet<SupplierOfferVerificationBoard>(
       `/product-mapping/${productId}/offers`,
     ),
   ]);
@@ -101,7 +101,7 @@ export default async function SupplierMappingDetailPage({
           <div className="supplierVerificationList">
             {verificationBoard.items.map((offer) => (
               <form
-                action={saveSupplier오퍼Verification}
+                action={saveSupplierOfferVerification}
                 className="supplierVerificationCard"
                 key={offer.offer_id}
               >
