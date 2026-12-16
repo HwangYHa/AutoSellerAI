@@ -41,6 +41,7 @@ from app.os.models import OSApprovalRequest
 from app.os.inventory_ops_service import create_inventory_stock_proposals, update_inventory_policies
 from app.os.product_bulk import create_bulk_price_proposals, create_listing_price_proposals
 from app.os.supplier_mapping_read_model import supplier_mapping_board
+from app.os.sourcing_intelligence import import_sourcing_candidate, sourcing_intelligence
 from app.os.supplier_mapping_service import link_supplier_candidate, search_supplier_candidates
 from app.os.supplier_verification_service import supplier_offer_verification_board, update_supplier_offer_verification
 from app.os.live_ops_read_model import fulfillment_board, inventory_board, pricing_board, settlement_board
@@ -191,6 +192,13 @@ class BulkInventoryStockProposalRequest(BaseModel):
 class SupplierLinkRequest(BaseModel):
     supplier_code: str = Field(min_length=1, max_length=40)
     supplier_product_id: str = Field(min_length=1, max_length=220)
+
+
+class SourcingImportRequest(BaseModel):
+    source: str = Field(min_length=1, max_length=40)
+    source_id: str = Field(min_length=1, max_length=220)
+    sell_price: float = Field(gt=0)
+    ai_enhance: bool = True
 
 
 class SupplierOfferVerificationRequest(BaseModel):
@@ -387,6 +395,48 @@ def bulk_product_price_proposals(
             tenant_id=tid,
             product_ids=body.product_ids,
             requested_by=actor.email or actor.display_name or "product-workspace",
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/sourcing/intelligence")
+def get_sourcing_intelligence(
+    keyword: str = Query(min_length=1, max_length=120),
+    suppliers: str = "",
+    min_price: int = Query(default=3000, ge=0, le=10_000_000),
+    limit_per_supplier: int = Query(default=20, ge=1, le=50),
+    include_market_signals: bool = True,
+    tid: int = Depends(tenant_id),
+) -> dict[str, Any]:
+    _ = tid
+    selected = [item.strip() for item in suppliers.split(",") if item.strip()]
+    try:
+        return sourcing_intelligence(
+            keyword,
+            suppliers=selected,
+            min_price=min_price,
+            limit_per_supplier=limit_per_supplier,
+            include_market_signals=include_market_signals,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/sourcing/import")
+def post_sourcing_import(
+    body: SourcingImportRequest,
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    _ = tid
+    _ = actor
+    try:
+        return import_sourcing_candidate(
+            source=body.source,
+            source_id=body.source_id,
+            sell_price=body.sell_price,
+            ai_enhance=body.ai_enhance,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
