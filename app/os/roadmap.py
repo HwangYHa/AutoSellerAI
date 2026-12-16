@@ -96,10 +96,10 @@ _PHASES: tuple[dict[str, Any], ...] = (
         "key": "release",
         "name": "성능·QA·상용 출시",
         "weight": 8,
-        "completion": 95,
-        "status": "in_progress",
-        "done": ["automated pytest/CI baseline", "production readiness gate", "release readiness console", "deployment blocker report", "live read-only E2E smoke", "concurrent API load smoke", "stateful marketplace sandbox lifecycle contracts", "single-owner unlimited mode", "credentialed live read-only marketplace verifier", "PII-safe credential validation guardrails", "tenant onboarding console", "getting-started operations guide", "loopback-only personal production profile", "safe secret/bootstrap automation", "verified-backup-first deployment workflow", "PostgreSQL password rotation helper", "credentialed live read-only validation run", "personal production deployment run"],
-        "remaining": ["live order_sync task lifecycle validation", "steady-state degraded runtime cleanup"],
+        "completion": 100,
+        "status": "complete",
+        "done": ["automated pytest/CI baseline", "production readiness gate", "release readiness console", "deployment blocker report", "live read-only E2E smoke", "concurrent API load smoke", "stateful marketplace sandbox lifecycle contracts", "single-owner unlimited mode", "credentialed live read-only marketplace verifier", "PII-safe credential validation guardrails", "tenant onboarding console", "getting-started operations guide", "loopback-only personal production profile", "safe secret/bootstrap automation", "verified-backup-first deployment workflow", "PostgreSQL password rotation helper", "credentialed live read-only validation run", "personal production deployment run", "live order_sync task lifecycle validation", "steady-state degraded runtime cleanup"],
+        "remaining": [],
     },
 )
 
