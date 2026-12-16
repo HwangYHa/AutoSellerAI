@@ -203,13 +203,16 @@ def update_supplier_offer_verification(
             "note": str(verification.note or ""),
         }
 
-        if supply_price_krw is not None:
+        # Only explicitly verified commercial facts are promoted into Canonical
+        # offer values. Inputs paired with known=False are ignored so an
+        # unverified number cannot leak into pricing/inventory automation.
+        if price_known and supply_price_krw is not None:
             offer.supply_price_krw = max(0, int(supply_price_krw))
-        if shipping_fee_krw is not None:
+        if shipping_fee_known and shipping_fee_krw is not None:
             offer.shipping_fee_krw = max(0, int(shipping_fee_krw))
-        if stock_qty is not None:
+        if stock_known and stock_qty is not None:
             offer.stock_qty = max(0, int(stock_qty))
-        if moq is not None:
+        if moq_known and moq is not None:
             offer.moq = max(1, int(moq))
 
         verification.price_known = bool(price_known)
