@@ -17,10 +17,12 @@ type NavGroup = {
 
 const groups: NavGroup[] = [
   { icon: "🏠", label: "개요", href: "/" },
+  { icon: "🧭", label: "운영 흐름", href: "/flow" },
   {
     icon: "📦",
     label: "상품",
     items: [
+      { label: "상품 소싱·트렌드", href: "/sourcing" },
       { label: "통합 상품", href: "/products" },
       { label: "상품 매핑", href: "/products/mapping" },
       { label: "가격 관리", href: "/pricing" },
@@ -55,7 +57,7 @@ const groups: NavGroup[] = [
       { label: "계정·권한", href: "/account" },
     ],
   },
-  { icon: "🧭", label: "시작하기", href: "/onboarding" },
+  { icon: "🚀", label: "시작하기", href: "/onboarding" },
 ];
 
 function isActive(pathname: string, href: string) {

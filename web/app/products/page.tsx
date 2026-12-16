@@ -107,6 +107,13 @@ export default async function ProductsPage({
               <div><span>소재</span><strong>{detail.product.material || "—"}</strong></div>
             </div>
 
+            <div className="drawerRelationLinks">
+              <Link href={"/products/mapping/" + detail.product.id}>공급처 매핑</Link>
+              <Link href={"/pricing?keyword=" + encodeURIComponent(detail.product.sku)}>가격·마진</Link>
+              <Link href={"/inventory?keyword=" + encodeURIComponent(detail.product.sku)}>재고</Link>
+              <Link href={"/sourcing?keyword=" + encodeURIComponent(detail.product.name)}>유사상품 재소싱</Link>
+            </div>
+
             <section className="drawerSection">
               <div className="drawerSectionHead">
                 <h3>공급처 오퍼</h3><span>{detail.offers.length}</span>
