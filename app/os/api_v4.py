@@ -620,10 +620,25 @@ def bulk_inventory_stock_proposals(
 
 @router.get("/settlement")
 def get_settlement(
-    limit: int = Query(default=300, ge=1, le=500),
+    keyword: str = "",
+    platform: str = "",
+    status: str = "",
+    risk: str = "",
+    completeness: str = "",
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     tid: int = Depends(tenant_id),
 ) -> dict[str, Any]:
-    return settlement_board(tid, limit=limit)
+    return settlement_board(
+        tid,
+        keyword=keyword,
+        platform=platform,
+        status=status,
+        risk=risk,
+        completeness=completeness,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.get("/pricing")
