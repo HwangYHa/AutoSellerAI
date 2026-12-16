@@ -5,10 +5,10 @@ import {
   commerceGet,
   type ProductDetail,
   type SupplierCandidateSearch,
-  type SupplierOfferVerificationBoard,
+  type Supplier오퍼VerificationBoard,
 } from "@/lib/api";
 import { linkSupplierCandidate } from "./actions";
-import { saveSupplierOfferVerification } from "./verification-actions";
+import { saveSupplier오퍼Verification } from "./verification-actions";
 
 const won = new Intl.NumberFormat("ko-KR");
 
@@ -46,7 +46,7 @@ export default async function SupplierMappingDetailPage({
 
   const [detail, verificationBoard] = await Promise.all([
     commerceGet<ProductDetail>(`/products/${productId}`),
-    commerceGet<SupplierOfferVerificationBoard>(
+    commerceGet<Supplier오퍼VerificationBoard>(
       `/product-mapping/${productId}/offers`,
     ),
   ]);
@@ -66,7 +66,7 @@ export default async function SupplierMappingDetailPage({
 
   return (
     <PageShell
-      eyebrow="PIM · SUPPLIER MAPPING & VERIFICATION"
+      eyebrow="상품 데이터 · 공급처 매핑 및 검증"
       title="공급상품 연결"
       description="실제 공급처 후보를 연결하고, 확인된 공급가·배송비·재고·MOQ·옵션 정보만 검증값으로 승격합니다."
     >
@@ -90,18 +90,18 @@ export default async function SupplierMappingDetailPage({
         <section className="panel supplierVerificationPanel">
           <div className="panelHead">
             <div>
-              <span className="eyebrow">CONNECTED SUPPLIER OFFERS</span>
+              <span className="eyebrow">연결된 공급처 오퍼</span>
               <h2>공급정보 검증 편집기</h2>
             </div>
             <small className="muted">
-              검증 체크한 항목만 Canonical 값으로 확정됩니다.
+              검증 체크한 항목만 표준 값으로 확정됩니다.
             </small>
           </div>
 
           <div className="supplierVerificationList">
             {verificationBoard.items.map((offer) => (
               <form
-                action={saveSupplierOfferVerification}
+                action={saveSupplier오퍼Verification}
                 className="supplierVerificationCard"
                 key={offer.offer_id}
               >
@@ -241,7 +241,7 @@ export default async function SupplierMappingDetailPage({
                       name="variant_identity_verified"
                       defaultChecked={offer.verification.variant_identity_verified}
                     />
-                    옵션/Variant 식별 확인
+                    옵션 식별 확인
                   </label>
                   <label>
                     <input
@@ -308,7 +308,7 @@ export default async function SupplierMappingDetailPage({
         </section>
       ) : (
         <section className="panel candidateEmptyState">
-          <span className="eyebrow">NO REAL SUPPLIER OFFER</span>
+          <span className="eyebrow">연결된 실제 공급처 오퍼 없음</span>
           <h2>아직 연결된 실제 공급상품이 없습니다.</h2>
           <p>
             아래 공급처 검색에서 후보를 직접 선택해 연결하면 이 영역에 검증 편집기가 생성됩니다.
@@ -319,7 +319,7 @@ export default async function SupplierMappingDetailPage({
       <section className="panel supplierCandidateSearchPanel">
         <div className="panelHead">
           <div>
-            <span className="eyebrow">LIVE SUPPLIER SEARCH</span>
+            <span className="eyebrow">실시간 공급처 검색</span>
             <h2>공급처 후보 검색</h2>
           </div>
         </div>
