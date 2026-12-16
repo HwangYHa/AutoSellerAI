@@ -85,7 +85,7 @@ export function koTask(value: string | null | undefined) {
     pricing_watch: "가격·마진 감시",
     settlement_sync: "판매채널 정산 수집",
   };
-  return map[key] ?? key || "—";
+  return map[key] ?? (key || "—");
 }
 
 export function koQueue(value: string | null | undefined) {
@@ -97,7 +97,7 @@ export function koQueue(value: string | null | undefined) {
     pricing: "가격 관리",
     settlement: "정산",
   };
-  return map[key] ?? key || "—";
+  return map[key] ?? (key || "—");
 }
 
 export function koAction(value: string | null | undefined) {
@@ -109,7 +109,7 @@ export function koAction(value: string | null | undefined) {
     "marketplace.publish": "상품 등록",
     "supplier.order": "공급처 발주",
   };
-  return map[key] ?? key || "—";
+  return map[key] ?? (key || "—");
 }
 
 export function koCapability(value: string) {
