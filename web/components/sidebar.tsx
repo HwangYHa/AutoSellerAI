@@ -38,12 +38,20 @@ const groups: NavGroup[] = [
     ],
   },
   {
+    icon: "📈",
+    label: "성장·콘텐츠",
+    items: [
+      { label: "성장 허브", href: "/growth" },
+      { label: "Threads 판매 운영", href: "/social" },
+      { label: "콘텐츠 도구", href: "/tools" },
+    ],
+  },
+  {
     icon: "⚡",
     label: "자동화",
     items: [
       { label: "승인 작업함", href: "/approvals" },
       { label: "워크플로우", href: "/automation" },
-      { label: "성장 허브", href: "/growth" },
       { label: "AI 운영 에이전트", href: "/ai" },
     ],
   },
