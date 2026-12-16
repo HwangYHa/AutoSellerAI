@@ -127,9 +127,11 @@ def test_v4_fulfillment_and_pricing_boards_are_tenant_scoped_contracts():
     pricing = client.get("/api/v4/pricing", params={"limit": 20})
     assert pricing.status_code == 200
     pbody = pricing.json()
-    assert set(pbody) == {"metrics", "policy", "items"}
+    assert set(pbody) == {"metrics", "policy", "items", "count", "limit", "offset"}
     assert pbody["policy"]["fee_estimated"] is True
     assert "target_margin_rate" in pbody["policy"]
+    assert pbody["policy"]["supplier_cost_requires_verification"] is True
+    assert pbody["policy"]["max_price_increase_rate"] == 0.05
 
 
 
