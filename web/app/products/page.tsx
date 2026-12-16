@@ -109,6 +109,22 @@ export default async function ProductsPage({
 
             <section className="drawerSection">
               <div className="drawerSectionHead">
+                <h3>연결된 운영 화면</h3><span>상품 #{detail.product.id}</span>
+              </div>
+              <div className="linkedWorkspaceGrid">
+                <Link className="ghostButton" href={`/products/mapping/${detail.product.id}`}>공급처 매핑</Link>
+                <Link className="ghostButton" href={`/pricing?keyword=${encodeURIComponent(detail.product.sku)}`}>가격·마진</Link>
+                <Link className="ghostButton" href={`/inventory?keyword=${encodeURIComponent(detail.product.sku)}`}>재고</Link>
+                <Link className="ghostButton" href={`/sourcing?keyword=${encodeURIComponent(detail.product.name)}`}>유사상품 소싱</Link>
+                <Link className="ghostButton" href={`/growth?product_id=${detail.product.id}`}>성장 허브</Link>
+                <Link className="ghostButton" href="/automation">워크플로우</Link>
+                <Link className="ghostButton" href="/ai">AI 운영 에이전트</Link>
+              </div>
+              <small className="muted">같은 상품 ID와 SKU를 기준으로 관련 화면을 이어서 확인합니다.</small>
+            </section>
+
+            <section className="drawerSection">
+              <div className="drawerSectionHead">
                 <h3>공급처 오퍼</h3><span>{detail.offers.length}</span>
               </div>
               <div className="drawerList">

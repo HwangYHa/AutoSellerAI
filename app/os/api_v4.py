@@ -41,6 +41,9 @@ from app.os.models import OSApprovalRequest
 from app.os.inventory_ops_service import create_inventory_stock_proposals, update_inventory_policies
 from app.os.product_bulk import create_bulk_price_proposals, create_listing_price_proposals
 from app.os.supplier_mapping_read_model import supplier_mapping_board
+from app.os.sourcing_intelligence import import_sourcing_item, provider_status, search_sourcing_intelligence
+from app.os.growth_console import create_growth_workflow, growth_board, plan_growth_workflow
+from app.orchestration.oneclick import get_process_status, get_next_stage, run_safe_oneclick
 from app.os.supplier_mapping_service import link_supplier_candidate, search_supplier_candidates
 from app.os.supplier_verification_service import supplier_offer_verification_board, update_supplier_offer_verification
 from app.os.live_ops_read_model import fulfillment_board, inventory_board, pricing_board, settlement_board
@@ -191,6 +194,40 @@ class BulkInventoryStockProposalRequest(BaseModel):
 class SupplierLinkRequest(BaseModel):
     supplier_code: str = Field(min_length=1, max_length=40)
     supplier_product_id: str = Field(min_length=1, max_length=220)
+
+
+class SourcingSearchRequest(BaseModel):
+    keyword: str = Field(min_length=1, max_length=120)
+    suppliers: list[str] = Field(default_factory=list)
+    min_price: int = Field(default=3000, ge=0, le=100000000)
+    moq: int = Field(default=1, ge=1, le=10000)
+    limit_per_supplier: int = Field(default=20, ge=1, le=50)
+    trend_days: int = Field(default=365, ge=30, le=1825)
+
+
+class SourcingImportRequest(BaseModel):
+    source: str = Field(min_length=1, max_length=40)
+    source_id: str = Field(min_length=1, max_length=220)
+    sell_price: float = Field(gt=0)
+    ai_enhance: bool = True
+
+
+class SafeOneclickRequest(BaseModel):
+    sync_marketplaces: bool = True
+    refresh_images: bool = True
+
+
+class GrowthWorkflowRequest(BaseModel):
+    os_product_id: int = Field(gt=0)
+    target_platform: str = Field(default="smartstore", max_length=30)
+    destination_url: str = Field(default="", max_length=2000)
+    cta_keyword: str = Field(default="", max_length=100)
+    threads_angle: str = Field(default="problem_solution", max_length=60)
+    threads_tone: str = Field(default="zalpa", max_length=60)
+
+
+class GrowthPlanRequest(BaseModel):
+    force: bool = False
 
 
 class SupplierOfferVerificationRequest(BaseModel):
@@ -354,6 +391,127 @@ def roadmap(tid: int = Depends(tenant_id)) -> dict[str, Any]:
     # even though the engineering roadmap itself is repository-global.
     _ = tid
     return get_roadmap()
+
+
+@router.get("/sourcing/status")
+def get_sourcing_status(tid: int = Depends(tenant_id)) -> dict[str, Any]:
+    _ = tid
+    return provider_status()
+
+
+@router.post("/sourcing/search")
+def post_sourcing_search(
+    body: SourcingSearchRequest,
+    tid: int = Depends(tenant_id),
+) -> dict[str, Any]:
+    _ = tid
+    try:
+        return search_sourcing_intelligence(
+            body.keyword,
+            suppliers=body.suppliers,
+            min_price=body.min_price,
+            moq=body.moq,
+            limit_per_supplier=body.limit_per_supplier,
+            trend_days=body.trend_days,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/sourcing/import")
+def post_sourcing_import(
+    body: SourcingImportRequest,
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    _ = (tid, actor)
+    try:
+        result = import_sourcing_item(
+            body.source,
+            body.source_id,
+            body.sell_price,
+            body.ai_enhance,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if result.get("status") == "error":
+        raise HTTPException(status_code=422, detail=str(result.get("error") or "상품 가져오기 실패"))
+    return result
+
+
+@router.get("/operating-flow")
+def get_operating_flow(tid: int = Depends(tenant_id)) -> dict[str, Any]:
+    _ = tid
+    status = get_process_status()
+    return {**status, "next_stage": get_next_stage(status)}
+
+
+@router.post("/operating-flow/run-safe")
+def post_operating_flow_run_safe(
+    body: SafeOneclickRequest,
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    _ = (tid, actor)
+    return run_safe_oneclick(
+        sync_marketplaces=body.sync_marketplaces,
+        refresh_images=body.refresh_images,
+    )
+
+
+@router.get("/growth")
+def get_growth_board(
+    product_id: int = Query(default=0, ge=0),
+    limit: int = Query(default=100, ge=1, le=200),
+    tid: int = Depends(tenant_id),
+) -> dict[str, Any]:
+    try:
+        return growth_board(
+            tid,
+            os_product_id=product_id or None,
+            limit=limit,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/growth/workflows")
+def post_growth_workflow(
+    body: GrowthWorkflowRequest,
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    _ = actor
+    try:
+        return create_growth_workflow(
+            tid,
+            os_product_id=body.os_product_id,
+            target_platform=body.target_platform,
+            destination_url=body.destination_url,
+            cta_keyword=body.cta_keyword,
+            threads_angle=body.threads_angle,
+            threads_tone=body.threads_tone,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/growth/workflows/{workflow_id}/plan")
+def post_growth_plan(
+    workflow_id: int,
+    body: GrowthPlanRequest,
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    _ = (tid, actor)
+    try:
+        return plan_growth_workflow(workflow_id, force=body.force)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.get("/products")
