@@ -147,9 +147,12 @@ def test_v4_inventory_and_settlement_boards_are_tenant_scoped_contracts():
     settlement = client.get("/api/v4/settlement", params={"limit": 20})
     assert settlement.status_code == 200
     sbody = settlement.json()
-    assert set(sbody) == {"metrics", "items"}
+    assert set(sbody) == {"metrics", "policy", "platforms", "items", "count", "limit", "offset"}
     assert "net_profit_krw" in sbody["metrics"]
     assert "total_cost_krw" in sbody["metrics"]
+    assert "core_complete_rate" in sbody["metrics"]
+    assert sbody["policy"]["ad_zero_is_ambiguous"] is True
+    assert sbody["policy"]["final_profit_claimed"] is False
 
 
 
