@@ -133,6 +133,25 @@ def _datalab(keyword: str, days: int = 365) -> dict[str, Any]:
         recent_avg = sum(recent) / len(recent) if recent else 0.0
         prev_avg = sum(previous) / len(previous) if previous else recent_avg
         momentum = recent_avg - prev_avg
+        peak_ratio = max(ratios, default=0.0)
+        peak_index = ratios.index(peak_ratio) if ratios and peak_ratio in ratios else -1
+        peak_period = series[peak_index]["period"] if peak_index >= 0 else ""
+        current_fit = (recent_avg / peak_ratio * 100.0) if peak_ratio > 0 else 0.0
+        mean_ratio = sum(ratios) / len(ratios) if ratios else 0.0
+        variance = (
+            sum((value - mean_ratio) ** 2 for value in ratios) / len(ratios)
+            if ratios else 0.0
+        )
+        volatility = math.sqrt(variance)
+        seasonality_strength = (
+            min(100.0, volatility / mean_ratio * 100.0) if mean_ratio > 0 else 0.0
+        )
+        if seasonality_strength >= 45:
+            seasonality_label = "강함"
+        elif seasonality_strength >= 25:
+            seasonality_label = "보통"
+        else:
+            seasonality_label = "낮음"
         return {
             "available": True,
             "configured": True,
@@ -140,10 +159,14 @@ def _datalab(keyword: str, days: int = 365) -> dict[str, Any]:
             "start_date": start.isoformat(),
             "end_date": end.isoformat(),
             "time_unit": "week",
-            "peak": max(ratios, default=0.0),
+            "peak": peak_ratio,
+            "peak_period": peak_period,
             "latest": ratios[-1] if ratios else 0.0,
             "recent_average": round(recent_avg, 2),
             "momentum": round(momentum, 2),
+            "seasonality_strength": round(seasonality_strength, 2),
+            "seasonality_label": seasonality_label,
+            "current_season_fit": round(current_fit, 2),
             "series": series,
         }
     except Exception as exc:
@@ -241,6 +264,17 @@ def _searchads_keyword_tool(keyword: str) -> dict[str, Any]:
         }
 
 
+def _competition_score(value: Any) -> float:
+    text = str(value or "").strip().lower()
+    if text in {"낮음", "low", "낮다"}:
+        return 100.0
+    if text in {"중간", "medium", "보통"}:
+        return 65.0
+    if text in {"높음", "high", "높다"}:
+        return 35.0
+    return 50.0
+
+
 def _score_keyword(
     datalab: dict[str, Any],
     keyword_tool: dict[str, Any],
@@ -250,22 +284,38 @@ def _score_keyword(
     volume_score = min(100.0, (math.log10(monthly + 1) / 5.0) * 100.0)
     recent = float(datalab.get("recent_average") or 0.0)
     momentum = float(datalab.get("momentum") or 0.0)
+    season_fit = float(datalab.get("current_season_fit") or recent or 0.0)
     trend_score = max(0.0, min(100.0, recent))
     momentum_score = max(0.0, min(100.0, 50.0 + momentum * 2.0))
+    seasonality_score = max(0.0, min(100.0, season_fit))
+    competition_score = _competition_score(keyword_tool.get("competition"))
     supply_score = min(100.0, supplier_count * 12.5)
     total = (
-        volume_score * 0.40
-        + trend_score * 0.30
-        + momentum_score * 0.15
-        + supply_score * 0.15
+        volume_score * 0.30
+        + trend_score * 0.20
+        + momentum_score * 0.10
+        + seasonality_score * 0.10
+        + competition_score * 0.10
+        + supply_score * 0.20
+    )
+    recommendation = (
+        "우선 소싱 검토" if total >= 70
+        else "조건부 테스트 소싱" if total >= 50
+        else "관찰 후보"
     )
     return {
         "score": round(total, 1),
         "volume_score": round(volume_score, 1),
         "trend_score": round(trend_score, 1),
         "momentum_score": round(momentum_score, 1),
+        "seasonality_score": round(seasonality_score, 1),
+        "competition_score": round(competition_score, 1),
         "supply_score": round(supply_score, 1),
-        "method": "월간검색량 40% + 최근관심도 30% + 추세 15% + 공급처 후보수 15%",
+        "recommendation": recommendation,
+        "method": (
+            "월간검색량 30% + 최근관심도 20% + 상승추세 10% + "
+            "현재 계절 적합도 10% + 광고 경쟁도 10% + 공급처 후보수 20%"
+        ),
     }
 
 
@@ -300,6 +350,13 @@ def search_sourcing_intelligence(
     keyword_tool = _searchads_keyword_tool(keyword)
     score = _score_keyword(datalab, keyword_tool, len(supplier_items))
 
+    base_costs = [
+        float(item.supply_price or 0) + float(item.shipping_fee or 0)
+        for item in supplier_items
+        if float(item.supply_price or 0) + float(item.shipping_fee or 0) > 0
+    ]
+    cheapest_cost = min(base_costs, default=0.0)
+
     rows = []
     for item in supplier_items:
         base_cost = float(item.supply_price or 0) + float(item.shipping_fee or 0)
@@ -313,7 +370,19 @@ def search_sourcing_intelligence(
             + max(0.0, 1.0 - float(item.stockout_rate or 0)) * 0.20
             + (0.10 if int(item.stock or 0) > 0 else 0.0)
         )
-        item_score = min(100.0, score["score"] * 0.75 + quality * 100.0 * 0.25)
+        cost_score = (
+            min(100.0, cheapest_cost / base_cost * 100.0)
+            if cheapest_cost > 0 and base_cost > 0 else 0.0
+        )
+        item_score = min(
+            100.0,
+            score["score"] * 0.60 + quality * 100.0 * 0.25 + cost_score * 0.15,
+        )
+        estimated_fee = suggested * fee_rate
+        estimated_contribution = max(0.0, suggested - estimated_fee - base_cost)
+        estimated_margin_rate = (
+            estimated_contribution / suggested if suggested > 0 else 0.0
+        )
         rows.append({
             "supplier_id": item.supplier_id,
             "supplier_name": SUPPLIER_LABELS.get(item.supplier_id, item.supplier_id),
@@ -332,6 +401,9 @@ def search_sourcing_intelligence(
             "image_count": len(item.images or []),
             "detail_image_count": len(item.detail_images or []),
             "suggested_sale_price": suggested,
+            "estimated_contribution_krw": round(estimated_contribution, 0),
+            "estimated_margin_rate": round(estimated_margin_rate * 100.0, 2),
+            "cost_score": round(cost_score, 1),
             "sourcing_score": round(item_score, 1),
         })
 
@@ -347,7 +419,7 @@ def search_sourcing_intelligence(
         "measurement_note": {
             "datalab": "조회기간 내 최고 검색 관심도를 100으로 둔 상대값입니다.",
             "keyword_tool": "최근 한 달 기준 PC/모바일 검색량과 연관 키워드를 사용합니다.",
-            "purpose": "검색 규모·계절성·상승추세·공급 가능성을 함께 보고 소싱 우선순위를 정합니다.",
+            "purpose": "검색 규모·추세·계절성·광고 경쟁도·공급 가능성과 예상 마진을 함께 보고 소싱 우선순위를 정합니다.",
         },
         "marketplace_mutations_performed": 0,
         "supplier_mutations_performed": 0,
