@@ -15,17 +15,17 @@ export default async function LoginPage({
           <span className="brandMark">A</span>
           <div>
             <strong>AutoSellerAI</strong>
-            <small>Commerce OS</small>
+            <small>커머스 운영체제</small>
           </div>
         </div>
         <div>
-          <span className="eyebrow">SECURE ACCESS</span>
+          <span className="eyebrow">보안 접속</span>
           <h1>로그인</h1>
-          <p>Tenant 사용자 계정으로 Commerce OS에 접속합니다.</p>
+          <p>테넌트 사용자 계정으로 커머스 운영체제에 접속합니다.</p>
         </div>
         {error ? <div className="errorBanner">{error}</div> : null}
         <form action={loginAction} className="workflowForm">
-          <label>Tenant
+          <label>테넌트
             <input name="tenant_slug" defaultValue="default" required />
           </label>
           <label>이메일
