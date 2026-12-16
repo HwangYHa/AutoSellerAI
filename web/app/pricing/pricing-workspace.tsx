@@ -43,7 +43,7 @@ function riskLabel(value: string) {
 function costLabel(value: string) {
   if (value === "VERIFIED") return "검증 완료";
   if (value === "UNVERIFIED") return "검증 필요";
-  return "Offer 없음";
+  return "오퍼 없음";
 }
 
 export function PricingWorkspace({
@@ -153,7 +153,7 @@ export function PricingWorkspace({
         <section className="pricingSelectionStack">
           <div className="selectionActionBar">
             <div className="selectionSummary">
-              <strong>{selected.size}개 Listing 선택</strong>
+              <strong>{selected.size}개 판매 등록 선택</strong>
               <span>
                 승인 요청 가능 {eligibleRows.length}건 · 검증되지 않은 원가는 자동 제외
               </span>
@@ -164,7 +164,7 @@ export function PricingWorkspace({
                 type="button"
                 onClick={() => setPreviewOpen((value) => !value)}
               >
-                {previewOpen ? "Preview 닫기" : "변경 Preview"}
+                {previewOpen ? "미리보기 닫기" : "변경 미리보기"}
               </button>
               <button
                 className="ghostButton"
@@ -193,7 +193,7 @@ export function PricingWorkspace({
 
               <div className="panelHead">
                 <div>
-                  <span className="eyebrow">PRICE CHANGE PREVIEW</span>
+                  <span className="eyebrow">가격 변경 미리보기</span>
                   <h2>승인 요청 전 변경 미리보기</h2>
                 </div>
                 <span className="riskPill">외부 변경 0건</span>
@@ -271,7 +271,7 @@ export function PricingWorkspace({
                     {!eligibleRows.length ? (
                       <tr>
                         <td className="emptyCell" colSpan={6}>
-                          선택 항목 중 승인 요청 가능한 Listing이 없습니다.
+                          선택 항목 중 승인 요청 가능한 판매 등록이 없습니다.
                         </td>
                       </tr>
                     ) : null}
@@ -281,7 +281,7 @@ export function PricingWorkspace({
 
               <div className="pricingPreviewFooter">
                 <p>
-                  이 버튼은 Proposal/Approval만 생성합니다. 승인 전 외부 판매가는
+                  이 버튼은 변경 제안과 승인 요청만 생성합니다. 승인 전 외부 판매가는
                   변경되지 않습니다.
                 </p>
                 <button
@@ -300,8 +300,8 @@ export function PricingWorkspace({
       <section className="panel tablePanel pricingWorkspaceTable">
         <div className="panelHead">
           <div>
-            <span className="eyebrow">VERIFIED COST PRICING</span>
-            <h2>Listing Margin Board</h2>
+            <span className="eyebrow">검증 원가 기반 가격 관리</span>
+            <h2>판매 등록 마진 현황</h2>
           </div>
           <div className="tableHeadMeta">
             <span>검색 결과 {data.count}건</span>
@@ -356,7 +356,7 @@ export function PricingWorkspace({
                       <small className="cellSub mono">{row.sku}</small>
                       <div className="channelPills">
                         <span className="channelPill">{row.platform}</span>
-                        <span className="channelPill">{row.listing_status}</span>
+                        <span className="channelPill">{row.listing_status === "active" ? "활성" : row.listing_status === "paused" ? "중지" : row.listing_status}</span>
                       </div>
                     </td>
                     <td>
@@ -371,8 +371,8 @@ export function PricingWorkspace({
                         {row.cost_verified
                           ? `${row.supplier_code} · ${row.verification_source || "검증됨"}`
                           : row.real_offer_count
-                            ? `실제 Offer ${row.real_offer_count}개`
-                            : "실제 공급 Offer 없음"}
+                            ? `실제 오퍼 ${row.real_offer_count}개`
+                            : "실제 공급처 오퍼 없음"}
                       </small>
                       {!row.cost_verified ? (
                         <Link
@@ -447,7 +447,7 @@ export function PricingWorkspace({
                         {riskLabel(row.risk)}
                       </span>
                       {row.proposal_eligible ? (
-                        <small className="cellSub">Proposal 가능</small>
+                        <small className="cellSub">가격 변경안 가능</small>
                       ) : null}
                     </td>
                   </tr>
@@ -456,7 +456,7 @@ export function PricingWorkspace({
               {!data.items.length ? (
                 <tr>
                   <td className="emptyCell" colSpan={11}>
-                    조건에 맞는 Listing이 없습니다.
+                    조건에 맞는 판매 등록이 없습니다.
                   </td>
                 </tr>
               ) : null}
