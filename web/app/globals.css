@@ -2304,3 +2304,24 @@ td strong { color: #f1f4f8; }
   .flowStageCard > .ghostButton { grid-column:2; justify-self:start; }
   .flowHeroHead { flex-direction:column; }
 }
+
+.drawerRelationLinks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 16px 0 4px;
+}
+.drawerRelationLinks a {
+  border: 1px solid var(--line);
+  background: rgba(255,255,255,.015);
+  border-radius: 9px;
+  padding: 9px 10px;
+  color: #c7d0dc;
+  font-size: 11px;
+  text-align: center;
+}
+.drawerRelationLinks a:hover {
+  color: var(--accent);
+  border-color: rgba(121,226,183,.38);
+  background: var(--accent-soft);
+}
