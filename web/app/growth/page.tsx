@@ -60,7 +60,7 @@ export default async function GrowthPage({
             <span className="eyebrow">상품 연결</span>
             <h2>통합 상품을 성장 캠페인으로 연결</h2>
           </div>
-          {productId ? <Link className="ghostButton" href={`/products?selected=${productId}`}>상품 상세로</Link> : null}
+          <div className="panelHeadActions">\n            {productId ? <Link className="ghostButton" href={`/products?selected=${productId}`}>상품 상세로</Link> : null}\n            <Link className="ghostButton" href="/social">Threads 운영</Link>\n            <Link className="ghostButton" href="/tools">콘텐츠 도구</Link>\n          </div>
         </div>
         <form className="workflowForm" action="/growth" method="get">
           <div className="formGrid">
@@ -107,7 +107,7 @@ export default async function GrowthPage({
         <div className="pipeline">
           <span>통합 상품</span><i>→</i><span>상세페이지 자산</span><i>→</i><span>Threads 초안</span>
           <i>→</i><span>Tracking Link</span><i>→</i><span>예약 게시</span><i>→</i>
-          <span>클릭·주문 귀속</span><i>→</i><span>실제 순이익 학습</span>
+          <span>클릭·주문 귀속</span><i>→</i><span>실제 순이익 학습</span><i>→</i><span>다음 캠페인 최적화</span>
         </div>
       </section>
 
@@ -164,7 +164,7 @@ export default async function GrowthPage({
         <article className="panel">
           <span className="eyebrow">다음 이관 대상</span>
           <h2>8501 콘텐츠 기능의 안전한 이전</h2>
-          <p className="muted">AI 콘텐츠 생성·이미지 생성·Threads 예약 발행은 비용/외부 게시가 발생할 수 있으므로 3000에서도 명시 승인 경계를 유지합니다.</p>
+          <p className="muted">AI 콘텐츠 생성·이미지 생성·Threads 예약 발행은 비용/외부 게시가 발생할 수 있으므로 3000에서도 명시 승인 경계를 유지합니다. Threads 현황과 댓글/구매가능고객은 소셜커머스 화면에서 확인합니다.</p>
           <div className="pipeline">
             <span>AI 카피</span><i>→</i><span>이미지 생성</span><i>→</i><span>예약 게시</span><i>→</i><span>수익 학습</span>
           </div>
