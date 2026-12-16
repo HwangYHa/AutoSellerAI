@@ -1757,3 +1757,452 @@ td strong { color: #f1f4f8; }
     grid-template-columns: 1fr;
   }
 }
+
+
+.workflowSafetyIntro {
+  margin-bottom: 14px;
+}
+.workflowSafetyIntroGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  padding: 0 18px 18px;
+}
+.workflowSafetyIntroGrid > div {
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  padding: 13px;
+  background: rgba(255,255,255,.012);
+}
+.workflowSafetyIntroGrid span {
+  display: block;
+  color: var(--accent);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .1em;
+}
+.workflowSafetyIntroGrid strong {
+  display: block;
+  margin-top: 6px;
+  font-size: 13px;
+}
+.workflowSafetyIntroGrid small {
+  display: block;
+  margin-top: 5px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.workflowBuilder {
+  overflow: hidden;
+  margin-bottom: 14px;
+}
+.workflowBuilderHeadActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.workflowVisualForm {
+  display: grid;
+  gap: 14px;
+  padding: 0 18px 18px;
+}
+.workflowMetaGrid {
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) 120px 180px 130px;
+  gap: 10px;
+}
+.workflowMetaGrid label,
+.workflowDescription,
+.workflowActionTitle,
+.workflowTaskParams label {
+  display: grid;
+  gap: 7px;
+}
+.workflowMetaGrid label > span,
+.workflowDescription > span,
+.workflowActionTitle > span,
+.workflowTaskParams label > span {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+}
+.workflowVisualForm input,
+.workflowVisualForm select {
+  width: 100%;
+  min-height: 40px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #0c1118;
+  color: var(--text);
+  padding: 9px 10px;
+  outline: none;
+  font: inherit;
+}
+.workflowVisualForm input:focus,
+.workflowVisualForm select:focus {
+  border-color: rgba(121,226,183,.55);
+}
+.workflowEnabledToggle button {
+  min-height: 40px;
+  cursor: pointer;
+}
+.workflowCanvas {
+  display: grid;
+  grid-template-columns:
+    minmax(240px, .9fr) 34px
+    minmax(300px, 1.15fr) 34px
+    minmax(340px, 1.35fr) 34px
+    minmax(240px, .9fr);
+  align-items: stretch;
+  overflow-x: auto;
+  padding: 4px 0 8px;
+}
+.workflowConnector {
+  display: grid;
+  place-items: center;
+  color: #4e5d6f;
+  font-size: 24px;
+  font-weight: 300;
+}
+.workflowNode {
+  position: relative;
+  min-height: 300px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 16px;
+  background:
+    linear-gradient(180deg, rgba(255,255,255,.02), rgba(255,255,255,.006));
+}
+.workflowNode::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  border-radius: 14px 0 0 14px;
+  background: #425064;
+}
+.whenNode::before { background: #79e2b7; }
+.ifNode::before { background: #9eb7ff; }
+.thenNode::before { background: #e1bb73; }
+.safetyNode::before { background: #d98b98; }
+.workflowNodeNo {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  float: right;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: #697687;
+  font-size: 11px;
+  font-weight: 800;
+}
+.workflowNode h3 {
+  margin: 6px 0 12px;
+  font-size: 15px;
+}
+.workflowNode p {
+  margin: 9px 0;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.55;
+}
+.workflowCode {
+  display: block;
+  margin-top: 9px;
+  color: #9aa9ba;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+.workflowFactChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 12px;
+}
+.workflowFactChips > span {
+  display: grid;
+  gap: 2px;
+  border: 1px solid #283543;
+  border-radius: 8px;
+  padding: 6px 7px;
+  background: rgba(255,255,255,.015);
+  color: #b8c4d0;
+  font-size: 9px;
+}
+.workflowFactChips small {
+  color: #657385;
+  font-family: "SFMono-Regular", Consolas, monospace;
+}
+.workflowConditionList,
+.workflowActionList {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.workflowConditionRow {
+  display: grid;
+  grid-template-columns: 38px minmax(110px, 1fr) 90px minmax(100px, 1fr) 28px;
+  gap: 5px;
+  align-items: center;
+}
+.workflowAnd {
+  display: grid;
+  place-items: center;
+  min-height: 38px;
+  border-radius: 7px;
+  background: rgba(158,183,255,.08);
+  color: #9eb7ff;
+  font-size: 9px;
+  font-weight: 900;
+}
+.workflowUnary {
+  color: var(--muted);
+  font-size: 9px;
+  text-align: center;
+}
+.workflowRemove {
+  width: 28px;
+  height: 28px;
+  border: 1px solid #3b2730;
+  border-radius: 8px;
+  background: rgba(217,139,152,.07);
+  color: #d98b98;
+  cursor: pointer;
+}
+.workflowEmptyHint {
+  margin: 2px 0 10px !important;
+  color: #667486 !important;
+  font-size: 10px !important;
+}
+.workflowActionCard {
+  display: grid;
+  gap: 9px;
+  border: 1px solid #293341;
+  border-radius: 11px;
+  padding: 11px;
+  background: rgba(255,255,255,.012);
+}
+.workflowActionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.workflowActionHead > span {
+  color: #e1bb73;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .08em;
+}
+.workflowActionKind,
+.workflowAddActions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.workflowBindingGrid {
+  display: grid;
+  gap: 7px;
+}
+.workflowBinding {
+  display: grid;
+  grid-template-columns: minmax(100px,.8fr) minmax(130px,1fr) minmax(110px,1fr);
+  gap: 6px;
+  align-items: center;
+  border-top: 1px solid #202a35;
+  padding-top: 7px;
+}
+.workflowBinding strong {
+  display: block;
+  font-size: 10px;
+}
+.workflowBinding small {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 8px;
+}
+.workflowBinding code {
+  border: 1px solid #26374a;
+  border-radius: 7px;
+  padding: 8px;
+  background: #0a1017;
+  color: #9eb7ff;
+  font-size: 9px;
+  overflow-wrap: anywhere;
+}
+.workflowTaskParams {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0,1fr));
+  gap: 7px;
+}
+.workflowSafetyRoute {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+  margin: 14px 0;
+}
+.workflowSafetyRoute span {
+  border: 1px solid #33404f;
+  border-radius: 8px;
+  padding: 7px 8px;
+  background: rgba(255,255,255,.015);
+  color: #c8d0d9;
+  font-size: 9px;
+}
+.workflowSafetyRoute b {
+  color: #586779;
+  font-weight: 400;
+}
+.safetyNode > div > small {
+  color: #7b8796;
+  font-size: 9px;
+  line-height: 1.55;
+}
+.workflowBuilderFooter {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.workflowIssueList {
+  display: grid;
+  gap: 3px;
+  color: #d98b98;
+  font-size: 10px;
+}
+.workflowReady {
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+}
+.workflowBuilderFooter button:disabled {
+  opacity: .4;
+  cursor: not-allowed;
+}
+.workflowRuleLibrary {
+  margin-bottom: 14px;
+}
+.workflowRuleGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0,1fr));
+  gap: 10px;
+  padding: 0 18px 18px;
+}
+.workflowRuleCard {
+  display: grid;
+  gap: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px;
+  background: rgba(255,255,255,.01);
+}
+.workflowRuleCardHead {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+}
+.workflowRuleCardHead strong {
+  display: block;
+  font-size: 13px;
+}
+.workflowRuleCardHead small {
+  display: block;
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.5;
+}
+.workflowMiniFlow {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) 20px minmax(0,.7fr) 20px minmax(0,.7fr);
+  gap: 5px;
+  align-items: center;
+}
+.workflowMiniFlow > span {
+  min-height: 54px;
+  display: grid;
+  align-content: center;
+  gap: 4px;
+  border: 1px solid #283543;
+  border-radius: 9px;
+  padding: 8px;
+  color: #c7d0da;
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+.workflowMiniFlow small {
+  color: var(--accent);
+  font-size: 8px;
+  font-weight: 900;
+}
+.workflowMiniFlow b {
+  text-align: center;
+  color: #526174;
+  font-weight: 400;
+}
+.workflowRuleStats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.workflowRuleStats span {
+  border-radius: 999px;
+  background: #111821;
+  color: #778596;
+  padding: 5px 7px;
+  font-size: 9px;
+}
+.workflowRuleActions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 7px;
+}
+.workflowRunPanel,
+.workflowSchedulerPanel {
+  margin-top: 14px;
+}
+@media (max-width: 1350px) {
+  .workflowCanvas {
+    grid-template-columns:
+      minmax(260px,.9fr) 28px
+      minmax(330px,1.1fr) 28px
+      minmax(380px,1.3fr) 28px
+      minmax(260px,.9fr);
+  }
+}
+@media (max-width: 1000px) {
+  .workflowSafetyIntroGrid,
+  .workflowRuleGrid {
+    grid-template-columns: repeat(2, minmax(0,1fr));
+  }
+  .workflowMetaGrid {
+    grid-template-columns: repeat(2, minmax(0,1fr));
+  }
+}
+@media (max-width: 680px) {
+  .workflowSafetyIntroGrid,
+  .workflowRuleGrid,
+  .workflowMetaGrid,
+  .workflowTaskParams {
+    grid-template-columns: 1fr;
+  }
+  .workflowBuilderFooter {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .workflowConditionRow,
+  .workflowBinding {
+    grid-template-columns: 1fr;
+  }
+  .workflowAnd,
+  .workflowRemove {
+    justify-self: start;
+  }
+}
