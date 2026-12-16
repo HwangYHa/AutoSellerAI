@@ -280,3 +280,37 @@ def test_prune_missing_failed_registry_entries_removes_only_ghost_jobs(monkeypat
     assert result["removed"] == 1
     assert result["removed_by_queue"]["sync"] == ["ghost-job"]
     assert FakeRegistry.removed == ["ghost-job"]
+
+
+def test_queue_health_treats_failed_registry_as_historical_advisory(monkeypatch):
+    import app.os.runtime_health as runtime
+
+    class FakeWorker:
+        name = "worker-1"
+        queues = [type("QueueRef", (), {"name": name})() for name in runtime.QUEUE_NAMES]
+
+    class FakeQueue:
+        def __init__(self, name, connection):
+            self.name = name
+            self.count = 0
+
+    class FakeStartedRegistry:
+        def __init__(self, name, connection):
+            self.name = name
+            self.count = 0
+
+    class FakeFailedRegistry:
+        def __init__(self, name, connection):
+            self.name = name
+            self.count = 13 if name == "sync" else 0
+
+    monkeypatch.setattr(runtime.Worker, "all", staticmethod(lambda connection: [FakeWorker()]))
+    monkeypatch.setattr(runtime, "Queue", FakeQueue)
+    monkeypatch.setattr(runtime, "StartedJobRegistry", FakeStartedRegistry)
+    monkeypatch.setattr(runtime, "FailedJobRegistry", FakeFailedRegistry)
+
+    result = runtime._queue_health(object())
+
+    assert result["status"] == "ok"
+    assert result["queues"]["sync"]["status"] == "ok"
+    assert result["queues"]["sync"]["failed_registry"] == 13
