@@ -14,22 +14,29 @@ function parseJsonArray(value: FormDataEntryValue | null): Array<Record<string, 
 }
 
 export async function createWorkflowRule(formData: FormData) {
+  const ruleId = Number(formData.get("rule_id") ?? 0);
   const name = String(formData.get("name") ?? "").trim();
   const triggerType = String(formData.get("trigger_type") ?? "").trim();
   const description = String(formData.get("description") ?? "").trim();
   const riskMode = String(formData.get("risk_mode") ?? "approval");
   const priority = Number(formData.get("priority") ?? 100);
 
-  await commerceWrite("/automation/rules", {
+  const payload = {
     name,
     trigger_type: triggerType,
     description,
     risk_mode: riskMode,
     priority: Number.isFinite(priority) ? priority : 100,
-    enabled: true,
+    enabled: String(formData.get("enabled") ?? "true") === "true",
     conditions: parseJsonArray(formData.get("conditions")),
     actions: parseJsonArray(formData.get("actions")),
-  });
+  };
+
+  if (Number.isFinite(ruleId) && ruleId > 0) {
+    await commerceWrite(`/automation/rules/${ruleId}`, payload, { method: "PUT" });
+  } else {
+    await commerceWrite("/automation/rules", payload);
+  }
 
   revalidatePath("/automation");
 }
