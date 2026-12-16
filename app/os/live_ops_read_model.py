@@ -7,7 +7,7 @@ from typing import Any
 from sqlalchemy import func
 
 from app.db import get_db
-from app.os.commerce_automation_models import OSInventoryAutomationState
+from app.os.commerce_automation_models import OSChannelSettlement, OSInventoryAutomationState
 from app.os.commerce_ops_models import OSInventoryPolicy
 from app.os.models import (
     OSFulfillment,
@@ -701,26 +701,137 @@ def inventory_board(
 
 
 
-def settlement_board(tenant_id: int, *, limit: int = 300) -> dict[str, Any]:
-    """Return the canonical tenant P&L ledger and exact accumulated costs."""
+def settlement_board(
+    tenant_id: int,
+    *,
+    limit: int = 100,
+    offset: int = 0,
+    keyword: str = "",
+    platform: str = "",
+    status: str = "",
+    risk: str = "",
+    completeness: str = "",
+) -> dict[str, Any]:
+    """Return tenant P&L with explicit evidence/completeness boundaries.
+
+    Net profit is always the ledger value: revenue minus recorded costs.
+    The read model separately reports whether core cost evidence is complete so
+    operators never mistake a partially attributed profit number for final truth.
+    Advertising cost is intentionally shown as attributed vs zero/unattributed
+    because the current ledger has no separate "confirmed no-ad-spend" fact.
+    """
     ensure_os_schema()
     tid = int(tenant_id)
 
     with get_db() as db:
-        rows = (
-            db.query(OSSettlementLine, OSSalesOrderItem, OSSalesOrder)
-            .join(OSSalesOrderItem, OSSalesOrderItem.id == OSSettlementLine.order_item_id)
+        query = (
+            db.query(
+                OSSettlementLine,
+                OSSalesOrderItem,
+                OSSalesOrder,
+                OSFulfillment,
+                OSProduct,
+            )
+            .join(
+                OSSalesOrderItem,
+                OSSalesOrderItem.id == OSSettlementLine.order_item_id,
+            )
             .join(OSSalesOrder, OSSalesOrder.id == OSSalesOrderItem.order_id)
+            .outerjoin(
+                OSFulfillment,
+                OSFulfillment.order_item_id == OSSalesOrderItem.id,
+            )
+            .outerjoin(OSProduct, OSProduct.id == OSSalesOrderItem.product_id)
             .filter(
                 OSSettlementLine.tenant_id == tid,
                 OSSalesOrder.tenant_id == tid,
             )
+        )
+
+        token = str(keyword or "").strip()
+        if token:
+            like = f"%{token}%"
+            query = query.filter(
+                (OSSalesOrder.external_order_id.ilike(like))
+                | (OSSalesOrderItem.external_item_id.ilike(like))
+                | (OSSalesOrderItem.product_name.ilike(like))
+                | (OSProduct.sku.ilike(like))
+                | (OSProduct.name.ilike(like))
+            )
+
+        platform_code = str(platform or "").strip().lower()
+        if platform_code:
+            query = query.filter(func.lower(OSSettlementLine.platform) == platform_code)
+
+        status_code = str(status or "").strip().lower()
+        if status_code:
+            query = query.filter(func.lower(OSSettlementLine.status) == status_code)
+
+        rows = (
+            query
             .order_by(OSSettlementLine.updated_at.desc(), OSSettlementLine.id.desc())
-            .limit(max(1, min(int(limit), 500)))
+            .limit(10000)
             .all()
         )
 
-        totals = {
+        order_keys = {
+            (str(line.platform or order.platform or "").lower(), str(order.external_order_id or ""))
+            for line, _, order, _, _ in rows
+            if str(order.external_order_id or "")
+        }
+        order_ids = sorted({external_order_id for _, external_order_id in order_keys})
+        channel_rows = []
+        if order_ids:
+            channel_rows = db.query(OSChannelSettlement).filter(
+                OSChannelSettlement.external_order_id.in_(order_ids)
+            ).all()
+
+        channel_exact: dict[tuple[str, str, str], OSChannelSettlement] = {}
+        channel_by_order: dict[tuple[str, str], list[OSChannelSettlement]] = {}
+        for channel in channel_rows:
+            key = (
+                str(channel.platform or "").lower(),
+                str(channel.external_order_id or ""),
+            )
+            if key not in order_keys:
+                continue
+            channel_by_order.setdefault(key, []).append(channel)
+            external_item_id = str(channel.external_item_id or "")
+            if external_item_id:
+                channel_exact[(key[0], key[1], external_item_id)] = channel
+
+        offer_ids = sorted({
+            int(
+                (fulfillment.supplier_offer_id if fulfillment else None)
+                or item.supplier_offer_id
+                or 0
+            )
+            for _, item, _, fulfillment, _ in rows
+            if int(
+                (fulfillment.supplier_offer_id if fulfillment else None)
+                or item.supplier_offer_id
+                or 0
+            ) > 0
+        })
+        verification_by_offer: dict[int, OSOfferVerification] = {}
+        supplier_by_offer: dict[int, str] = {}
+        if offer_ids:
+            offer_rows = (
+                db.query(OSSupplierOffer, OSOfferVerification, OSSupplier)
+                .outerjoin(
+                    OSOfferVerification,
+                    OSOfferVerification.offer_id == OSSupplierOffer.id,
+                )
+                .join(OSSupplier, OSSupplier.id == OSSupplierOffer.supplier_id)
+                .filter(OSSupplierOffer.id.in_(offer_ids))
+                .all()
+            )
+            for offer, verification, supplier in offer_rows:
+                if verification is not None:
+                    verification_by_offer[int(offer.id)] = verification
+                supplier_by_offer[int(offer.id)] = str(supplier.code or "")
+
+        metrics = {
             "lines": len(rows),
             "gross_revenue_krw": 0,
             "supply_cost_krw": 0,
@@ -732,10 +843,15 @@ def settlement_board(tenant_id: int, *, limit: int = 300) -> dict[str, Any]:
             "net_profit_krw": 0,
             "settled_lines": 0,
             "provisional_lines": 0,
+            "core_complete_lines": 0,
+            "cost_incomplete_lines": 0,
+            "negative_lines": 0,
+            "ad_attributed_lines": 0,
+            "missing_settlement_items": 0,
         }
-        items: list[dict[str, Any]] = []
+        all_items: list[dict[str, Any]] = []
 
-        for line, item, order in rows:
+        for line, item, order, fulfillment, product in rows:
             gross = int(line.gross_revenue_krw or 0)
             supply = int(line.supply_cost_krw or 0)
             fee = int(line.platform_fee_krw or 0)
@@ -745,29 +861,109 @@ def settlement_board(tenant_id: int, *, limit: int = 300) -> dict[str, Any]:
             tax = int(line.tax_cost_krw or 0)
             profit = int(line.net_profit_krw or 0)
             margin_rate = (profit / gross) if gross > 0 else 0.0
+            line_status = str(line.status or "").lower()
+            settled_like = line_status in {"settled", "adjusted"}
 
-            totals["gross_revenue_krw"] += gross
-            totals["supply_cost_krw"] += supply
-            totals["platform_fee_krw"] += fee
-            totals["shipping_cost_krw"] += shipping
-            totals["ad_cost_krw"] += ad
-            totals["return_cost_krw"] += returns
-            totals["tax_cost_krw"] += tax
-            totals["net_profit_krw"] += profit
-            if line.status == "settled":
-                totals["settled_lines"] += 1
+            platform_name = str(line.platform or order.platform or "").lower()
+            external_order_id = str(order.external_order_id or "")
+            external_item_id = str(item.external_item_id or "")
+            exact_channel = channel_exact.get(
+                (platform_name, external_order_id, external_item_id)
+            )
+            order_channel_rows = channel_by_order.get(
+                (platform_name, external_order_id), []
+            )
+            channel = exact_channel or (
+                order_channel_rows[0] if len(order_channel_rows) == 1 else None
+            )
+
+            offer_id = int(
+                (fulfillment.supplier_offer_id if fulfillment else None)
+                or item.supplier_offer_id
+                or 0
+            )
+            verification = verification_by_offer.get(offer_id)
+
+            revenue_known = gross > 0
+            supply_cost_known = bool(
+                supply > 0
+                or (
+                    verification is not None
+                    and bool(verification.price_known)
+                )
+            )
+            shipping_cost_known = bool(
+                shipping > 0
+                or (
+                    verification is not None
+                    and bool(verification.shipping_fee_known)
+                )
+            )
+            platform_fee_known = bool(channel is not None or fee > 0)
+
+            missing_costs: list[str] = []
+            if not revenue_known:
+                missing_costs.append("revenue")
+            if not supply_cost_known:
+                missing_costs.append("supply_cost")
+            if not shipping_cost_known:
+                missing_costs.append("shipping_cost")
+            if not platform_fee_known:
+                missing_costs.append("platform_fee")
+
+            core_complete = not missing_costs
+            ad_attributed = ad > 0
+            if core_complete:
+                metrics["core_complete_lines"] += 1
             else:
-                totals["provisional_lines"] += 1
+                metrics["cost_incomplete_lines"] += 1
+            if profit < 0:
+                metrics["negative_lines"] += 1
+            if ad_attributed:
+                metrics["ad_attributed_lines"] += 1
 
-            items.append({
+            if not core_complete:
+                risk_code = "COST_GAP"
+            elif profit < 0:
+                risk_code = "NEGATIVE"
+            elif not settled_like:
+                risk_code = "PROVISIONAL"
+            else:
+                risk_code = "OK"
+
+            if not core_complete:
+                confidence = "LOW"
+            elif settled_like:
+                confidence = "CORE_COMPLETE"
+            else:
+                confidence = "PROVISIONAL"
+
+            metrics["gross_revenue_krw"] += gross
+            metrics["supply_cost_krw"] += supply
+            metrics["platform_fee_krw"] += fee
+            metrics["shipping_cost_krw"] += shipping
+            metrics["ad_cost_krw"] += ad
+            metrics["return_cost_krw"] += returns
+            metrics["tax_cost_krw"] += tax
+            metrics["net_profit_krw"] += profit
+            if settled_like:
+                metrics["settled_lines"] += 1
+            else:
+                metrics["provisional_lines"] += 1
+
+            all_items.append({
                 "settlement_line_id": int(line.id),
                 "order_item_id": int(item.id),
-                "platform": str(line.platform or order.platform or ""),
-                "external_order_id": str(order.external_order_id or ""),
-                "external_item_id": str(item.external_item_id or ""),
-                "product_name": str(item.product_name or ""),
+                "order_id": int(order.id),
+                "product_id": int(item.product_id) if item.product_id else None,
+                "sku": str(product.sku or "") if product else "",
+                "platform": platform_name,
+                "external_order_id": external_order_id,
+                "external_item_id": external_item_id,
+                "product_name": str(item.product_name or (product.name if product else "") or ""),
                 "quantity": max(1, int(item.quantity or 1)),
-                "status": str(line.status or ""),
+                "order_status": str(order.status or ""),
+                "status": line_status,
                 "gross_revenue_krw": gross,
                 "supply_cost_krw": supply,
                 "platform_fee_krw": fee,
@@ -775,25 +971,140 @@ def settlement_board(tenant_id: int, *, limit: int = 300) -> dict[str, Any]:
                 "ad_cost_krw": ad,
                 "return_cost_krw": returns,
                 "tax_cost_krw": tax,
+                "total_cost_krw": supply + fee + shipping + ad + returns + tax,
                 "net_profit_krw": profit,
                 "margin_rate": margin_rate,
+                "revenue_known": revenue_known,
+                "supply_cost_known": supply_cost_known,
+                "shipping_cost_known": shipping_cost_known,
+                "platform_fee_known": platform_fee_known,
+                "core_cost_complete": core_complete,
+                "missing_costs": missing_costs,
+                "ad_cost_attributed": ad_attributed,
+                "ad_cost_status": (
+                    "ATTRIBUTED" if ad_attributed else "ZERO_OR_UNATTRIBUTED"
+                ),
+                "channel_settlement_linked": channel is not None,
+                "supplier_offer_id": offer_id or None,
+                "supplier_code": (
+                    str(fulfillment.supplier_code or "")
+                    if fulfillment and fulfillment.supplier_code
+                    else supplier_by_offer.get(offer_id, "")
+                ),
+                "fulfillment_status": (
+                    str(fulfillment.status or "") if fulfillment else ""
+                ),
+                "profit_confidence": confidence,
+                "risk": risk_code,
                 "settled_at": line.settled_at,
+                "ordered_at": order.ordered_at,
                 "updated_at": line.updated_at,
+                "profit_scope_note": (
+                    "순이익은 현재 원장에 기록된 비용 기준입니다. "
+                    "광고비 0원은 광고 미집행과 미귀속을 구분하지 못하므로 별도 상태로 표시합니다."
+                ),
             })
 
-        gross_total = int(totals["gross_revenue_krw"])
-        totals["margin_rate"] = (
-            int(totals["net_profit_krw"]) / gross_total
-            if gross_total > 0
-            else 0.0
+        missing_query = (
+            db.query(func.count(OSSalesOrderItem.id))
+            .join(OSSalesOrder, OSSalesOrder.id == OSSalesOrderItem.order_id)
+            .outerjoin(
+                OSSettlementLine,
+                OSSettlementLine.order_item_id == OSSalesOrderItem.id,
+            )
+            .filter(
+                OSSalesOrder.tenant_id == tid,
+                OSSettlementLine.id.is_(None),
+                OSSalesOrder.status != "cancelled",
+                OSSalesOrderItem.status != "cancelled",
+            )
         )
-        totals["total_cost_krw"] = (
-            int(totals["supply_cost_krw"])
-            + int(totals["platform_fee_krw"])
-            + int(totals["shipping_cost_krw"])
-            + int(totals["ad_cost_krw"])
-            + int(totals["return_cost_krw"])
-            + int(totals["tax_cost_krw"])
+        if platform_code:
+            missing_query = missing_query.filter(
+                func.lower(OSSalesOrder.platform) == platform_code
+            )
+        metrics["missing_settlement_items"] = int(missing_query.scalar() or 0)
+
+        gross_total = int(metrics["gross_revenue_krw"])
+        metrics["margin_rate"] = (
+            int(metrics["net_profit_krw"]) / gross_total
+            if gross_total > 0 else 0.0
+        )
+        metrics["total_cost_krw"] = (
+            int(metrics["supply_cost_krw"])
+            + int(metrics["platform_fee_krw"])
+            + int(metrics["shipping_cost_krw"])
+            + int(metrics["ad_cost_krw"])
+            + int(metrics["return_cost_krw"])
+            + int(metrics["tax_cost_krw"])
+        )
+        metrics["core_complete_rate"] = (
+            int(metrics["core_complete_lines"]) / int(metrics["lines"])
+            if int(metrics["lines"]) > 0 else 0.0
         )
 
-        return {"metrics": totals, "items": items}
+        risk_filter = str(risk or "").strip().upper()
+        completeness_filter = str(completeness or "").strip().upper()
+        filtered = []
+        for row in all_items:
+            if risk_filter and str(row["risk"]) != risk_filter:
+                continue
+            if completeness_filter == "COMPLETE" and not row["core_cost_complete"]:
+                continue
+            if completeness_filter == "INCOMPLETE" and row["core_cost_complete"]:
+                continue
+            filtered.append(row)
+
+        platform_totals: dict[str, dict[str, Any]] = {}
+        for row in filtered:
+            key = str(row["platform"] or "unknown")
+            entry = platform_totals.setdefault(key, {
+                "platform": key,
+                "lines": 0,
+                "gross_revenue_krw": 0,
+                "total_cost_krw": 0,
+                "net_profit_krw": 0,
+                "negative_lines": 0,
+                "cost_incomplete_lines": 0,
+            })
+            entry["lines"] += 1
+            entry["gross_revenue_krw"] += int(row["gross_revenue_krw"])
+            entry["total_cost_krw"] += int(row["total_cost_krw"])
+            entry["net_profit_krw"] += int(row["net_profit_krw"])
+            if row["risk"] == "NEGATIVE":
+                entry["negative_lines"] += 1
+            if not row["core_cost_complete"]:
+                entry["cost_incomplete_lines"] += 1
+        platforms = []
+        for entry in platform_totals.values():
+            gross_value = int(entry["gross_revenue_krw"])
+            entry["margin_rate"] = (
+                int(entry["net_profit_krw"]) / gross_value
+                if gross_value > 0 else 0.0
+            )
+            platforms.append(entry)
+        platforms.sort(key=lambda row: str(row["platform"]))
+
+        page_offset = max(0, int(offset))
+        page_limit = max(1, min(int(limit), 500))
+        page = filtered[page_offset:page_offset + page_limit]
+
+        return {
+            "metrics": metrics,
+            "policy": {
+                "profit_scope": "ledger_recorded_costs",
+                "core_complete_requires": [
+                    "revenue",
+                    "supply_cost",
+                    "shipping_cost",
+                    "platform_fee",
+                ],
+                "ad_zero_is_ambiguous": True,
+                "final_profit_claimed": False,
+            },
+            "platforms": platforms,
+            "items": page,
+            "count": len(filtered),
+            "limit": page_limit,
+            "offset": page_offset,
+        }
