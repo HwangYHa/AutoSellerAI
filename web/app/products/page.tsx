@@ -8,6 +8,7 @@ import {
   type ProductRow,
 } from "@/lib/api";
 import { ProductWorkspace } from "./product-workspace";
+import { koStatus } from "@/lib/ko-labels";
 
 const won = new Intl.NumberFormat("ko-KR");
 
@@ -73,9 +74,9 @@ export default async function ProductsPage({
 
   return (
     <PageShell
-      eyebrow="PIM · PRODUCT OPERATIONS"
+      eyebrow="상품 정보 관리 · 상품 운영"
       title="상품센터"
-      description="Master Product 기준으로 공급처·원가·재고·판매채널을 검색하고 대량 작업을 승인 흐름으로 처리합니다."
+      description="통합 상품 기준으로 공급처·원가·재고·판매채널을 검색하고 대량 작업을 승인 흐름으로 처리합니다."
     >
       <ProductWorkspace
         items={data.items}
@@ -90,7 +91,7 @@ export default async function ProductsPage({
           <aside className="detailDrawer">
             <div className="drawerHead">
               <div>
-                <span className="eyebrow">PRODUCT DETAIL</span>
+                <span className="eyebrow">상품 상세</span>
                 <h2>{detail.product.name}</h2>
                 <small className="mono">{detail.product.sku}</small>
               </div>
@@ -98,7 +99,7 @@ export default async function ProductsPage({
             </div>
 
             <div className="detailFacts">
-              <div><span>상태</span><strong>{detail.product.status}</strong></div>
+              <div><span>상태</span><strong>{koStatus(detail.product.status)}</strong></div>
               <div><span>유형</span><strong>{detail.product.product_type}</strong></div>
               <div><span>브랜드</span><strong>{detail.product.brand || "—"}</strong></div>
               <div><span>카테고리</span><strong>{detail.product.category || "—"}</strong></div>
@@ -108,7 +109,7 @@ export default async function ProductsPage({
 
             <section className="drawerSection">
               <div className="drawerSectionHead">
-                <h3>Supplier Offers</h3><span>{detail.offers.length}</span>
+                <h3>공급처 오퍼</h3><span>{detail.offers.length}</span>
               </div>
               <div className="drawerList">
                 {detail.offers.length ? detail.offers.map((row) => (
@@ -122,13 +123,13 @@ export default async function ProductsPage({
                       <small>배송 ₩{won.format(row.shipping_fee_krw)} · 재고 {row.stock_qty ?? "?"}</small>
                     </div>
                   </article>
-                )) : <p className="muted">연결된 공급 Offer가 없습니다.</p>}
+                )) : <p className="muted">연결된 공급처 오퍼가 없습니다.</p>}
               </div>
             </section>
 
             <section className="drawerSection">
               <div className="drawerSectionHead">
-                <h3>Listings</h3><span>{detail.listings.length}</span>
+                <h3>판매채널 등록</h3><span>{detail.listings.length}</span>
               </div>
               <div className="drawerList">
                 {detail.listings.length ? detail.listings.map((row) => (
@@ -139,16 +140,16 @@ export default async function ProductsPage({
                     </div>
                     <div className="drawerValue">
                       <strong>₩{won.format(row.sale_price_krw)}</strong>
-                      <small>{row.status}{row.error ? ` · ${row.error}` : ""}</small>
+                      <small>{koStatus(row.status)}{row.error ? ` · ${row.error}` : ""}</small>
                     </div>
                   </article>
-                )) : <p className="muted">판매채널 Listing이 없습니다.</p>}
+                )) : <p className="muted">판매채널 등록 정보가 없습니다.</p>}
               </div>
             </section>
 
             <section className="drawerSection">
               <div className="drawerSectionHead">
-                <h3>Variants</h3><span>{detail.variants.length}</span>
+                <h3>옵션</h3><span>{detail.variants.length}</span>
               </div>
               <div className="drawerList compact">
                 {detail.variants.length ? detail.variants.map((row) => (
@@ -157,22 +158,22 @@ export default async function ProductsPage({
                       <strong>{row.option_key || "기본 옵션"}</strong>
                       <small className="mono">{row.sku}</small>
                     </div>
-                    <span className="statePill">{row.status}</span>
+                    <span className="statePill">{koStatus(row.status)}</span>
                   </article>
-                )) : <p className="muted">Variant가 없습니다.</p>}
+                )) : <p className="muted">옵션이 없습니다.</p>}
               </div>
             </section>
 
             <section className="drawerSection">
               <div className="drawerSectionHead">
-                <h3>State History</h3><span>{detail.transitions.length}</span>
+                <h3>상태 변경 이력</h3><span>{detail.transitions.length}</span>
               </div>
               <div className="timelineList">
                 {detail.transitions.length ? detail.transitions.map((row) => (
                   <div key={row.id}>
                     <span className="timelineDot" />
                     <div>
-                      <strong>{row.from_state} → {row.to_state}</strong>
+                      <strong>{koStatus(row.from_state)} → {koStatus(row.to_state)}</strong>
                       <small>{row.reason || "상태 변경"} · {row.actor}</small>
                     </div>
                   </div>
