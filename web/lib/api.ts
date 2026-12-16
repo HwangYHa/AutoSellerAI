@@ -1230,3 +1230,67 @@ export type OperatingFlow = {
     state?: string;
   };
 };
+
+
+export type GrowthBoard = {
+  ok: boolean;
+  product_link: null | {
+    os_product_id: number;
+    legacy_product_id: number;
+    sku: string;
+    name: string;
+  };
+  metrics: {
+    workflows: number;
+    drafts: number;
+    scheduled: number;
+    published: number;
+    attributed_orders: number;
+    attributed_revenue: number;
+  };
+  profit: {
+    total_net_profit: number;
+    total_revenue: number;
+    total_clicks: number;
+    total_orders: number;
+  };
+  workflows: Array<{
+    id: number;
+    product_id: number;
+    campaign_key: string;
+    status: string;
+    target_platform?: string;
+    destination_url?: string;
+    cta_keyword?: string;
+    threads_angle?: string;
+    threads_tone?: string;
+    product?: {
+      id: number;
+      sku: string;
+      name: string;
+      category: string;
+      brand: string;
+      sell_price: number;
+      supply_price: number;
+      images: string[];
+      detail_images: string[];
+      detail_html: string;
+      status: string;
+    } | null;
+    detail?: { ready: boolean };
+    drafts?: Array<{ id: number; body: string; angle: string; score: number; status: string; target_url: string }>;
+    schedules?: Array<Record<string, unknown>>;
+    tracking?: { ready: boolean; public: boolean; url: string };
+    performance?: { published_posts: number; attributed_orders: number; attributed_revenue: number };
+    profit?: { clicks: number; orders: number; revenue: number; net_profit: number };
+    director_plan?: Record<string, unknown> | null;
+    error?: string;
+  }>;
+};
+
+export type GrowthWorkflowCreateResult = {
+  ok: boolean;
+  os_product_id: number;
+  legacy_product_id: number;
+  workflow: GrowthBoard["workflows"][number];
+};
