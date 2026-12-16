@@ -8,6 +8,7 @@ import {
   type OrderRow,
 } from "@/lib/api";
 import { OrderWorkspace } from "./order-workspace";
+import { koStatus } from "@/lib/ko-labels";
 
 const won = new Intl.NumberFormat("ko-KR");
 
@@ -73,9 +74,9 @@ export default async function OrdersPage({
 
   return (
     <PageShell
-      eyebrow="OMS · ORDER OPERATIONS"
+      eyebrow="주문 관리 · 주문 운영"
       title="주문센터"
-      description="판매채널 주문을 검색·상태별 분류하고, SKU·발주·송장·Claim 예외를 대량 운영합니다."
+      description="판매채널 주문을 검색·상태별 분류하고, SKU·발주·송장·클레임 예외를 대량 운영합니다."
     >
       <OrderWorkspace
         items={data.items}
@@ -90,7 +91,7 @@ export default async function OrdersPage({
           <aside className="detailDrawer wideDrawer">
             <div className="drawerHead">
               <div>
-                <span className="eyebrow">ORDER DETAIL</span>
+                <span className="eyebrow">주문 상세</span>
                 <h2>{detail.order.platform} · {detail.order.external_order_id}</h2>
                 <small>{new Date(detail.order.ordered_at).toLocaleString("ko-KR")}</small>
               </div>
@@ -98,10 +99,10 @@ export default async function OrdersPage({
             </div>
 
             <div className="detailFacts">
-              <div><span>상태</span><strong>{detail.order.status}</strong></div>
+              <div><span>상태</span><strong>{koStatus(detail.order.status)}</strong></div>
               <div><span>수취인</span><strong>{detail.order.receiver_name || "—"}</strong></div>
               <div><span>연락처</span><strong>{detail.order.receiver_phone || "—"}</strong></div>
-              <div><span>Account</span><strong>{detail.order.account_key}</strong></div>
+              <div><span>계정</span><strong>{detail.order.account_key}</strong></div>
             </div>
 
             <div className="addressBox">
@@ -111,7 +112,7 @@ export default async function OrdersPage({
             </div>
 
             <section className="drawerSection">
-              <div className="drawerSectionHead"><h3>Order Items</h3><span>{detail.items.length}</span></div>
+              <div className="drawerSectionHead"><h3>주문 품목</h3><span>{detail.items.length}</span></div>
               <div className="drawerList">
                 {detail.items.map((row) => (
                   <article key={row.id} className="drawerStackItem">
@@ -128,14 +129,14 @@ export default async function OrdersPage({
                     <div className="drawerMetaGrid">
                       <span>수량 <b>{row.quantity}</b></span>
                       <span>판매 <b>₩{won.format(row.amount_krw)}</b></span>
-                      <span>보류 <b>{row.shipment_hold ? "YES" : "NO"}</b></span>
-                      <span>Claim <b>{row.claim_blocked ? "BLOCKED" : "—"}</b></span>
+                      <span>보류 <b>{row.shipment_hold ? "예" : "아니요"}</b></span>
+                      <span>클레임 <b>{row.claim_blocked ? "차단" : "—"}</b></span>
                     </div>
 
                     {row.fulfillment ? (
                       <div className="drawerSubCard">
-                        <span>Fulfillment</span>
-                        <strong>{row.fulfillment.supplier_code || "공급처 미지정"} · {row.fulfillment.status}</strong>
+                        <span>발주·배송</span>
+                        <strong>{row.fulfillment.supplier_code || "공급처 미지정"} · {koStatus(row.fulfillment.status)}</strong>
                         <small>
                           {row.fulfillment.tracking_number
                             ? `${row.fulfillment.delivery_company || "택배"} ${row.fulfillment.tracking_number}`
@@ -164,13 +165,13 @@ export default async function OrdersPage({
             </section>
 
             <section className="drawerSection">
-              <div className="drawerSectionHead"><h3>Claims</h3><span>{detail.claims.length}</span></div>
+              <div className="drawerSectionHead"><h3>클레임</h3><span>{detail.claims.length}</span></div>
               <div className="drawerList compact">
                 {detail.claims.length ? detail.claims.map((row) => (
                   <article key={row.id}>
                     <div>
-                      <strong>{row.claim_type} · {row.status}</strong>
-                      <small>{row.reason || "사유 없음"} · source {row.raw_status || "—"}</small>
+                      <strong>{row.claim_type} · {koStatus(row.status)}</strong>
+                      <small>{row.reason || "사유 없음"} · 원본 상태 {row.raw_status || "—"}</small>
                     </div>
                     <span className={["requested", "approved", "processing"].includes(row.status) ? "riskPill" : "statePill"}>
                       {row.status}
@@ -181,13 +182,13 @@ export default async function OrdersPage({
             </section>
 
             <section className="drawerSection">
-              <div className="drawerSectionHead"><h3>State History</h3><span>{detail.transitions.length}</span></div>
+              <div className="drawerSectionHead"><h3>상태 변경 이력</h3><span>{detail.transitions.length}</span></div>
               <div className="timelineList">
                 {detail.transitions.length ? detail.transitions.map((row) => (
                   <div key={row.id}>
                     <span className="timelineDot" />
                     <div>
-                      <strong>{row.entity_type} · {row.from_state} → {row.to_state}</strong>
+                      <strong>{row.entity_type} · {koStatus(row.from_state)} → {koStatus(row.to_state)}</strong>
                       <small>{row.reason || "상태 변경"} · {row.actor}</small>
                     </div>
                   </div>

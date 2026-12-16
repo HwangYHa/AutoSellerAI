@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { PageShell } from "@/components/page-shell";
 import { commerceGet, type SettlementBoard } from "@/lib/api";
+import { koStatus } from "@/lib/ko-labels";
 
 const won = new Intl.NumberFormat("ko-KR");
 const pct = (value: number) => `${(value * 100).toFixed(1)}%`;
@@ -97,7 +98,7 @@ export default async function SettlementPage({
 
   return (
     <PageShell
-      eyebrow="FINANCE · PROFIT OPERATIONS"
+      eyebrow="정산 · 수익 운영"
       title="정산·실순이익센터"
       description="판매채널 정산과 실제 공급비용을 연결하고, 비용 완전성까지 확인해 기록된 순이익을 안전하게 운영합니다."
     >
@@ -120,7 +121,7 @@ export default async function SettlementPage({
         <article className="metricCard">
           <span>핵심비용 완전</span>
           <strong>{pct(m.core_complete_rate)}</strong>
-          <small>{m.core_complete_lines}건 complete · {m.cost_incomplete_lines}건 gap</small>
+          <small>{m.core_complete_lines}건 완전 · {m.cost_incomplete_lines}건 누락</small>
         </article>
         <article className="metricCard">
           <span>정산 원장 없음</span>
@@ -132,29 +133,29 @@ export default async function SettlementPage({
       <section className="panel settlementTruthPanel">
         <div className="panelHead">
           <div>
-            <span className="eyebrow">PROFIT TRUTH BOUNDARY</span>
+            <span className="eyebrow">수익 산정 기준</span>
             <h2>“순이익”과 “확정된 순이익”을 구분합니다.</h2>
           </div>
-          <span className="riskPill">final profit claim: OFF</span>
+          <span className="riskPill">확정 순이익 표시: 꺼짐</span>
         </div>
         <div className="settlementTruthGrid">
           <div>
-            <span>Core Complete</span>
+            <span>핵심비용 완전</span>
             <strong>매출 + 공급가 + 배송비 + 수수료</strong>
             <small>네 항목에 근거가 모두 있을 때만 핵심비용 완전으로 표시합니다.</small>
           </div>
           <div>
-            <span>Advertising Cost</span>
+            <span>광고비</span>
             <strong>0원은 의미가 두 가지</strong>
             <small>실제 광고비 없음과 아직 주문단위 미귀속을 현재 데이터만으로 구분하지 않습니다.</small>
           </div>
           <div>
-            <span>Profit Scope</span>
+            <span>수익 계산 범위</span>
             <strong>기록된 비용 기준</strong>
             <small>원장에 실제로 연결된 비용만 차감하며, 누락 가능성은 별도 경고로 노출합니다.</small>
           </div>
           <div>
-            <span>Negative Priority</span>
+            <span>적자 우선 점검</span>
             <strong>{m.negative_lines}건 적자</strong>
             <small>비용 완전성 확인 후 적자 원장을 우선 점검합니다.</small>
           </div>
@@ -190,7 +191,7 @@ export default async function SettlementPage({
       <section className="panel settlementCostPanel">
         <div className="panelHead">
           <div>
-            <span className="eyebrow">RECORDED COST BREAKDOWN</span>
+            <span className="eyebrow">기록된 비용 구성</span>
             <h2>비용 구성</h2>
           </div>
           <span className="muted">광고비 귀속 원장 {m.ad_attributed_lines}건</span>
@@ -222,10 +223,10 @@ export default async function SettlementPage({
           </select>
           <select name="status" defaultValue={query.status}>
             <option value="">전체 정산상태</option>
-            <option value="settled">settled</option>
-            <option value="provisional">provisional</option>
-            <option value="estimated">estimated</option>
-            <option value="adjusted">adjusted</option>
+            <option value="settled">정산 완료</option>
+            <option value="provisional">잠정</option>
+            <option value="estimated">추정</option>
+            <option value="adjusted">조정됨</option>
           </select>
           <select name="completeness" defaultValue={query.completeness}>
             <option value="">전체 비용완전성</option>
@@ -257,7 +258,7 @@ export default async function SettlementPage({
       <section className="panel tablePanel settlementWorkspaceTable">
         <div className="panelHead">
           <div>
-            <span className="eyebrow">ORDER ITEM P&amp;L LEDGER</span>
+            <span className="eyebrow">주문 품목 손익 원장</span>
             <h2>실순이익 운영 원장</h2>
           </div>
           <div className="tableHeadMeta">
@@ -326,21 +327,21 @@ export default async function SettlementPage({
                   <td>{pct(row.margin_rate)}</td>
                   <td>
                     <span className={row.core_cost_complete ? "statePill" : "riskPill"}>
-                      {row.core_cost_complete ? "CORE COMPLETE" : "COST GAP"}
+                      {row.core_cost_complete ? "핵심비용 완전" : "비용 누락"}
                     </span>
                     {row.missing_costs.length ? (
                       <small className="cellSub">
                         누락: {row.missing_costs.map(costLabel).join(", ")}
                       </small>
                     ) : (
-                      <small className="cellSub">{row.profit_confidence}</small>
+                      <small className="cellSub">{koStatus(row.profit_confidence)}</small>
                     )}
                   </td>
                   <td>
                     <span className={row.risk === "OK" ? "statePill" : "riskPill"}>
                       {riskLabel(row.risk)}
                     </span>
-                    <small className="cellSub">{row.status}</small>
+                    <small className="cellSub">{koStatus(row.status)}</small>
                   </td>
                 </tr>
               ))}

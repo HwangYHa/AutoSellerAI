@@ -358,16 +358,16 @@ export function WorkflowVisualBuilder({
 
   const builderIssues = useMemo(() => {
     const issues: string[] = [];
-    if (!name.trim()) issues.push("Workflow 이름이 필요합니다.");
-    if (!triggerType) issues.push("WHEN Trigger를 선택해주세요.");
+    if (!name.trim()) issues.push("워크플로우 이름이 필요합니다.");
+    if (!triggerType) issues.push("WHEN 트리거를 선택해주세요.");
 
     for (const row of conditions) {
       const fact = factByField[row.field];
       if (!fact) {
-        issues.push("Trigger에 없는 IF field가 있습니다.");
+        issues.push("트리거에 없는 IF 필드가 있습니다.");
         continue;
       }
-      if (!row.op) issues.push("IF operator가 필요합니다.");
+      if (!row.op) issues.push("IF 연산자가 필요합니다.");
       if (!UNARY_OPS.has(row.op) && !row.value.trim()) {
         issues.push(fact.label + " 조건의 비교값이 필요합니다.");
       }
@@ -384,11 +384,11 @@ export function WorkflowVisualBuilder({
 
     for (const row of actions) {
       if (!row.code) {
-        issues.push("THEN 액션을 선택해주세요.");
+        issues.push("THEN 작업을 선택해주세요.");
         continue;
       }
       if (row.kind === "task" && riskMode !== "auto_safe") {
-        issues.push("안전 Task 자동실행은 Risk Mode를 auto_safe로 설정해야 합니다.");
+        issues.push("안전 작업 자동 실행은 위험 모드를 '안전 작업 자동 실행'으로 설정해야 합니다.");
       }
       if (row.kind === "proposal") {
         const spec = catalog.proposal_actions.find(
@@ -408,7 +408,7 @@ export function WorkflowVisualBuilder({
               spec!.label +
                 "의 " +
                 field.label +
-                " fact binding이 현재 Trigger에 없습니다.",
+                " 데이터 바인딩이 현재 트리거에 없습니다.",
             );
           }
         }
@@ -431,14 +431,14 @@ export function WorkflowVisualBuilder({
       <section className="panel workflowBuilder">
         <div className="panelHead">
           <div>
-            <span className="eyebrow">VISUAL WORKFLOW BUILDER</span>
-            <h2>{ruleId ? "Workflow 편집" : "새 Workflow 만들기"}</h2>
+            <span className="eyebrow">시각적 워크플로우 빌더</span>
+            <h2>{ruleId ? "워크플로우 편집" : "새 워크플로우 만들기"}</h2>
           </div>
           <div className="workflowBuilderHeadActions">
             {ruleId ? (
-              <span className="statePill">Rule #{ruleId}</span>
+              <span className="statePill">규칙 #{ruleId}</span>
             ) : (
-              <span className="statePill">NEW</span>
+              <span className="statePill">신규</span>
             )}
             <button className="ghostButton" type="button" onClick={reset}>
               새로 만들기
@@ -462,7 +462,7 @@ export function WorkflowVisualBuilder({
 
           <div className="workflowMetaGrid">
             <label>
-              <span>Workflow 이름</span>
+              <span>워크플로우 이름</span>
               <input
                 name="name"
                 required
@@ -472,7 +472,7 @@ export function WorkflowVisualBuilder({
               />
             </label>
             <label>
-              <span>Priority</span>
+              <span>우선순위</span>
               <input
                 name="priority"
                 type="number"
@@ -483,7 +483,7 @@ export function WorkflowVisualBuilder({
               />
             </label>
             <label>
-              <span>Risk Mode</span>
+              <span>위험 모드</span>
               <select
                 name="risk_mode"
                 value={riskMode}
@@ -510,7 +510,7 @@ export function WorkflowVisualBuilder({
                 className={enabled ? "statePill" : "riskPill"}
                 onClick={() => setEnabled((value) => !value)}
               >
-                {enabled ? "ENABLED" : "DISABLED"}
+                {enabled ? "활성" : "비활성"}
               </button>
             </label>
           </div>
@@ -529,7 +529,7 @@ export function WorkflowVisualBuilder({
             <article className="workflowNode whenNode">
               <div className="workflowNodeNo">1</div>
               <div>
-                <span className="eyebrow">WHEN · EVENT</span>
+                <span className="eyebrow">WHEN · 이벤트</span>
                 <h3>무슨 일이 발생하면?</h3>
                 <select
                   name="trigger_type"
@@ -564,7 +564,7 @@ export function WorkflowVisualBuilder({
             <article className="workflowNode ifNode">
               <div className="workflowNodeNo">2</div>
               <div>
-                <span className="eyebrow">IF · CONDITIONS</span>
+                <span className="eyebrow">IF · 조건</span>
                 <h3>어떤 조건일 때?</h3>
                 <div className="workflowConditionList">
                   {conditions.map((row, index) => {
@@ -578,7 +578,7 @@ export function WorkflowVisualBuilder({
                     return (
                       <div className="workflowConditionRow" key={row.id}>
                         <span className="workflowAnd">
-                          {index === 0 ? "IF" : "AND"}
+                          {index === 0 ? "IF" : "그리고"}
                         </span>
                         <select
                           value={row.field}
@@ -694,7 +694,7 @@ export function WorkflowVisualBuilder({
             <article className="workflowNode thenNode">
               <div className="workflowNodeNo">3</div>
               <div>
-                <span className="eyebrow">THEN · ACTIONS</span>
+                <span className="eyebrow">THEN · 작업</span>
                 <h3>무엇을 할까?</h3>
                 <div className="workflowActionList">
                   {actions.map((row, index) => {
@@ -1037,14 +1037,14 @@ export function WorkflowVisualBuilder({
                     type="button"
                     onClick={addProposal}
                   >
-                    + 승인 Proposal
+                    + 승인 제안
                   </button>
                   <button
                     className="ghostButton"
                     type="button"
                     onClick={addTask}
                   >
-                    + 안전 Task
+                    + 안전 작업
                   </button>
                 </div>
               </div>
@@ -1055,7 +1055,7 @@ export function WorkflowVisualBuilder({
             <article className="workflowNode safetyNode">
               <div className="workflowNodeNo">4</div>
               <div>
-                <span className="eyebrow">SAFETY GATE</span>
+                <span className="eyebrow">안전 게이트</span>
                 <h3>
                   {catalog.risk_modes.find(
                     (row) => row.value === riskMode,
@@ -1069,17 +1069,17 @@ export function WorkflowVisualBuilder({
                 <div className="workflowSafetyRoute">
                   {riskMode === "suggest" ? (
                     <>
-                      <span>Event</span><b>→</b><span>Draft Proposal</span>
+                      <span>이벤트</span><b>→</b><span>초안 제안</span>
                     </>
                   ) : riskMode === "auto_safe" ? (
                     <>
-                      <span>Safe Task</span><b>→</b><span>Queue</span>
-                      <span>External</span><b>→</b><span>Approval</span>
+                      <span>안전 작업</span><b>→</b><span>큐</span>
+                      <span>외부 변경</span><b>→</b><span>승인</span>
                     </>
                   ) : (
                     <>
-                      <span>Proposal</span><b>→</b><span>Approval</span>
-                      <b>→</b><span>Outbox</span><b>→</b><span>Worker</span>
+                      <span>제안</span><b>→</b><span>승인</span>
+                      <b>→</b><span>아웃박스</span><b>→</b><span>워커</span>
                     </>
                   )}
                 </div>
@@ -1103,7 +1103,7 @@ export function WorkflowVisualBuilder({
                 </div>
               ) : (
                 <span className="workflowReady">
-                  ✓ 저장 가능한 Workflow입니다.
+                  ✓ 저장 가능한 워크플로우입니다.
                 </span>
               )}
             </div>
@@ -1112,7 +1112,7 @@ export function WorkflowVisualBuilder({
               type="submit"
               disabled={builderIssues.length > 0}
             >
-              {ruleId ? "Workflow 수정 저장" : "Workflow 저장"}
+              {ruleId ? "워크플로우 수정 저장" : "워크플로우 저장"}
             </button>
           </div>
         </form>
@@ -1121,10 +1121,10 @@ export function WorkflowVisualBuilder({
       <section className="panel workflowRuleLibrary">
         <div className="panelHead">
           <div>
-            <span className="eyebrow">WORKFLOW LIBRARY</span>
-            <h2>Event Workflows</h2>
+            <span className="eyebrow">워크플로우 보관함</span>
+            <h2>이벤트 워크플로우</h2>
           </div>
-          <span className="muted">{data.rules.length} rules · tenant scoped</span>
+          <span className="muted">규칙 {data.rules.length}개 · 테넌트 범위</span>
         </div>
 
         <div className="workflowRuleGrid">
@@ -1147,29 +1147,29 @@ export function WorkflowVisualBuilder({
               </div>
               <div className="workflowMiniFlow">
                 <span>
-                  <small>WHEN</small>
+                  <small>발생</small>
                   {catalog.triggers.find(
                     (item) => item.event_type === row.trigger_type,
                   )?.label ?? row.trigger_type}
                 </span>
                 <b>→</b>
                 <span>
-                  <small>IF</small>
+                  <small>조건</small>
                   {row.conditions.length
-                    ? row.conditions.length + " conditions"
-                    : "always"}
+                    ? row.conditions.length + "개 조건"
+                    : "항상"}
                 </span>
                 <b>→</b>
                 <span>
-                  <small>THEN</small>
+                  <small>작업</small>
                   {row.actions.length
-                    ? row.actions.length + " actions"
-                    : "journal only"}
+                    ? row.actions.length + "개 작업"
+                    : "이력만 기록"}
                 </span>
               </div>
               <div className="workflowRuleStats">
-                <span>Priority {row.priority}</span>
-                <span>Trigger {row.trigger_count}</span>
+                <span>우선순위 {row.priority}</span>
+                <span>실행 {row.trigger_count}회</span>
                 <span>
                   {row.last_triggered_at
                     ? new Date(row.last_triggered_at).toLocaleString("ko-KR")
@@ -1195,14 +1195,14 @@ export function WorkflowVisualBuilder({
                     className={row.enabled ? "statePill" : "riskPill"}
                     type="submit"
                   >
-                    {row.enabled ? "ON" : "OFF"}
+                    {row.enabled ? "켜짐" : "꺼짐"}
                   </button>
                 </form>
               </div>
             </article>
           ))}
           {!data.rules.length ? (
-            <div className="emptyCell">아직 저장된 Workflow가 없습니다.</div>
+            <div className="emptyCell">아직 저장된 워크플로우가 없습니다.</div>
           ) : null}
         </div>
       </section>

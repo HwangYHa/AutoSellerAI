@@ -1,26 +1,27 @@
 import { PageShell } from "@/components/page-shell";
 import { commerceGet, type ReleaseReadiness } from "@/lib/api";
+import { koStatus } from "@/lib/ko-labels";
 
 export default async function ReleasePage() {
   const report = await commerceGet<ReleaseReadiness>("/operations/release-readiness?strict=true");
 
   return (
     <PageShell
-      eyebrow="PRODUCTION READINESS"
+      eyebrow="운영 배포 준비 상태"
       title="출시 준비"
       description="상용 배포 전 인프라·보안·연동·복구·관측성 조건을 자동 점검합니다."
     >
       <section className="panel releaseHero">
         <div>
-          <span className="eyebrow">PROMOTION GATE</span>
+          <span className="eyebrow">배포 승인 게이트</span>
           <h2>
             <span className={report.ready_for_production ? "statePill" : "riskPill"}>
-              {report.ready_for_production ? "READY" : "BLOCKED"}
+              {report.ready_for_production ? "준비됨" : "차단됨"}
             </span>
             <span>{report.environment}</span>
           </h2>
           <p className="muted">
-            Blocker가 1건이라도 있으면 production 승격을 진행하지 않습니다.
+            차단 항목이 1건이라도 있으면 운영 배포를 진행하지 않습니다.
           </p>
         </div>
         <strong className="roadmapPercent">
@@ -29,15 +30,15 @@ export default async function ReleasePage() {
       </section>
 
       <section className="metricGrid" style={{marginTop: 18}}>
-        <article className="metricCard"><span>통과</span><strong>{report.summary.passed}</strong><small>production-safe</small></article>
+        <article className="metricCard"><span>통과</span><strong>{report.summary.passed}</strong><small>운영 배포 가능</small></article>
         <article className="metricCard"><span>경고</span><strong>{report.summary.warnings}</strong><small>권장 개선</small></article>
-        <article className="metricCard"><span>Blocker</span><strong>{report.summary.blockers}</strong><small>배포 차단</small></article>
-        <article className="metricCard"><span>Tenant</span><strong>{report.tenant_id}</strong><small>tenant scoped</small></article>
+        <article className="metricCard"><span>차단</span><strong>{report.summary.blockers}</strong><small>배포 차단</small></article>
+        <article className="metricCard"><span>테넌트</span><strong>{report.tenant_id}</strong><small>테넌트 범위</small></article>
       </section>
 
       <section className="panel tablePanel" style={{marginTop: 18}}>
         <div className="panelHead">
-          <h2>Production Checklist</h2>
+          <h2>운영 배포 점검 목록</h2>
           <span className="muted">읽기 전용 자동 점검</span>
         </div>
         <div className="tableWrap">
@@ -48,12 +49,12 @@ export default async function ReleasePage() {
                 <tr key={row.key}>
                   <td>
                     <span className={row.status === "pass" ? "statePill" : "riskPill"}>
-                      {row.status.toUpperCase()}
+                      {koStatus(row.status)}
                     </span>
                   </td>
                   <td><strong>{row.label}</strong><small className="cellSub mono">{row.key}</small></td>
                   <td>{row.detail}</td>
-                  <td>{row.blocking && row.status === "fail" ? <span className="riskPill">BLOCKER</span> : "—"}</td>
+                  <td>{row.blocking && row.status === "fail" ? <span className="riskPill">차단</span> : "—"}</td>
                   <td>{row.status === "pass" ? "—" : row.remediation}</td>
                 </tr>
               ))}
@@ -64,7 +65,7 @@ export default async function ReleasePage() {
 
       <section className="panel" style={{marginTop: 18}}>
         <div className="panelHead">
-          <div><span className="eyebrow">CLI GATE</span><h2>배포 전 명령</h2></div>
+          <div><span className="eyebrow">명령줄 검증</span><h2>배포 전 검증 명령</h2></div>
         </div>
         <pre className="commandBox">python scripts/production_readiness.py --strict --json</pre>
         <div style={{height: 10}} />

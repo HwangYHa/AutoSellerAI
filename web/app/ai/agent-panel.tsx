@@ -2,13 +2,14 @@
 
 import { useActionState } from "react";
 import { askOperationsAgent, type AgentState } from "./actions";
+import { koField } from "@/lib/ko-labels";
 
 const initialState: AgentState = { result: null, error: "" };
 
 function valueText(value: unknown) {
   if (value === null || value === undefined || value === "") return "—";
   if (typeof value === "number") return new Intl.NumberFormat("ko-KR").format(value);
-  if (typeof value === "boolean") return value ? "true" : "false";
+  if (typeof value === "boolean") return value ? "예" : "아니요";
   if (typeof value === "object") return JSON.stringify(value);
   return String(value);
 }
@@ -22,12 +23,12 @@ export function AgentPanel() {
     <section className="panel agentPanel">
       <div className="panelHead">
         <div>
-          <span className="eyebrow">NATURAL LANGUAGE OPS</span>
-          <h2>운영 Agent에게 물어보기</h2>
+          <span className="eyebrow">자연어 운영</span>
+          <h2>운영 에이전트에게 물어보기</h2>
         </div>
         <div className="agentHeadActions">
           {result?.conversation_id ? (
-            <span className="muted mono">session {result.conversation_id.slice(0, 8)}</span>
+            <span className="muted mono">대화 {result.conversation_id.slice(0, 8)}</span>
           ) : null}
           <a className="ghostButton" href="/ai">새 대화</a>
         </div>
@@ -66,20 +67,20 @@ export function AgentPanel() {
           </div>
 
           <div className="plannerMeta">
-            <span>Planner <strong>{result.planner.provider}</strong></span>
+            <span>계획 엔진 <strong>{result.planner.provider}</strong></span>
             <span>신뢰도 <strong>{Math.round(result.planner.confidence * 100)}%</strong></span>
             <span>문맥 <strong>{result.planner.used_context ? "사용" : "미사용"}</strong></span>
             {result.planner.requested_limit ? (
               <span>요청 개수 <strong>{result.planner.requested_limit}</strong></span>
             ) : null}
             {result.planner.fallback_reason ? (
-              <span className="dangerText">Fallback: {result.planner.fallback_reason}</span>
+              <span className="dangerText">대체 처리: {result.planner.fallback_reason}</span>
             ) : null}
           </div>
 
           {result.proposals.length ? (
             <div className="agentProposalNotice">
-              <strong>승인 필요 Proposal {result.proposals.length}건 생성</strong>
+              <strong>승인 필요 제안 {result.proposals.length}건 생성</strong>
               <span>실제 판매채널 변경은 아직 실행되지 않았습니다.</span>
             </div>
           ) : null}
@@ -88,7 +89,7 @@ export function AgentPanel() {
             <div className="tableWrap agentTable">
               <table>
                 <thead>
-                  <tr>{rowKeys.map((key) => <th key={key}>{key}</th>)}</tr>
+                  <tr>{rowKeys.map((key) => <th key={key}>{koField(key)}</th>)}</tr>
                 </thead>
                 <tbody>
                   {result.rows.slice(0, 20).map((row, index) => (
@@ -104,12 +105,12 @@ export function AgentPanel() {
           {result.history.length ? (
             <div className="agentHistory">
               <div className="drawerSectionHead">
-                <h3>Conversation Context</h3>
-                <span>{result.history.length} recent messages</span>
+                <h3>대화 문맥</h3>
+                <span>최근 메시지 {result.history.length}개</span>
               </div>
               {result.history.map((message, index) => (
                 <div className={`agentHistoryRow ${message.role}`} key={index}>
-                  <span>{message.role === "user" ? "YOU" : "AI"}</span>
+                  <span>{message.role === "user" ? "나" : "AI"}</span>
                   <p>{message.content}</p>
                   <small>{message.intent}</small>
                 </div>

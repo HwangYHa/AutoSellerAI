@@ -38,7 +38,7 @@ export default async function OnboardingPage() {
     {
       key: "marketplace",
       title: "판매채널 연동",
-      detail: `${integrations.metrics.marketplaces_configured}/${integrations.metrics.marketplaces} configured`,
+      detail: `${integrations.metrics.marketplaces_configured}/${integrations.metrics.marketplaces} 설정됨`,
       done: integrations.metrics.marketplaces_configured > 0,
       required: true,
       href: "/integrations",
@@ -46,7 +46,7 @@ export default async function OnboardingPage() {
     {
       key: "supplier",
       title: "공급처 연동",
-      detail: `${integrations.metrics.suppliers_configured}/${integrations.metrics.suppliers} configured`,
+      detail: `${integrations.metrics.suppliers_configured}/${integrations.metrics.suppliers} 설정됨`,
       done: integrations.metrics.suppliers_configured > 0,
       required: true,
       href: "/integrations",
@@ -54,7 +54,7 @@ export default async function OnboardingPage() {
     {
       key: "runtime",
       title: "Runtime 준비",
-      detail: `${runtime.status} · PostgreSQL ${runtime.database.status} · workers ${runtime.rq.worker_count}`,
+      detail: `${runtime.status === "ok" ? "정상" : runtime.status === "degraded" ? "주의" : runtime.status} · PostgreSQL ${runtime.database.status === "ok" ? "정상" : runtime.database.status} · 워커 ${runtime.rq.worker_count}개`,
       done: runtime.ready,
       required: true,
       href: "/operations",
@@ -62,7 +62,7 @@ export default async function OnboardingPage() {
     {
       key: "workflow",
       title: "Workflow 자동화",
-      detail: `${automation.metrics.workflow_rules} rules · ${automation.metrics.enabled_rules} enabled`,
+      detail: `규칙 ${automation.metrics.workflow_rules}개 · 활성 ${automation.metrics.enabled_rules}개`,
       done: automation.metrics.workflow_rules > 0,
       required: false,
       href: "/automation",
@@ -70,7 +70,7 @@ export default async function OnboardingPage() {
     {
       key: "release",
       title: "출시 준비 점검",
-      detail: `${readiness.summary.blockers} blockers · ${readiness.summary.warnings} warnings`,
+      detail: `차단 ${readiness.summary.blockers}건 · 경고 ${readiness.summary.warnings}건`,
       done: readiness.summary.blockers === 0,
       required: false,
       href: "/release",
@@ -83,13 +83,13 @@ export default async function OnboardingPage() {
 
   return (
     <PageShell
-      eyebrow="GETTING STARTED"
+      eyebrow="시작 안내"
       title="시작하기"
       description="계정부터 판매채널·공급처·Runtime·자동화·출시 준비까지 현재 설정 상태를 순서대로 확인합니다."
     >
       <section className="panel onboardingHero">
         <div>
-          <span className="eyebrow">TENANT ONBOARDING</span>
+          <span className="eyebrow">테넌트 온보딩</span>
           <h2>{completed}/{required.length} 필수 단계 완료</h2>
           <p className="muted">필수 설정 완료율 {percent}% · 선택 단계는 운영 방식에 따라 추가하면 됩니다.</p>
         </div>
@@ -119,8 +119,8 @@ export default async function OnboardingPage() {
 
       <section className="panel" style={{marginTop: 18}}>
         <div className="panelHead">
-          <div><span className="eyebrow">SAFE VALIDATION</span><h2>운영 전 검증 명령</h2></div>
-          <span className="muted">실판매 mutation 없음</span>
+          <div><span className="eyebrow">안전 검증</span><h2>운영 전 검증 명령</h2></div>
+          <span className="muted">실판매 변경 없음</span>
         </div>
         <div className="onboardingCommands">
           <div>
@@ -128,11 +128,11 @@ export default async function OnboardingPage() {
             <pre className="commandBox">python scripts/e2e_readonly_smoke.py --base-url http://127.0.0.1:8001</pre>
           </div>
           <div>
-            <strong>판매채널 자격증명 Read-only</strong>
+            <strong>판매채널 자격증명 조회 전용 검사</strong>
             <pre className="commandBox">python scripts/marketplace_credential_readonly_e2e.py --platform all --confirm-live-readonly</pre>
           </div>
           <div>
-            <strong>Production readiness</strong>
+            <strong>운영 준비 상태 확인</strong>
             <pre className="commandBox">python scripts/production_readiness.py --strict --json</pre>
           </div>
         </div>
@@ -140,7 +140,7 @@ export default async function OnboardingPage() {
 
       <section className="panel" style={{marginTop: 18}}>
         <div className="panelHead">
-          <div><span className="eyebrow">LOCAL UPDATE</span><h2>안전한 업데이트</h2></div>
+          <div><span className="eyebrow">로컬 환경 업데이트</span><h2>안전한 업데이트</h2></div>
         </div>
         <pre className="commandBox">{`cd G:\\Dev\\python-workspace\\AutoSellerAI
 git pull origin main

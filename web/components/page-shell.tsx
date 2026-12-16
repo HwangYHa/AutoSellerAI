@@ -20,7 +20,7 @@ export function PageShell({
           <p>{description}</p>
         </div>
         <div className="headerActions">
-          <span className="liveBadge"><span className="statusDot" /> LIVE</span>
+          <span className="liveBadge"><span className="statusDot" /> 실시간</span>
         </div>
       </header>
       {children}

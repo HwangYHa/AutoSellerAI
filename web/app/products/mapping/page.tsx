@@ -35,7 +35,7 @@ const statusMeta: Record<string, { label: string; className: string }> = {
   READY: { label: "발주 준비 완료", className: "statePill" },
   NEEDS_VERIFICATION: { label: "검증 필요", className: "riskPill" },
   NEEDS_SUPPLIER_MAPPING: { label: "공급처 매핑 필요", className: "riskPill" },
-  NO_OFFER: { label: "Offer 없음", className: "riskPill" },
+  NO_OFFER: { label: "오퍼 없음", className: "riskPill" },
 };
 
 export default async function ProductMappingPage({
@@ -67,12 +67,12 @@ export default async function ProductMappingPage({
     ["NEEDS_SUPPLIER_MAPPING", "공급처 매핑 필요"],
     ["NEEDS_VERIFICATION", "검증 필요"],
     ["READY", "발주 준비 완료"],
-    ["NO_OFFER", "Offer 없음"],
+    ["NO_OFFER", "오퍼 없음"],
   ];
 
   return (
     <PageShell
-      eyebrow="PIM · SUPPLIER MAPPING"
+      eyebrow="상품 데이터 · 공급처 매핑"
       title="상품 매핑센터"
       description="판매채널에서 가져온 상품을 실제 도매 공급상품과 분리해 보고, 공급가·재고·MOQ·옵션 검증 상태를 기준으로 자동발주 가능 여부를 판단합니다."
     >
@@ -80,12 +80,12 @@ export default async function ProductMappingPage({
         <div className="metricCard">
           <span>전체 상품</span>
           <strong>{won.format(data.metrics.products)}</strong>
-          <small>현재 검색 기준 Master Product</small>
+          <small>현재 검색 기준 통합 상품</small>
         </div>
         <div className="metricCard">
           <span>공급처 매핑 필요</span>
           <strong>{won.format(data.metrics.needs_supplier_mapping)}</strong>
-          <small>마켓 import placeholder만 존재</small>
+          <small>판매채널 가져오기 정보만 존재</small>
         </div>
         <div className="metricCard">
           <span>검증 필요</span>
@@ -98,7 +98,7 @@ export default async function ProductMappingPage({
           <small>가격·배송비·재고·MOQ·옵션 검증 완료</small>
         </div>
         <div className="metricCard">
-          <span>Offer 없음</span>
+          <span>오퍼 없음</span>
           <strong>{won.format(data.metrics.no_offer)}</strong>
           <small>공급상품 연결 자체가 없음</small>
         </div>
@@ -136,7 +136,7 @@ export default async function ProductMappingPage({
       <section className="panel tablePanel mappingWorkspaceTable">
         <div className="panelHead">
           <div>
-            <span className="eyebrow">SUPPLIER LINEAGE & VERIFICATION</span>
+            <span className="eyebrow">공급처 연계 및 검증</span>
             <h2>공급상품 연결 상태</h2>
           </div>
           <div className="tableHeadMeta">
@@ -188,7 +188,7 @@ export default async function ProductMappingPage({
                       {row.placeholder_suppliers.length ? (
                         <>
                           <strong>{row.placeholder_suppliers.join(", ")}</strong>
-                          <small className="cellSub">판매채널 import 계보 · 발주 공급처 아님</small>
+                          <small className="cellSub">판매채널 가져오기 정보 · 발주 공급처 아님</small>
                         </>
                       ) : (
                         <span className="muted">없음</span>
@@ -198,7 +198,7 @@ export default async function ProductMappingPage({
                       {row.real_suppliers.length ? (
                         <>
                           <strong>{row.real_suppliers.join(", ")}</strong>
-                          <small className="cellSub">{row.real_offer_count}개 실제 Offer</small>
+                          <small className="cellSub">{row.real_offer_count}개 실제 오퍼</small>
                         </>
                       ) : (
                         <span className="dangerText">미연결</span>
@@ -215,7 +215,7 @@ export default async function ProductMappingPage({
                     <td>
                       <span className={meta.className}>{meta.label}</span>
                       <small className="cellSub">
-                        ready offer {row.verified_ready_offer_count}
+                        준비된 오퍼 {row.verified_ready_offer_count}
                       </small>
                     </td>
                     <td className="mappingIssuesCell">
@@ -267,11 +267,11 @@ export default async function ProductMappingPage({
       </section>
 
       <section className="panel mappingSafetyPanel">
-        <span className="eyebrow">SAFETY GATE</span>
-        <h2>판매채널 import 상품은 자동발주 공급처로 간주하지 않습니다.</h2>
+        <span className="eyebrow">안전 게이트</span>
+        <h2>판매채널에서 가져온 상품은 자동발주 공급처로 간주하지 않습니다.</h2>
         <p>
           쿠팡·스마트스토어에서 역수집한 상품 정보에는 실제 도매 공급가·배송비·재고·MOQ가 없을 수 있습니다.
-          AutoSellerAI는 해당 값을 임의로 만들어 발주하지 않고, 실제 SupplierOffer와 검증 레코드가 준비된 경우에만 자동발주 후보로 승격합니다.
+          AutoSellerAI는 해당 값을 임의로 만들어 발주하지 않고, 실제 공급처 오퍼와 검증 정보가 준비된 경우에만 자동발주 후보로 승격합니다.
         </p>
       </section>
     </PageShell>

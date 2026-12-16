@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 
 import type { OrderRow } from "@/lib/api";
+import { koStatus } from "@/lib/ko-labels";
 import { bulkHoldOrders, bulkReleaseOrders } from "./actions";
 
 const won = new Intl.NumberFormat("ko-KR");
@@ -83,7 +84,7 @@ export function OrderWorkspace({
       "발주상태",
       "송장대기",
       "배송보류",
-      "Claim보호",
+      "클레임 보호",
       "예외",
       "주문상태",
       "주문일시",
@@ -180,7 +181,7 @@ export function OrderWorkspace({
           ))}
           <div className="selectionSummary">
             <strong>{selected.size}개 주문 · {selectedItemIds.length}개 품목 선택</strong>
-            <span>배송 보류는 내부 운영 상태만 변경하며 Claim 보호는 해제하지 않습니다.</span>
+            <span>배송 보류는 내부 운영 상태만 변경하며 클레임 보호는 해제하지 않습니다.</span>
           </div>
           <input
             className="bulkReason orderBulkReason"
@@ -212,12 +213,12 @@ export function OrderWorkspace({
       <section className="panel tablePanel orderWorkspaceTable">
         <div className="panelHead">
           <div>
-            <span className="eyebrow">OMS · ORDER OPERATIONS</span>
+            <span className="eyebrow">주문 관리 · 주문 운영</span>
             <h2>주문 운영 원장</h2>
           </div>
           <div className="tableHeadMeta">
             <span>현재 페이지 {items.length}건</span>
-            <span>offset {query.offset}</span>
+            <span>시작 위치 {query.offset}</span>
           </div>
         </div>
 
@@ -240,7 +241,7 @@ export function OrderWorkspace({
                 <th>금액</th>
                 <th>공급처 / 발주</th>
                 <th>송장</th>
-                <th>보류 / Claim</th>
+                <th>보류 / 클레임</th>
                 <th>예외</th>
                 <th>상태</th>
                 <th>주문일시</th>
@@ -301,16 +302,16 @@ export function OrderWorkspace({
                     </td>
                     <td>
                       <span className={row.shipment_hold_count ? "riskPill" : "statePill"}>
-                        Hold {row.shipment_hold_count}
+                        보류 {row.shipment_hold_count}
                       </span>
                       <small className={row.claim_blocked_count ? "cellSub dangerText" : "cellSub"}>
-                        Claim {row.claim_blocked_count}
+                        클레임 {row.claim_blocked_count}
                       </small>
                     </td>
                     <td className={row.exception_count ? "dangerText" : ""}>
                       {row.exception_count}
                     </td>
-                    <td><span className={row.status === "exception" ? "riskPill" : "statePill"}>{row.status}</span></td>
+                    <td><span className={row.status === "exception" ? "riskPill" : "statePill"}>{koStatus(row.status)}</span></td>
                     <td className="mono">{new Date(row.ordered_at).toLocaleString("ko-KR")}</td>
                   </tr>
                 );
