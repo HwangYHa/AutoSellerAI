@@ -93,7 +93,7 @@ export default async function GrowthPage({
               <label><span>판매 연결 채널</span><select name="target_platform"><option value="smartstore">네이버 스마트스토어</option><option value="coupang">쿠팡</option></select></label>
               <label><span>실제 상품 판매 URL</span><input name="destination_url" placeholder="https://..." /></label>
               <label><span>Threads 콘텐츠 각도</span><select name="threads_angle"><option value="problem_solution">문제 해결형</option><option value="experience">경험형</option><option value="question">질문형</option><option value="comparison">비교형</option></select></label>
-              <label><span>말투</span><select name="threads_tone"><option value="zalpa">자연체</option><option value="casual">캐주얼</option><option value="expert">전문형</option></select></label>
+              <label><span>말투</span><select name="threads_tone"><option value="zalpa">자연체</option><option value="casual">캐주얼</option><option value="clean">담백한 판매형</option></select></label>
             </div>
             <label><span>댓글 CTA 키워드</span><input name="cta_keyword" placeholder="비우면 상품 정보에서 자동 생성" /></label>
             <button className="primaryButton" type="submit">통합 성장 캠페인 생성</button>
