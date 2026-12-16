@@ -184,5 +184,6 @@ def test_agent_can_answer_engineering_progress():
         limit=5,
     )
     assert result["intent"] == "roadmap"
-    assert "가중 개발 진행률" in result["answer"]
-    assert result["rows"]
+    assert "가중 개발 진행률은 100.0%" in result["answer"]
+    assert "다음 우선 작업은 없음" in result["answer"]
+    assert result["rows"] == []
