@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { PageShell } from "@/components/page-shell";
 import { commerceGet, type Overview, type RoadmapBoard } from "@/lib/api";
 
@@ -30,6 +32,26 @@ export default async function OverviewPage() {
             <small>{caption}</small>
           </article>
         ))}
+      </section>
+
+      <section className="panel commerceJourneyPanel">
+        <div className="panelHead">
+          <div>
+            <span className="eyebrow">연결형 운영 흐름</span>
+            <h2>소싱부터 실순이익까지 한 상품 흐름으로 이동</h2>
+          </div>
+          <Link className="ghostButton" href="/flow">전체 흐름 보기 →</Link>
+        </div>
+        <div className="relationshipPipeline overviewJourney">
+          <Link href="/sourcing">상품 소싱</Link><i>→</i>
+          <Link href="/products">통합 상품</Link><i>→</i>
+          <Link href="/products/mapping">공급처 매핑</Link><i>→</i>
+          <Link href="/pricing">가격</Link><i>→</i>
+          <Link href="/inventory">재고</Link><i>→</i>
+          <Link href="/orders">주문</Link><i>→</i>
+          <Link href="/fulfillment">발주·배송</Link><i>→</i>
+          <Link href="/settlement">정산·수익</Link>
+        </div>
       </section>
 
       <section className="twoCol">
