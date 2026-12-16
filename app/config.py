@@ -109,9 +109,18 @@ class Settings(BaseSettings):
     supplier_payment_modes_json: str = "{}"
     payment_session_expire_minutes: int = 20
 
-    # 네이버 쇼핑 검색 + 데이터랩
+    # 네이버 검색 / Data Lab / SearchAd
     naver_search_client_id: str = ""
     naver_search_client_secret: str = ""
+
+    # 2026 NAVER API HUB Search Trend / Shopping Insight
+    naver_api_hub_client_id: str = ""
+    naver_api_hub_client_secret: str = ""
+
+    # 네이버 검색광고 API 키워드 도구 (읽기 전용)
+    naver_ad_api_key: str = ""
+    naver_ad_secret_key: str = ""
+    naver_ad_customer_id: str = ""
 
     # Claude AI
     claude_api_key: str = ""
