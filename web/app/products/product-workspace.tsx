@@ -223,6 +223,7 @@ export function ProductWorkspace({
                 <th>판매채널</th>
                 <th>판매 등록</th>
                 <th>상태</th>
+                <th>연결 화면</th>
                 <th>수정</th>
               </tr>
             </thead>
@@ -284,6 +285,14 @@ export function ProductWorkspace({
                       <small className="cellSub">중지 {row.paused_listing_count}개 · 전체 {row.listing_count}개</small>
                     </td>
                     <td><span className="statePill">{koStatus(row.status)}</span></td>
+                    <td>
+                      <div className="relationLinks">
+                        <Link href={"/products/mapping?keyword=" + encodeURIComponent(row.sku || row.name)}>매핑</Link>
+                        <Link href={"/pricing?keyword=" + encodeURIComponent(row.sku || row.name)}>가격</Link>
+                        <Link href={"/inventory?keyword=" + encodeURIComponent(row.sku || row.name)}>재고</Link>
+                        <Link href={"/sourcing?keyword=" + encodeURIComponent(row.name)}>소싱</Link>
+                      </div>
+                    </td>
                     <td className="mono">{new Date(row.updated_at).toLocaleDateString("ko-KR")}</td>
                   </tr>
                 );
