@@ -42,6 +42,7 @@ from app.os.inventory_ops_service import create_inventory_stock_proposals, updat
 from app.os.product_bulk import create_bulk_price_proposals, create_listing_price_proposals
 from app.os.supplier_mapping_read_model import supplier_mapping_board
 from app.os.sourcing_intelligence import import_sourcing_item, provider_status, search_sourcing_intelligence
+from app.os.growth_console import create_growth_workflow, growth_board, plan_growth_workflow
 from app.orchestration.oneclick import get_process_status, get_next_stage, run_safe_oneclick
 from app.os.supplier_mapping_service import link_supplier_candidate, search_supplier_candidates
 from app.os.supplier_verification_service import supplier_offer_verification_board, update_supplier_offer_verification
@@ -214,6 +215,19 @@ class SourcingImportRequest(BaseModel):
 class SafeOneclickRequest(BaseModel):
     sync_marketplaces: bool = True
     refresh_images: bool = True
+
+
+class GrowthWorkflowRequest(BaseModel):
+    os_product_id: int = Field(gt=0)
+    target_platform: str = Field(default="smartstore", max_length=30)
+    destination_url: str = Field(default="", max_length=2000)
+    cta_keyword: str = Field(default="", max_length=100)
+    threads_angle: str = Field(default="problem_solution", max_length=60)
+    threads_tone: str = Field(default="zalpa", max_length=60)
+
+
+class GrowthPlanRequest(BaseModel):
+    force: bool = False
 
 
 class SupplierOfferVerificationRequest(BaseModel):
@@ -443,6 +457,61 @@ def post_operating_flow_run_safe(
         sync_marketplaces=body.sync_marketplaces,
         refresh_images=body.refresh_images,
     )
+
+
+@router.get("/growth")
+def get_growth_board(
+    product_id: int = Query(default=0, ge=0),
+    limit: int = Query(default=100, ge=1, le=200),
+    tid: int = Depends(tenant_id),
+) -> dict[str, Any]:
+    try:
+        return growth_board(
+            tid,
+            os_product_id=product_id or None,
+            limit=limit,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/growth/workflows")
+def post_growth_workflow(
+    body: GrowthWorkflowRequest,
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    _ = actor
+    try:
+        return create_growth_workflow(
+            tid,
+            os_product_id=body.os_product_id,
+            target_platform=body.target_platform,
+            destination_url=body.destination_url,
+            cta_keyword=body.cta_keyword,
+            threads_angle=body.threads_angle,
+            threads_tone=body.threads_tone,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/growth/workflows/{workflow_id}/plan")
+def post_growth_plan(
+    workflow_id: int,
+    body: GrowthPlanRequest,
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    _ = (tid, actor)
+    try:
+        return plan_growth_workflow(workflow_id, force=body.force)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.get("/products")
