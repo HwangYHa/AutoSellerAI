@@ -16,7 +16,7 @@ const stageHref: Record<string, string> = {
   orders: "/orders",
   fulfillment: "/fulfillment",
   settlement: "/settlement",
-  growth: "/automation",
+  growth: "/growth",
 };
 
 export default async function OperatingFlowPage({
