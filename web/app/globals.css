@@ -1647,3 +1647,113 @@ td strong { color: #f1f4f8; }
     flex-direction: column;
   }
 }
+
+
+.settlementTruthPanel,
+.settlementCostPanel {
+  margin-bottom: 14px;
+}
+.settlementTruthGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  padding: 0 18px 18px;
+}
+.settlementTruthGrid > div {
+  padding: 13px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: rgba(255,255,255,.012);
+}
+.settlementTruthGrid span {
+  display: block;
+  color: var(--muted);
+  font-size: 10px;
+  text-transform: uppercase;
+  margin-bottom: 6px;
+}
+.settlementTruthGrid strong {
+  display: block;
+  font-size: 13px;
+}
+.settlementTruthGrid small {
+  display: block;
+  margin-top: 5px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.settlementPlatformGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.settlementPlatformCard {
+  padding: 16px;
+}
+.settlementPlatformHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.settlementPlatformHead h3 {
+  margin: 5px 0 0;
+  font-size: 17px;
+}
+.settlementPlatformFacts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0,1fr));
+  gap: 8px;
+  margin-top: 14px;
+}
+.settlementPlatformFacts > div {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 10px;
+  background: rgba(255,255,255,.01);
+}
+.settlementPlatformFacts span {
+  display: block;
+  color: var(--muted);
+  font-size: 10px;
+  margin-bottom: 5px;
+}
+.settlementPlatformFacts strong {
+  font-size: 13px;
+}
+.settlementToolbar {
+  margin-top: 14px;
+}
+.settlementSearch {
+  grid-template-columns: minmax(300px, 1fr) 150px 150px 170px auto auto;
+}
+.settlementWorkspaceTable table {
+  min-width: 1840px;
+}
+.settlementWorkspaceTable td {
+  vertical-align: top;
+}
+@media (max-width: 1200px) {
+  .settlementTruthGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .settlementSearch {
+    grid-template-columns: minmax(260px, 1fr) 1fr 1fr;
+  }
+  .settlementSearch .primaryButton,
+  .settlementSearch .ghostButton {
+    justify-self: stretch;
+    text-align: center;
+  }
+}
+@media (max-width: 760px) {
+  .settlementTruthGrid,
+  .settlementPlatformGrid,
+  .settlementPlatformFacts {
+    grid-template-columns: 1fr;
+  }
+  .settlementSearch {
+    grid-template-columns: 1fr;
+  }
+}

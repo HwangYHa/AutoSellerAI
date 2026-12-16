@@ -212,8 +212,29 @@ def ai_operations_board(tenant_id: int) -> dict[str, Any]:
         add("warning", "UNKNOWN_STOCK", "재고 미확인", "재고가 확인되지 않은 상품은 자동 품절 판단에서 제외됩니다.", inventory["metrics"]["unknown_stock"])
     if inventory["metrics"]["stale"]:
         add("warning", "STALE_STOCK", "공급처 재고 정보 지연", f"{inventory['freshness_hours']}시간 이상 갱신되지 않은 Offer가 있습니다.", inventory["metrics"]["stale"])
+    if settlement["metrics"]["cost_incomplete_lines"]:
+        add(
+            "warning",
+            "SETTLEMENT_COST_GAPS",
+            "정산 핵심비용 근거 누락",
+            "공급가·배송비·플랫폼 수수료 중 근거가 부족한 P&L 원장을 먼저 보완하세요.",
+            settlement["metrics"]["cost_incomplete_lines"],
+        )
+    if settlement["metrics"]["missing_settlement_items"]:
+        add(
+            "warning",
+            "SETTLEMENT_LEDGER_MISSING",
+            "정산 원장 미생성 주문품목",
+            "취소되지 않은 주문품목 중 아직 P&L 원장이 없는 항목이 있습니다.",
+            settlement["metrics"]["missing_settlement_items"],
+        )
     if settlement["metrics"]["net_profit_krw"] < 0:
-        add("critical", "NEGATIVE_REAL_PROFIT", "실현 손익 적자", "정산 원장 기준 누적 순이익이 음수입니다.")
+        add(
+            "critical",
+            "NEGATIVE_RECORDED_PROFIT",
+            "기록 손익 적자",
+            "현재 원장에 기록된 비용 기준 누적 순이익이 음수입니다. 비용 완전성을 함께 확인하세요.",
+        )
     if failed_tasks:
         add("warning", "FAILED_JOBS", "실패 작업 존재", "실패 또는 orphaned background task를 운영 화면에서 확인하세요.", failed_tasks)
     if outbox_attention:

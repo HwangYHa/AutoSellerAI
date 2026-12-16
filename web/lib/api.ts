@@ -513,16 +513,42 @@ export type SettlementBoard = {
     net_profit_krw: number;
     settled_lines: number;
     provisional_lines: number;
+    core_complete_lines: number;
+    cost_incomplete_lines: number;
+    negative_lines: number;
+    ad_attributed_lines: number;
+    missing_settlement_items: number;
     margin_rate: number;
+    core_complete_rate: number;
   };
+  policy: {
+    profit_scope: string;
+    core_complete_requires: string[];
+    ad_zero_is_ambiguous: boolean;
+    final_profit_claimed: boolean;
+  };
+  platforms: Array<{
+    platform: string;
+    lines: number;
+    gross_revenue_krw: number;
+    total_cost_krw: number;
+    net_profit_krw: number;
+    negative_lines: number;
+    cost_incomplete_lines: number;
+    margin_rate: number;
+  }>;
   items: Array<{
     settlement_line_id: number;
     order_item_id: number;
+    order_id: number;
+    product_id: number | null;
+    sku: string;
     platform: string;
     external_order_id: string;
     external_item_id: string;
     product_name: string;
     quantity: number;
+    order_status: string;
     status: string;
     gross_revenue_krw: number;
     supply_cost_krw: number;
@@ -531,11 +557,31 @@ export type SettlementBoard = {
     ad_cost_krw: number;
     return_cost_krw: number;
     tax_cost_krw: number;
+    total_cost_krw: number;
     net_profit_krw: number;
     margin_rate: number;
+    revenue_known: boolean;
+    supply_cost_known: boolean;
+    shipping_cost_known: boolean;
+    platform_fee_known: boolean;
+    core_cost_complete: boolean;
+    missing_costs: string[];
+    ad_cost_attributed: boolean;
+    ad_cost_status: "ATTRIBUTED" | "ZERO_OR_UNATTRIBUTED";
+    channel_settlement_linked: boolean;
+    supplier_offer_id: number | null;
+    supplier_code: string;
+    fulfillment_status: string;
+    profit_confidence: "LOW" | "PROVISIONAL" | "CORE_COMPLETE";
+    risk: "COST_GAP" | "NEGATIVE" | "PROVISIONAL" | "OK";
     settled_at: string | null;
+    ordered_at: string;
     updated_at: string;
+    profit_scope_note: string;
   }>;
+  count: number;
+  limit: number;
+  offset: number;
 };
 
 

@@ -44,7 +44,7 @@ _PHASES: tuple[dict[str, Any], ...] = (
         "weight": 14,
         "completion": 100,
         "status": "complete",
-        "done": ["canonical product/order", "fulfillment", "inventory", "pricing", "P&L ledger", "order state reconciliation", "tenant-scoped claim lifecycle state machine", "claim hold/release and cancellation reconciliation", "tracking Approval/Outbox/Adapter command pipeline"],
+        "done": ["canonical product/order", "fulfillment", "inventory", "pricing", "P&L ledger", "profit completeness evidence boundary", "order state reconciliation", "tenant-scoped claim lifecycle state machine", "claim hold/release and cancellation reconciliation", "tracking Approval/Outbox/Adapter command pipeline"],
         "remaining": [],
     },
     {
@@ -53,7 +53,7 @@ _PHASES: tuple[dict[str, Any], ...] = (
         "weight": 10,
         "completion": 100,
         "status": "complete",
-        "done": ["overview", "products", "orders", "fulfillment", "inventory", "pricing", "settlement", "operations", "approval execution UX", "workflow run history", "runtime recovery controls", "Dead Letter retry UX", "product/order detail drawers", "tenant-safe bulk shipment hold/release", "supplier mapping and verification workspace", "verified-cost pricing workspace with Preview→Approval", "verified-stock inventory workspace with bulk policy and Preview→Approval", "Streamlit retirement and rollback plan"],
+        "done": ["overview", "products", "orders", "fulfillment", "inventory", "pricing", "settlement", "operations", "approval execution UX", "workflow run history", "runtime recovery controls", "Dead Letter retry UX", "product/order detail drawers", "tenant-safe bulk shipment hold/release", "supplier mapping and verification workspace", "verified-cost pricing workspace with Preview→Approval", "verified-stock inventory workspace with bulk policy and Preview→Approval", "settlement profit workspace with cost completeness and risk filters", "Streamlit retirement and rollback plan"],
         "remaining": [],
     },
     {
