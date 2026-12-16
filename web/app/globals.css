@@ -2302,3 +2302,105 @@ td strong { color: #f1f4f8; }
   .nextStageBox { flex-direction: column; align-items: stretch; }
   .linkedWorkspaceGrid { grid-template-columns: 1fr; }
 }
+
+
+/* Legacy 8501 feature migration: sourcing, social commerce, tool hub */
+.sourcingDecision {
+  margin-top: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 15px;
+  border: 1px solid rgba(121,226,183,.26);
+  border-radius: 11px;
+  background: var(--accent-soft);
+}
+.sourcingDecision span { color: var(--muted); font-size: 11px; }
+.sourcingDecision strong { color: var(--accent); font-size: 16px; }
+.sourcingMeasureTable { margin-top: 18px; }
+.sourcingMeasureTable table { min-width: 1050px; }
+
+.panelHeadActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.socialHero {
+  margin-bottom: 18px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 420px);
+  gap: 24px;
+  align-items: center;
+  background:
+    radial-gradient(circle at 92% 18%, rgba(121,226,183,.10), transparent 34%),
+    linear-gradient(135deg, rgba(51,66,124,.14), rgba(75,30,131,.10));
+}
+.socialHero h2 { margin: 6px 0 9px; }
+.socialHero p { line-height: 1.65; }
+.socialTabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 0 0 18px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.socialTextCell {
+  min-width: 300px;
+  max-width: 680px;
+  white-space: pre-wrap;
+  line-height: 1.6;
+}
+.legacyToolGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin: 18px 0;
+}
+.legacyToolCard {
+  min-height: 190px;
+  padding: 19px;
+  display: grid;
+  grid-template-columns: 44px minmax(0,1fr);
+  gap: 14px;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: linear-gradient(180deg, rgba(255,255,255,.025), rgba(255,255,255,.008));
+  transition: border-color .15s ease, transform .15s ease, background .15s ease;
+}
+.legacyToolCard:hover {
+  transform: translateY(-2px);
+  border-color: rgba(121,226,183,.35);
+  background: linear-gradient(180deg, rgba(121,226,183,.045), rgba(255,255,255,.008));
+}
+.legacyToolIcon {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  font-size: 20px;
+}
+.legacyToolHead {
+  display: flex;
+  gap: 9px;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+.legacyToolHead h2 { margin: 2px 0 0; font-size: 17px; }
+.legacyToolCard p { color: var(--muted); line-height: 1.6; min-height: 62px; }
+.legacyToolCard > div:last-child > strong { color: var(--accent); font-size: 12px; }
+
+@media (max-width: 1100px) {
+  .legacyToolGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .socialHero { grid-template-columns: 1fr; }
+}
+@media (max-width: 680px) {
+  .legacyToolGrid { grid-template-columns: 1fr; }
+  .socialTabs { overflow-x: auto; flex-wrap: nowrap; padding-bottom: 12px; }
+  .socialTabs .statusTab { white-space: nowrap; }
+}
