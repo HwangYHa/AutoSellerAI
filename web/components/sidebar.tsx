@@ -16,14 +16,14 @@ type NavGroup = {
 };
 
 const groups: NavGroup[] = [
-  { icon: "🏠", label: "Overview", href: "/" },
+  { icon: "🏠", label: "개요", href: "/" },
   {
     icon: "📦",
     label: "상품",
     items: [
       { label: "통합 상품", href: "/products" },
       { label: "상품 매핑", href: "/products/mapping" },
-      { label: "가격·마진", href: "/pricing" },
+      { label: "가격 관리", href: "/pricing" },
       { label: "재고", href: "/inventory" },
     ],
   },
@@ -31,9 +31,9 @@ const groups: NavGroup[] = [
     icon: "🛒",
     label: "주문",
     items: [
-      { label: "주문 원장", href: "/orders" },
+      { label: "주문 현황", href: "/orders" },
       { label: "발주·배송", href: "/fulfillment" },
-      { label: "정산·실순이익", href: "/settlement" },
+      { label: "정산·수익", href: "/settlement" },
     ],
   },
   {
@@ -41,8 +41,8 @@ const groups: NavGroup[] = [
     label: "자동화",
     items: [
       { label: "승인 작업함", href: "/approvals" },
-      { label: "Workflow", href: "/automation" },
-      { label: "AI 운영 Agent", href: "/ai" },
+      { label: "워크플로우", href: "/automation" },
+      { label: "AI 운영 에이전트", href: "/ai" },
     ],
   },
   {
@@ -52,7 +52,7 @@ const groups: NavGroup[] = [
       { label: "연동", href: "/integrations" },
       { label: "운영", href: "/operations" },
       { label: "출시 준비", href: "/release" },
-      { label: "계정", href: "/account" },
+      { label: "계정·권한", href: "/account" },
     ],
   },
   { icon: "🧭", label: "시작하기", href: "/onboarding" },
@@ -76,7 +76,7 @@ export function Sidebar() {
         <span className="brandMark">A</span>
         <div>
           <strong>AutoSellerAI</strong>
-          <small>Commerce OS</small>
+          <small>커머스 운영체제</small>
         </div>
       </div>
 
@@ -128,7 +128,7 @@ export function Sidebar() {
 
       <div className="sidebarFoot">
         <span className="statusDot" />
-        Commerce API v4
+        커머스 API v4
       </div>
     </aside>
   );
