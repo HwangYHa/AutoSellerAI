@@ -41,7 +41,7 @@ function riskLabel(value: string) {
 function stockStatusLabel(value: string) {
   if (value === "VERIFIED") return "검증 완료";
   if (value === "UNVERIFIED") return "검증 필요";
-  return "Offer 없음";
+  return "오퍼 없음";
 }
 
 function actionLabel(value: string) {
@@ -271,7 +271,7 @@ export function InventoryWorkspace({
               ))}
               <div className="panelHead">
                 <div>
-                  <span className="eyebrow">STOCK CHANGE PREVIEW</span>
+                  <span className="eyebrow">재고 변경 미리보기</span>
                   <h2>승인 요청 전 재고변경 미리보기</h2>
                 </div>
                 <span className="riskPill">승인 전 외부변경 0건</span>
@@ -286,7 +286,7 @@ export function InventoryWorkspace({
                       <th>안전+예약</th>
                       <th>판매가능 재고</th>
                       <th>제안</th>
-                      <th>채널 Listing</th>
+                      <th>채널 판매 등록</th>
                       <th>근거</th>
                     </tr>
                   </thead>
@@ -313,14 +313,14 @@ export function InventoryWorkspace({
                           </span>
                         </td>
                         <td>
-                          {row.active_listing_count} active
+                          활성 {row.active_listing_count}개
                           <small className="cellSub">
-                            {row.paused_listing_count} paused
+                            중지 {row.paused_listing_count}개
                           </small>
                         </td>
                         <td>
                           <small className="cellSub">
-                            검증 Offer {row.verified_stock_offer_count} / 실제 Offer{" "}
+                            검증 오퍼 {row.verified_stock_offer_count} / 실제 오퍼{" "}
                             {row.real_offer_count}
                           </small>
                           <small className="cellSub">
@@ -334,7 +334,7 @@ export function InventoryWorkspace({
                     {!eligibleRows.length ? (
                       <tr>
                         <td className="emptyCell" colSpan={7}>
-                          선택 항목 중 안전하게 Proposal을 만들 수 있는 상품이 없습니다.
+                          선택 항목 중 안전하게 재고 변경안을 만들 수 있는 상품이 없습니다.
                         </td>
                       </tr>
                     ) : null}
@@ -362,7 +362,7 @@ export function InventoryWorkspace({
       <section className="panel tablePanel inventoryWorkspaceTable">
         <div className="panelHead">
           <div>
-            <span className="eyebrow">VERIFIED STOCK CONTROL</span>
+            <span className="eyebrow">검증 재고 관리</span>
             <h2>통합 재고 원장</h2>
           </div>
           <div className="tableHeadMeta">
@@ -389,7 +389,7 @@ export function InventoryWorkspace({
                 <th>관측재고</th>
                 <th>판매가능</th>
                 <th>안전 / 예약</th>
-                <th>채널 Listing</th>
+                <th>채널 판매 등록</th>
                 <th>자동화</th>
                 <th>위험</th>
                 <th>최근 검증</th>
@@ -428,7 +428,7 @@ export function InventoryWorkspace({
                         {stockStatusLabel(row.stock_status)}
                       </span>
                       <small className="cellSub">
-                        검증 Offer {row.verified_stock_offer_count} / 실제 Offer{" "}
+                        검증 오퍼 {row.verified_stock_offer_count} / 실제 오퍼{" "}
                         {row.real_offer_count}
                       </small>
                       {!row.stock_verified ? (
@@ -463,7 +463,7 @@ export function InventoryWorkspace({
                       </small>
                     </td>
                     <td>
-                      {row.auto_soldout_enabled ? "ON" : "OFF"}
+                      {row.auto_soldout_enabled ? "켜짐" : "꺼짐"}
                       <small className="cellSub">
                         {row.auto_sold_out
                           ? "자동 품절 적용중"
