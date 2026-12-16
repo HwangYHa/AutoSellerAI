@@ -40,15 +40,15 @@ export default async function InventoryPage({
 
   const metrics = [
     ["통합 상품", data.metrics.products, "검색/상태 기준"],
-    ["검증 재고", data.metrics.stock_verified, "실제 공급처 known=true"],
-    ["재고 미확인", data.metrics.unknown_stock, "미검증 또는 Offer 없음"],
+    ["검증 재고", data.metrics.stock_verified, "실제 공급처 검증 완료"],
+    ["재고 미확인", data.metrics.unknown_stock, "미검증 또는 오퍼 없음"],
     ["저재고", data.metrics.low_stock, "안전+예약 기준 이하"],
-    ["Proposal 가능", data.metrics.proposal_eligible, "승인 전 외부변경 0건"],
+    ["재고 변경안 가능", data.metrics.proposal_eligible, "승인 전 외부변경 0건"],
   ];
 
   return (
     <PageShell
-      eyebrow="INVENTORY · STOCK OPERATIONS"
+      eyebrow="재고 · 상품 운영"
       title="재고센터"
       description="검증된 공급처 재고만 사용해 품절·복구 위험을 판단하고, 안전재고 정책과 승인형 재고변경을 운영합니다."
     >
@@ -65,28 +65,28 @@ export default async function InventoryPage({
       <section className="panel inventorySafetyPanel">
         <div className="panelHead">
           <div>
-            <span className="eyebrow">INVENTORY SAFETY POLICY</span>
-            <h2>검증 재고만 사용 · STALE 차단 · 승인필수</h2>
+            <span className="eyebrow">재고 안전 정책</span>
+            <h2>검증 재고만 사용 · 오래된 재고 차단 · 승인 필수</h2>
           </div>
         </div>
         <div className="inventorySafetyGrid">
           <div>
-            <span>Supplier Stock</span>
+            <span>공급처 재고</span>
             <strong>검증 완료값만 사용</strong>
-            <small>OSOfferVerification.stock_known=true인 실제 공급처 Offer만 관측재고로 인정</small>
+            <small>실제 공급처에서 검증 완료된 오퍼만 관측 재고로 인정</small>
           </div>
           <div>
-            <span>Freshness</span>
+            <span>신선도 기준</span>
             <strong>{data.freshness_hours}시간</strong>
-            <small>기준을 넘긴 재고는 STALE로 분류하고 자동 변경 근거에서 제외</small>
+            <small>기준을 넘긴 재고는 오래된 재고로 분류하고 자동 변경 근거에서 제외</small>
           </div>
           <div>
-            <span>Marketplace Mutation</span>
-            <strong>Approval 필수</strong>
-            <small>자동화도 직접 변경하지 않고 Proposal → Approval → Outbox → Worker 경로 사용</small>
+            <span>판매채널 변경</span>
+            <strong>승인 필수</strong>
+            <small>자동화도 직접 변경하지 않고 제안 → 승인 → 아웃박스 → 워커 경로 사용</small>
           </div>
           <div>
-            <span>Multi-option Restore</span>
+            <span>다옵션 재고 복구</span>
             <strong>근거 없으면 차단</strong>
             <small>옵션별 재고 매핑 없이 총재고를 임의 분배하지 않음</small>
           </div>
