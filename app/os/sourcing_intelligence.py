@@ -38,7 +38,7 @@ def _safe_int(value: Any) -> int:
         return int(value)
     text = str(value or "").strip().replace(",", "")
     if text.startswith("<"):
-        text = text[1:]
+        return 0
     try:
         return int(float(text))
     except (TypeError, ValueError):
