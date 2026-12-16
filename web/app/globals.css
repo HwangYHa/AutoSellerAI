@@ -2206,3 +2206,101 @@ td strong { color: #f1f4f8; }
     justify-self: start;
   }
 }
+
+
+/* Connected Commerce Hub / legacy Streamlit UX migration */
+.sourcingHero {
+  border: 1px solid rgba(139, 92, 246, .35);
+  background:
+    radial-gradient(circle at 85% 20%, rgba(121, 226, 183, .16), transparent 28%),
+    linear-gradient(135deg, rgba(20, 27, 58, .96), rgba(86, 37, 190, .78));
+  border-radius: 18px;
+  padding: 28px;
+  margin-bottom: 18px;
+}
+.sourcingHero h2 { margin: 8px 0 10px; font-size: 25px; }
+.sourcingHero p { color: #c2cce0; line-height: 1.7; max-width: 1000px; }
+.sourcingHeroFlow, .relationshipPipeline {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 18px;
+}
+.sourcingHeroFlow span, .relationshipPipeline a {
+  border: 1px solid rgba(121,226,183,.28);
+  background: rgba(121,226,183,.08);
+  padding: 8px 11px; border-radius: 9px; font-size: 12px;
+}
+.sourcingHeroFlow i, .relationshipPipeline i { color: var(--muted); font-style: normal; }
+.sourcingMetricGrid { margin-top: 0; }
+.sourcingSearchForm {
+  display: grid; grid-template-columns: 2fr 1.2fr 1fr 1fr auto auto; gap: 10px; align-items: end;
+}
+.sourcingSearchForm label { display: grid; gap: 6px; color: var(--muted); font-size: 11px; }
+.sourcingSearchForm input, .sourcingSearchForm select {
+  width: 100%; border: 1px solid var(--line); background: #0c1118; color: var(--text);
+  border-radius: 9px; padding: 10px 11px; font: inherit;
+}
+.sourcingSearchForm .primaryButton, .sourcingSearchForm .ghostButton { align-self: end; }
+.signalFacts { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 9px; }
+.signalFacts > div {
+  border: 1px solid var(--line); border-radius: 11px; padding: 12px; background: rgba(255,255,255,.012);
+}
+.signalFacts span { display:block; color:var(--muted); font-size:11px; }
+.signalFacts strong { display:block; margin-top:6px; font-size:20px; }
+.trendBars {
+  height: 150px; display:flex; align-items:flex-end; gap:7px; padding:18px 4px 0; border-bottom:1px solid var(--line);
+}
+.trendBarItem { flex:1; height:100%; display:flex; flex-direction:column; justify-content:flex-end; align-items:center; gap:6px; min-width:18px; }
+.trendBarItem > span { width:100%; max-width:28px; min-height:4px; border-radius:5px 5px 0 0; background:linear-gradient(180deg,#8b5cf6,var(--accent)); }
+.trendBarItem small { color:var(--muted); font-size:9px; }
+.relatedKeywordList { display:grid; grid-template-columns:1fr 1fr; gap:7px; margin-top:14px; }
+.relatedKeywordList a { display:flex; justify-content:space-between; gap:10px; padding:9px 10px; border:1px solid var(--line); border-radius:9px; }
+.relatedKeywordList a:hover { border-color:rgba(121,226,183,.45); }
+.neutralPill { display:inline-flex; padding:5px 9px; border-radius:999px; font-size:11px; color:#c6d0df; background:rgba(148,163,184,.10); border:1px solid rgba(148,163,184,.18); }
+.inlineLink { display:inline-block; margin-top:5px; color:var(--accent); font-size:11px; }
+.inlineImportForm { margin:0; }
+.inlineImportForm .primaryButton { white-space:nowrap; }
+.sourcingEmpty { margin-top:18px; }
+.sourcingEmpty h2 { margin-top:0; }
+
+.flowHero { margin-bottom:18px; }
+.flowHeroHead { display:flex; justify-content:space-between; gap:20px; align-items:flex-start; margin-bottom:16px; }
+.flowHeroHead h2 { margin:5px 0 8px; }
+.flowHeroHead p { color:var(--muted); margin:0; }
+.flowHeroHead > strong { font-size:42px; color:var(--accent); }
+.flowMetrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin-top:16px; }
+.flowMetrics > div { border:1px solid var(--line); border-radius:10px; padding:12px; }
+.flowMetrics span { display:block; color:var(--muted); font-size:11px; }
+.flowMetrics strong { display:block; margin-top:5px; font-size:20px; }
+.safeOneClick { display:flex; justify-content:space-between; gap:20px; align-items:center; margin-bottom:18px; }
+.safeOneClick h2 { margin:5px 0 7px; }
+.safeOneClick p { color:var(--muted); margin:0; max-width:860px; }
+.flowStageGrid { display:grid; gap:10px; }
+.flowStageCard { display:grid; grid-template-columns:56px minmax(0,1fr) auto; gap:16px; align-items:center; padding:18px 20px; }
+.flowStageDone { border-color:rgba(121,226,183,.24); }
+.flowStageNumber { font-size:24px; font-weight:900; color:#58677b; }
+.flowStageDone .flowStageNumber { color:var(--accent); }
+.flowStageTitle { display:flex; align-items:center; gap:10px; }
+.flowStageTitle h3 { margin:0; }
+.flowStageBody p { color:var(--muted); margin:7px 0 10px; line-height:1.55; }
+.flowStageTags { display:flex; flex-wrap:wrap; gap:6px; }
+.flowStageTags span { color:#9eabba; border:1px solid var(--line); border-radius:999px; padding:4px 7px; font-size:10px; }
+.flowRelationSection { margin-top:18px; }
+.linkButton { display:inline-flex; margin-top:14px; }
+.relationshipPipeline { line-height:1.8; }
+.overviewJourney { margin-top:0; }
+.commerceJourneyPanel { margin-bottom:18px; }
+.relationLinks { display:flex; flex-wrap:wrap; gap:5px; min-width:150px; }
+.relationLinks a { border:1px solid var(--line); border-radius:7px; padding:4px 6px; font-size:10px; color:#aeb8c5; }
+.relationLinks a:hover { color:var(--accent); border-color:rgba(121,226,183,.35); }
+
+@media (max-width: 1100px) {
+  .sourcingSearchForm { grid-template-columns:1fr 1fr 1fr; }
+  .flowMetrics { grid-template-columns:1fr 1fr; }
+}
+@media (max-width: 760px) {
+  .sourcingSearchForm { grid-template-columns:1fr; }
+  .signalFacts, .relatedKeywordList { grid-template-columns:1fr; }
+  .safeOneClick { flex-direction:column; align-items:stretch; }
+  .flowStageCard { grid-template-columns:42px 1fr; }
+  .flowStageCard > .ghostButton { grid-column:2; justify-self:start; }
+  .flowHeroHead { flex-direction:column; }
+}
