@@ -640,6 +640,56 @@ export type AutomationBoard = {
   }>;
 };
 
+export type WorkflowCatalog = {
+  triggers: Array<{
+    event_type: string;
+    label: string;
+    group: string;
+    description: string;
+    facts: Array<{
+      field: string;
+      label: string;
+      type: "string" | "number" | "boolean" | "datetime";
+    }>;
+  }>;
+  condition_operators: Array<{
+    value: string;
+    label: string;
+    types: string[];
+  }>;
+  risk_modes: Array<{
+    value: "suggest" | "approval" | "auto_safe";
+    label: string;
+    description: string;
+  }>;
+  proposal_actions: Array<{
+    action_type: string;
+    label: string;
+    description: string;
+    risk_level: string;
+    payload_fields: Array<{
+      name: string;
+      label: string;
+      type: "string" | "number" | "boolean";
+      required: boolean;
+    }>;
+  }>;
+  safe_tasks: Array<{
+    task_type: string;
+    label: string;
+    description: string;
+    params: Array<{
+      name: string;
+      label: string;
+      type: "string" | "number" | "boolean";
+      default?: string | number | boolean;
+      min?: number;
+    }>;
+  }>;
+  binding_syntax: string;
+  dangerous_tasks_hidden: string[];
+};
+
 export type IntegrationBoard = {
   metrics: {
     marketplaces: number;
