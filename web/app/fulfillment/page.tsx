@@ -1,5 +1,6 @@
 import { PageShell } from "@/components/page-shell";
 import { commerceGet, type FulfillmentBoard } from "@/lib/api";
+import { koStatus } from "@/lib/ko-labels";
 import { bulkHoldShipment, bulkReleaseShipment } from "./actions";
 
 const won = new Intl.NumberFormat("ko-KR");
@@ -17,7 +18,7 @@ export default async function FulfillmentPage() {
 
   return (
     <PageShell
-      eyebrow="PROCUREMENT · FULFILLMENT"
+      eyebrow="발주 · 배송 운영"
       title="발주·배송"
       description="고객 주문 → 공급처 발주 → 송장 → 판매채널 출고 상태를 한 흐름으로 추적합니다."
     >
@@ -34,9 +35,9 @@ export default async function FulfillmentPage() {
       <form action={bulkHoldShipment}>
         <section className="bulkBar panel">
           <div className="bulkHint">
-            <strong>Bulk Shipment Control</strong>
+            <strong>일괄 배송 보류 관리</strong>
             <span>선택한 주문품목의 내부 배송 보류만 변경합니다. 판매채널 API는 호출하지 않습니다.</span>
-            <small>활성 Claim이 걸린 품목은 일괄 “보류 해제”로 풀 수 없습니다.</small>
+            <small>활성 클레임이 걸린 품목은 일괄 “보류 해제”로 풀 수 없습니다.</small>
           </div>
           <input
             className="bulkReason"
@@ -52,8 +53,8 @@ export default async function FulfillmentPage() {
 
         <section className="panel tablePanel">
           <div className="panelHead">
-            <h2>Fulfillment Pipeline</h2>
-            <span className="muted">공급처 주문·송장 상태 원장 · 최대 300건 Bulk 선택</span>
+            <h2>발주·배송 처리 현황</h2>
+            <span className="muted">공급처 주문·송장 상태 원장 · 최대 300건 일괄 선택</span>
           </div>
           <div className="tableWrap">
             <table>
@@ -85,7 +86,7 @@ export default async function FulfillmentPage() {
                     <td>₩{won.format(row.sale_amount_krw)}</td>
                     <td>{row.supplier_code || "미선택"}</td>
                     <td>{row.cost_amount_krw ? `₩${won.format(row.cost_amount_krw)}` : "—"}</td>
-                    <td><span className="statePill">{row.fulfillment_status || row.item_status}</span></td>
+                    <td><span className="statePill">{koStatus(row.fulfillment_status || row.item_status)}</span></td>
                     <td>
                       {row.tracking_number ? (
                         <>
