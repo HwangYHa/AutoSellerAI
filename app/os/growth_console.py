@@ -67,8 +67,14 @@ def growth_board(
             })
 
     profit = profit_dashboard(limit=200)
+    profit_items = list(profit.get("items", []))
+    if legacy_product_id is not None:
+        profit_items = [
+            item for item in profit_items
+            if int(item.get("product_id") or 0) == int(legacy_product_id)
+        ]
     campaign_profit: dict[str, dict[str, Any]] = {}
-    for item in profit.get("items", []):
+    for item in profit_items:
         key = str(item.get("campaign_key") or "")
         if not key:
             continue
@@ -103,10 +109,10 @@ def growth_board(
             "attributed_revenue": sum(float((x.get("performance") or {}).get("attributed_revenue") or 0) for x in states),
         },
         "profit": {
-            "total_net_profit": float(profit.get("total_net_profit") or 0),
-            "total_revenue": float(profit.get("total_revenue") or 0),
-            "total_clicks": int(profit.get("total_clicks") or 0),
-            "total_orders": int(profit.get("total_orders") or 0),
+            "total_net_profit": sum(float(item.get("net_profit") or 0) for item in profit_items),
+            "total_revenue": sum(float(item.get("revenue") or 0) for item in profit_items),
+            "total_clicks": sum(int(item.get("clicks") or 0) for item in profit_items),
+            "total_orders": sum(int(item.get("orders") or 0) for item in profit_items),
         },
         "workflows": states,
     }
