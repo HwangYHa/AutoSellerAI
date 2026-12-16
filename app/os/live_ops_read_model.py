@@ -189,7 +189,7 @@ def pricing_board(
         if product_id_set:
             offer_rows = (
                 db.query(OSSupplierOffer, OSOfferVerification, OSSupplier)
-                .join(
+                .outerjoin(
                     OSOfferVerification,
                     OSOfferVerification.offer_id == OSSupplierOffer.id,
                 )
@@ -216,7 +216,8 @@ def pricing_board(
                 continue
             real_offer_counts[pid] = real_offer_counts.get(pid, 0) + 1
             if not (
-                bool(verification.price_known)
+                verification is not None
+                and bool(verification.price_known)
                 and bool(verification.shipping_fee_known)
                 and int(offer.supply_price_krw or 0) > 0
             ):
