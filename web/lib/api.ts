@@ -1089,3 +1089,144 @@ export type OrderDetail = {
   }>;
 };
 
+
+
+export type SourcingProviderStatus = {
+  naver_datalab: {
+    configured: boolean;
+    provider: string;
+    metric: string;
+  };
+  naver_searchads: {
+    configured: boolean;
+    provider: string;
+    metric: string;
+  };
+  suppliers: Array<{
+    supplier_id: string;
+    display_name: string;
+    available: boolean;
+  }>;
+  suppliers_configured: number;
+};
+
+export type SourcingSearchResult = {
+  ok: boolean;
+  keyword: string;
+  providers: SourcingProviderStatus;
+  datalab: {
+    available: boolean;
+    configured: boolean;
+    source: string;
+    reason?: string;
+    start_date?: string;
+    end_date?: string;
+    time_unit?: string;
+    peak?: number;
+    latest?: number;
+    recent_average?: number;
+    momentum?: number;
+    series: Array<{ period: string; ratio: number }>;
+  };
+  keyword_tool: {
+    available: boolean;
+    configured: boolean;
+    source: string;
+    reason?: string;
+    monthly_pc: number;
+    monthly_mobile: number;
+    monthly_total: number;
+    competition?: string;
+    related: Array<{
+      keyword: string;
+      monthly_pc: number;
+      monthly_mobile: number;
+      monthly_total: number;
+      competition: string;
+      monthly_avg_pc_clicks: number;
+      monthly_avg_mobile_clicks: number;
+    }>;
+  };
+  score: {
+    score: number;
+    volume_score: number;
+    trend_score: number;
+    momentum_score: number;
+    supply_score: number;
+    method: string;
+  };
+  items: Array<{
+    supplier_id: string;
+    supplier_name: string;
+    source_id: string;
+    source_url: string;
+    name: string;
+    supply_price: number;
+    shipping_fee: number;
+    stock: number;
+    moq: number;
+    lead_time_days: number;
+    category: string;
+    brand: string;
+    origin: string;
+    image_url: string;
+    image_count: number;
+    detail_image_count: number;
+    suggested_sale_price: number;
+    sourcing_score: number;
+  }>;
+  count: number;
+  measurement_note: {
+    datalab: string;
+    keyword_tool: string;
+    purpose: string;
+  };
+  marketplace_mutations_performed: number;
+  supplier_mutations_performed: number;
+};
+
+export type SourcingImportResult = {
+  status: string;
+  os_product_id?: number;
+  os_status?: string;
+  name?: string;
+  sku?: string;
+  error?: string;
+};
+
+export type OperatingFlow = {
+  progress: number;
+  completed_required: number;
+  required_total: number;
+  connections: {
+    ready: boolean;
+    checks: Record<string, boolean>;
+    sales_ready?: boolean;
+    supplier_ready?: boolean;
+    error?: string;
+  };
+  counts: Record<string, number>;
+  stages: Array<{
+    order: number;
+    key: string;
+    title: string;
+    description: string;
+    page: string;
+    optional: boolean;
+    safe_auto: boolean;
+    approval_required: boolean;
+    done: boolean;
+    state: string;
+  }>;
+  next_stage: null | {
+    order: number;
+    key: string;
+    title: string;
+    description: string;
+    optional: boolean;
+    safe_auto: boolean;
+    approval_required: boolean;
+    done?: boolean;
+    state?: string;
+  };
+};
