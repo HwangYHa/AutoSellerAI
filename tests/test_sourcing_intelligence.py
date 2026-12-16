@@ -112,5 +112,5 @@ def test_sourcing_intelligence_operates_without_naver_credentials(monkeypatch):
 
 def test_searchad_count_parser_handles_less_than_ten_marker():
     assert sourcing._safe_int("< 10") == 0
-    assert sourcing._safe_int("<10") == 10
+    assert sourcing._safe_int("<10") == 0
     assert sourcing._safe_int("1,230") == 1230
