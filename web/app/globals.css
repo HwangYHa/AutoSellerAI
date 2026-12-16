@@ -1289,3 +1289,133 @@ td strong { color: #f1f4f8; }
     flex-direction: column;
   }
 }
+
+
+.supplierVerificationPanel {
+  margin-bottom: 14px;
+}
+.supplierVerificationList {
+  display: grid;
+  gap: 14px;
+  padding: 0 18px 18px;
+}
+.supplierVerificationCard {
+  display: grid;
+  gap: 16px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: rgba(255,255,255,.012);
+}
+.verificationCardHead {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: flex-start;
+}
+.verificationCardHead > div:first-child {
+  display: grid;
+  gap: 4px;
+}
+.verificationReadyState {
+  display: grid;
+  justify-items: end;
+  gap: 5px;
+}
+.verificationReadyState small {
+  color: var(--muted);
+  font-size: 10px;
+}
+.verificationFieldGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.verificationField {
+  display: grid;
+  gap: 7px;
+  padding: 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #0c1118;
+}
+.verificationField > span:first-child,
+.verificationEvidenceGrid label > span {
+  color: #aab5c2;
+  font-size: 11px;
+  font-weight: 700;
+}
+.verificationField input[type="number"],
+.verificationEvidenceGrid select,
+.verificationEvidenceGrid textarea {
+  width: 100%;
+  border: 1px solid #26313d;
+  border-radius: 8px;
+  background: #090e14;
+  color: var(--text);
+  padding: 9px 10px;
+  font: inherit;
+}
+.verificationCheck {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  color: var(--muted);
+  font-size: 10px;
+}
+.verificationFlags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px 14px;
+}
+.verificationFlags label {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  color: #b4beca;
+  font-size: 11px;
+}
+.verificationEvidenceGrid {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: 10px;
+}
+.verificationEvidenceGrid label {
+  display: grid;
+  gap: 7px;
+}
+.verificationEvidenceGrid textarea {
+  min-height: 74px;
+  resize: vertical;
+}
+.verificationFooter {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  padding-top: 3px;
+}
+.verificationChecklist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+@media (max-width: 1100px) {
+  .verificationFieldGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 760px) {
+  .verificationCardHead,
+  .verificationFooter {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .verificationReadyState {
+    justify-items: start;
+  }
+  .verificationFieldGrid,
+  .verificationEvidenceGrid {
+    grid-template-columns: 1fr;
+  }
+}
