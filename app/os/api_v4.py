@@ -42,6 +42,7 @@ from app.os.inventory_ops_service import create_inventory_stock_proposals, updat
 from app.os.product_bulk import create_bulk_price_proposals, create_listing_price_proposals
 from app.os.supplier_mapping_read_model import supplier_mapping_board
 from app.os.sourcing_intelligence import import_sourcing_item, provider_status, search_sourcing_intelligence
+from app.os.social_console import save_social_rule, social_console_board
 from app.os.growth_console import create_growth_workflow, growth_board, plan_growth_workflow
 from app.orchestration.oneclick import get_process_status, get_next_stage, run_safe_oneclick
 from app.os.supplier_mapping_service import link_supplier_candidate, search_supplier_candidates
@@ -228,6 +229,13 @@ class GrowthWorkflowRequest(BaseModel):
 
 class GrowthPlanRequest(BaseModel):
     force: bool = False
+
+
+class SocialRuleRequest(BaseModel):
+    keyword: str = Field(min_length=1, max_length=100)
+    reply_template: str = Field(min_length=1, max_length=450)
+    priority: int = Field(default=100, ge=0, le=9999)
+    enabled: bool = True
 
 
 class SupplierOfferVerificationRequest(BaseModel):
@@ -510,6 +518,33 @@ def post_growth_plan(
         return plan_growth_workflow(workflow_id, force=body.force)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/social")
+def get_social_console(
+    limit: int = Query(default=100, ge=10, le=300),
+    tid: int = Depends(tenant_id),
+) -> dict[str, Any]:
+    _ = tid
+    return social_console_board(limit=limit)
+
+
+@router.post("/social/rules")
+def post_social_rule(
+    body: SocialRuleRequest,
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    _ = (tid, actor)
+    try:
+        return save_social_rule(
+            keyword=body.keyword,
+            reply_template=body.reply_template,
+            priority=body.priority,
+            enabled=body.enabled,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
