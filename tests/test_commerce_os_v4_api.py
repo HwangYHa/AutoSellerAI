@@ -227,9 +227,9 @@ def test_v4_roadmap_and_agent_query_contracts():
     roadmap = client.get("/api/v4/roadmap")
     assert roadmap.status_code == 200
     rbody = roadmap.json()
-    assert 0 < float(rbody["overall_percent"]) <= 100
-    assert rbody["phase_count"] == len(rbody["phases"])
-    assert rbody["next_tasks"]
+    assert float(rbody["overall_percent"]) == 100.0
+    assert rbody["completed_phases"] == rbody["phase_count"] == len(rbody["phases"])
+    assert rbody["next_tasks"] == []
 
     agent = client.post(
         "/api/v4/ai/agent/query",

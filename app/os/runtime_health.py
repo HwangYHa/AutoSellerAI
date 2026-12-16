@@ -128,9 +128,11 @@ def _queue_health(redis: Redis) -> dict[str, Any]:
         elif queued >= QUEUE_BACKLOG_WARN and status != "down":
             status = "degraded"
             reasons.append(f"대기열 {queued}건")
-        if failed >= 10 and status == "ok":
-            status = "degraded"
-            reasons.append(f"RQ 실패 registry {failed}건")
+        # FailedJobRegistry is historical RQ metadata, not proof that the
+        # queue is currently unhealthy. Recent task failures are evaluated by
+        # _task_journal_health(), while this queue check focuses on live
+        # backlog/worker availability. Preserve the count for operator/audit UX
+        # without degrading steady-state runtime health by history alone.
 
         queues[name] = {
             "status": status,
