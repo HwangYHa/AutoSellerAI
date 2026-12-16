@@ -28,6 +28,7 @@ from app.os.automation_engine import (
     process_automation_event,
     save_automation_rule,
     set_automation_rule_enabled,
+    workflow_builder_catalog,
 )
 from app.os.control_center_read_model import (
     ai_operations_board,
@@ -674,6 +675,14 @@ def bulk_pricing_price_proposals(
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/automation/catalog")
+def get_automation_catalog(
+    tid: int = Depends(tenant_id),
+) -> dict[str, Any]:
+    _ = tid
+    return workflow_builder_catalog()
 
 
 @router.get("/automation")
