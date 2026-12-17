@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -75,10 +75,10 @@ class OSChannelSettlement(Base):
     settlement_type: Mapped[str] = mapped_column(String(40), default="sale", index=True)
     recognition_date: Mapped[str] = mapped_column(String(20), default="", index=True)
     settlement_date: Mapped[str] = mapped_column(String(20), default="", index=True)
-    gross_revenue_krw: Mapped[int] = mapped_column(Integer, default=0)
-    platform_fee_krw: Mapped[int] = mapped_column(Integer, default=0)
-    shipping_amount_krw: Mapped[int] = mapped_column(Integer, default=0)
-    settlement_amount_krw: Mapped[int] = mapped_column(Integer, default=0)
+    gross_revenue_krw: Mapped[int] = mapped_column(BigInteger, default=0)
+    platform_fee_krw: Mapped[int] = mapped_column(BigInteger, default=0)
+    shipping_amount_krw: Mapped[int] = mapped_column(BigInteger, default=0)
+    settlement_amount_krw: Mapped[int] = mapped_column(BigInteger, default=0)
     quantity: Mapped[int] = mapped_column(Integer, default=0)
     raw_json: Mapped[str] = mapped_column(Text, default="{}")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
@@ -112,8 +112,8 @@ class OSPaymentSession(Base):
     # api_auto | balance | corporate_credit | interactive_card | bank_transfer | unknown
     status: Mapped[str] = mapped_column(String(40), default="preparing", index=True)
     # preparing | awaiting_user | authorizing | paid | failed | expired | cancelled | refunded
-    expected_amount_krw: Mapped[int] = mapped_column(Integer, default=0)
-    actual_amount_krw: Mapped[int] = mapped_column(Integer, default=0)
+    expected_amount_krw: Mapped[int] = mapped_column(BigInteger, default=0)
+    actual_amount_krw: Mapped[int] = mapped_column(BigInteger, default=0)
     payment_url: Mapped[str] = mapped_column(Text, default="")
     external_payment_id: Mapped[str] = mapped_column(String(220), default="", index=True)
     user_action_required: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
