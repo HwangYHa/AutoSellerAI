@@ -224,6 +224,7 @@ export function PricingWorkspace({
                     <tr>
                       <th>상품 / 채널</th>
                       <th>현재가</th>
+                      <th>BEP</th>
                       <th>권장가</th>
                       <th>목표가</th>
                       <th>상승률</th>
@@ -246,6 +247,7 @@ export function PricingWorkspace({
                             </small>
                           </td>
                           <td>₩{won.format(row.sale_price_krw)}</td>
+                          <td>₩{won.format(row.bep_price_krw)}</td>
                           <td>₩{won.format(row.recommended_price_krw)}</td>
                           <td>
                             ₩{won.format(row.uncapped_target_price_krw)}
@@ -270,7 +272,7 @@ export function PricingWorkspace({
                     })}
                     {!eligibleRows.length ? (
                       <tr>
-                        <td className="emptyCell" colSpan={6}>
+                        <td className="emptyCell" colSpan={7}>
                           선택 항목 중 승인 요청 가능한 판매 등록이 없습니다.
                         </td>
                       </tr>
@@ -333,6 +335,7 @@ export function PricingWorkspace({
                 <th>채널 / 상품</th>
                 <th>원가 검증</th>
                 <th>판매가</th>
+                <th>BEP</th>
                 <th>공급가 + 배송</th>
                 <th>추정 수수료</th>
                 <th>추정 공헌이익</th>
@@ -392,6 +395,14 @@ export function PricingWorkspace({
                       ) : null}
                     </td>
                     <td>₩{won.format(row.sale_price_krw)}</td>
+                    <td>
+                      {row.cost_verified ? (
+                        <>
+                          <strong>₩{won.format(row.bep_price_krw)}</strong>
+                          <small className="cellSub">수수료 포함 손익분기</small>
+                        </>
+                      ) : "—"}
+                    </td>
                     <td>
                       {row.cost_verified ? (
                         <>
@@ -463,7 +474,7 @@ export function PricingWorkspace({
               })}
               {!data.items.length ? (
                 <tr>
-                  <td className="emptyCell" colSpan={11}>
+                  <td className="emptyCell" colSpan={12}>
                     조건에 맞는 판매 등록이 없습니다.
                   </td>
                 </tr>
