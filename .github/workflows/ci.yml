@@ -58,7 +58,7 @@ jobs:
       - name: Upgrade canonical Seller OS schema
         run: alembic upgrade head
       - name: Verify migration head
-        run: alembic current | grep 20261215_0013
+        run: alembic current | grep 20261217_0016
       - name: Verify canonical tables
         run: |
           python - <<'PY'
@@ -70,6 +70,19 @@ jobs:
           assert 'os_tenant_usage_daily' not in names
           tenant_columns = {row['name'] for row in inspect(e).get_columns('os_tenants')}
           assert 'plan_code' not in tenant_columns
+
+          offer_columns = {row['name']: row for row in inspect(e).get_columns('os_supplier_offers')}
+          assert offer_columns['supply_price_krw']['nullable'] is True
+          assert offer_columns['shipping_fee_krw']['nullable'] is True
+
+          verification_columns = {row['name'] for row in inspect(e).get_columns('os_offer_verifications')}
+          assert {'option_id_known','authenticity_verified','verification_status','verified_by'} <= verification_columns
+
+          settlement_columns = {row['name'] for row in inspect(e).get_columns('os_settlement_lines')}
+          assert {'settlement_stage','ad_cost_attribution_status','other_cost_krw','is_finalized','finalized_at','fulfillment_id'} <= settlement_columns
+
+          outbox_columns = {row['name'] for row in inspect(e).get_columns('os_outbox_events')}
+          assert {'queue_name','is_dangerous','idempotency_key','published_at'} <= outbox_columns
           print('migration tables ok:', len(names))
           PY
 
