@@ -15,7 +15,8 @@ export async function createGrowthCampaign(formData: FormData) {
   const ctaKeyword = String(formData.get("cta_keyword") ?? "").trim();
   const angle = String(formData.get("threads_angle") ?? "problem_solution");
   const tone = String(formData.get("threads_tone") ?? "zalpa");
-
+  let notice = "";
+  let actionError = "";
   try {
     const result = await commerceWrite<GrowthWorkflowCreateResult>("/growth/workflows", {
       os_product_id: productId,
@@ -25,15 +26,11 @@ export async function createGrowthCampaign(formData: FormData) {
       threads_angle: angle,
       threads_tone: tone,
     });
-    redirect(
-      `/growth?product_id=${productId}&notice=${encodeURIComponent(`캠페인 ${result.workflow.campaign_key} 생성 완료`)}`,
-    );
+    notice = `캠페인 ${result.workflow.campaign_key} 생성 완료`;
   } catch (error) {
-    const message = error instanceof Error ? error.message : "캠페인 생성 실패";
-    redirect(
-      `/growth?product_id=${productId}&error=${encodeURIComponent(message)}`,
-    );
+    actionError = error instanceof Error ? error.message : "캠페인 생성 실패";
   }
+  growthRedirect(productId, notice, actionError);
 }
 
 export async function buildGrowthPlan(formData: FormData) {
@@ -64,34 +61,42 @@ function growthRedirect(productId: number, notice = "", error = "") {
 export async function prepareThreadsDrafts(formData: FormData) {
   const workflowId = Number(formData.get("workflow_id") ?? 0);
   const productId = Number(formData.get("product_id") ?? 0);
+  let notice = "";
+  let actionError = "";
   try {
     const result = await sellerV3Write<{ count: number }>(
       `/product-growth/workflows/${workflowId}/threads-drafts`,
       { count: 3, force: false, create_tracking: true },
     );
-    growthRedirect(productId, `Threads 초안 ${result.count}개를 준비했습니다.`);
+    notice = `Threads 초안 ${result.count}개를 준비했습니다.`;
   } catch (error) {
-    growthRedirect(productId, "", error instanceof Error ? error.message : "Threads 초안 생성 실패");
+    actionError = error instanceof Error ? error.message : "Threads 초안 생성 실패";
   }
+  growthRedirect(productId, notice, actionError);
 }
 
 export async function generateDetailAssets(formData: FormData) {
   const workflowId = Number(formData.get("workflow_id") ?? 0);
   const productId = Number(formData.get("product_id") ?? 0);
+  let notice = "";
+  let actionError = "";
   try {
     await sellerV3Write(
       `/product-growth/workflows/${workflowId}/detail-generation`,
       { count: 3, reference_url: "", apply: true },
     );
-    growthRedirect(productId, "AI 상세페이지 이미지 생성 작업을 큐에 등록했습니다.");
+    notice = "AI 상세페이지 이미지 생성 작업을 큐에 등록했습니다.";
   } catch (error) {
-    growthRedirect(productId, "", error instanceof Error ? error.message : "상세 이미지 생성 실패");
+    actionError = error instanceof Error ? error.message : "상세 이미지 생성 실패";
   }
+  growthRedirect(productId, notice, actionError);
 }
 
 export async function prepareCampaignAssets(formData: FormData) {
   const workflowId = Number(formData.get("workflow_id") ?? 0);
   const productId = Number(formData.get("product_id") ?? 0);
+  let notice = "";
+  let actionError = "";
   try {
     await sellerV3Write(
       `/product-growth/workflows/${workflowId}/director/prepare`,
@@ -102,8 +107,9 @@ export async function prepareCampaignAssets(formData: FormData) {
         force_drafts: false,
       },
     );
-    growthRedirect(productId, "AI 캠페인 디렉터가 콘텐츠·추적 준비를 갱신했습니다.");
+    notice = "AI 캠페인 디렉터가 콘텐츠·추적 준비를 갱신했습니다.";
   } catch (error) {
-    growthRedirect(productId, "", error instanceof Error ? error.message : "캠페인 준비 실패");
+    actionError = error instanceof Error ? error.message : "캠페인 준비 실패";
   }
+  growthRedirect(productId, notice, actionError);
 }
