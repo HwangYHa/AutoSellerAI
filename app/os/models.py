@@ -72,13 +72,20 @@ class OSProduct(Base):
     status: Mapped[str] = mapped_column(String(30), default="draft", index=True)
     # draft | review | ready | active | paused | archived
     product_type: Mapped[str] = mapped_column(String(30), default="dropship", index=True)
-    # dropship | stocked
+    # Legacy compatibility classification. New fulfillment behavior is controlled
+    # by fulfillment_mode so sourcing/category semantics do not leak into execution.
+    fulfillment_mode: Mapped[str] = mapped_column(String(30), default="dropship", index=True)
+    # dropship | stocked | made_to_order | oem | manual
     content_json: Mapped[str] = mapped_column(Text, default="{}")
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, onupdate=_utcnow)
 
     __table_args__ = (
         UniqueConstraint("tenant_id", "sku", name="uq_os_products_tenant_sku"),
+        CheckConstraint(
+            "fulfillment_mode IN ('dropship','stocked','made_to_order','oem','manual')",
+            name="ck_os_product_fulfillment_mode",
+        ),
     )
 
 
@@ -92,12 +99,44 @@ class OSProductVariant(Base):
     option_json: Mapped[str] = mapped_column(Text, default="{}")
     barcode: Mapped[str] = mapped_column(String(100), default="", index=True)
     status: Mapped[str] = mapped_column(String(30), default="active", index=True)
+
+    # Non-dropship fulfillment facts. Unknown is NULL + *_known=False; a verified
+    # zero remains a valid known fact.
+    fulfillment_unit_cost_krw: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    fulfillment_shipping_cost_krw: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    fulfillment_stock_qty: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    fulfillment_reserved_qty: Mapped[int] = mapped_column(Integer, default=0)
+    fulfillment_unit_cost_known: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    fulfillment_shipping_cost_known: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    fulfillment_stock_known: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    fulfillment_lead_time_days: Mapped[int] = mapped_column(Integer, default=0)
+
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, onupdate=_utcnow)
 
     __table_args__ = (
         UniqueConstraint("product_id", "sku", name="uq_os_variant_product_sku"),
         UniqueConstraint("product_id", "option_key", name="uq_os_variant_product_option"),
+        CheckConstraint(
+            "fulfillment_unit_cost_krw IS NULL OR fulfillment_unit_cost_krw >= 0",
+            name="ck_os_variant_fulfillment_unit_cost_nonnegative",
+        ),
+        CheckConstraint(
+            "fulfillment_shipping_cost_krw IS NULL OR fulfillment_shipping_cost_krw >= 0",
+            name="ck_os_variant_fulfillment_shipping_nonnegative",
+        ),
+        CheckConstraint(
+            "fulfillment_stock_qty IS NULL OR fulfillment_stock_qty >= 0",
+            name="ck_os_variant_fulfillment_stock_nonnegative",
+        ),
+        CheckConstraint(
+            "fulfillment_reserved_qty >= 0",
+            name="ck_os_variant_fulfillment_reserved_nonnegative",
+        ),
+        CheckConstraint(
+            "fulfillment_lead_time_days >= 0",
+            name="ck_os_variant_fulfillment_lead_nonnegative",
+        ),
     )
 
 
@@ -247,6 +286,7 @@ class OSSalesOrderItem(Base):
     quantity: Mapped[int] = mapped_column(Integer, default=1)
     unit_sale_price_krw: Mapped[int] = mapped_column(BigInteger, default=0)
     line_gross_krw: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    fulfillment_mode: Mapped[str] = mapped_column(String(30), default="dropship", index=True)
     status: Mapped[str] = mapped_column(String(30), default="new", index=True)
     # new | exception | ready | approved | ordered | shipped | completed | cancelled
     exception_code: Mapped[str] = mapped_column(String(80), default="", index=True)
@@ -258,6 +298,10 @@ class OSSalesOrderItem(Base):
         CheckConstraint("quantity > 0", name="ck_os_order_item_quantity_positive"),
         CheckConstraint("unit_sale_price_krw >= 0", name="ck_os_order_item_unit_price_nonnegative"),
         CheckConstraint("line_gross_krw IS NULL OR line_gross_krw >= 0", name="ck_os_order_item_line_gross_nonnegative"),
+        CheckConstraint(
+            "fulfillment_mode IN ('dropship','stocked','made_to_order','oem','manual')",
+            name="ck_os_order_item_fulfillment_mode",
+        ),
     )
 
 
@@ -334,11 +378,16 @@ class OSFulfillment(Base):
     )
     supplier_code: Mapped[str] = mapped_column(String(50), default="", index=True)
     supplier_order_id: Mapped[str] = mapped_column(String(220), default="", index=True)
+    fulfillment_mode: Mapped[str] = mapped_column(String(30), default="dropship", index=True)
     status: Mapped[str] = mapped_column(String(30), default="pending_approval", index=True)
     # pending_approval | approved | ordering | ordered | shipping | shipped | completed | failed | cancelled
     quantity: Mapped[int] = mapped_column(Integer, default=1)
     supply_cost_krw: Mapped[int] = mapped_column(BigInteger, default=0)
     shipping_cost_krw: Mapped[int] = mapped_column(BigInteger, default=0)
+    supply_cost_known: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    shipping_cost_known: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    inventory_reserved_qty: Mapped[int] = mapped_column(Integer, default=0)
+    inventory_committed: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     delivery_company: Mapped[str] = mapped_column(String(80), default="")
     tracking_number: Mapped[str] = mapped_column(String(140), default="", index=True)
     invoice_registered: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
