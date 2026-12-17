@@ -8,7 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from app.db import get_db
@@ -16,6 +16,7 @@ from app.os.catalog_contracts import SupplierCatalogItem, SupplierCatalogVariant
 from app.os.models import OSProduct, OSProductVariant, OSSupplier, OSSupplierOffer
 from app.os.quality_models import OSOfferVerification
 from app.os.schema import ensure_os_schema
+from app.os.state import OFFER_VERIFICATION_STATES, transition_to_reachable_status
 
 
 def _json(value: Any) -> str:
@@ -40,7 +41,13 @@ def _ensure_supplier(db, code: str) -> OSSupplier:
     row = db.query(OSSupplier).filter_by(code=code).first()
     if row:
         return row
-    row = OSSupplier(code=code, name=code, enabled=True, connection_status="unknown")
+    row = OSSupplier(
+        code=code,
+        name=code,
+        adapter_key=code,
+        enabled=True,
+        connection_status="unknown",
+    )
     db.add(row)
     db.flush()
     return row
@@ -105,6 +112,7 @@ def _upsert_variant(db, product: OSProduct, variant: SupplierCatalogVariant) -> 
             sku=_stable_sku("VAR", product.sku, variant.supplier_variant_id or option_key, max_len=180),
             option_key=option_key,
             option_json=_json(variant.option_values),
+            option_values_json=dict(variant.option_values or {}),
             barcode=variant.barcode or "",
             status=variant.status or "active",
         )
@@ -112,6 +120,7 @@ def _upsert_variant(db, product: OSProduct, variant: SupplierCatalogVariant) -> 
         db.flush()
     else:
         row.option_json = _json(variant.option_values)
+        row.option_values_json = dict(variant.option_values or {})
         row.barcode = variant.barcode or row.barcode or ""
         row.status = variant.status or row.status
     return row
@@ -141,12 +150,40 @@ def _upsert_offer_verification(
     row.shipping_fee_known = item.shipping_fee_krw is not None
     row.stock_known = variant.stock_qty is not None
     row.moq_known = item.moq is not None
-    row.variant_identity_verified = variant_identity_verified
+    row.option_id_known = variant_identity_verified
     row.online_sale_allowed = item.online_sale_allowed is True
-    row.authenticity_evidence_available = item.authenticity_evidence_available is True
+    row.authenticity_verified = item.authenticity_evidence_available is True
     row.verification_source = str(item.verification_source or "")[:80]
-    row.note = str(item.verification_note or "")
-    row.verified_at = datetime.utcnow()
+    row.verified_by = "supplier-sync"
+    row.notes = str(item.verification_note or "")
+
+    current = str(row.verification_status or "unverified")
+    target = (
+        "invalidated"
+        if current == "invalidated"
+        else (
+            "verified"
+            if (
+                row.commercial_facts_complete()
+                and row.online_sale_allowed
+                and row.authenticity_verified
+            )
+            else "needs_review"
+        )
+    )
+    if target != current:
+        transition_to_reachable_status(
+            db,
+            row,
+            OFFER_VERIFICATION_STATES,
+            target,
+            entity_type="offer_verification",
+            actor="supplier-sync",
+            reason="supplier catalog synchronization refreshed commercial facts",
+            metadata={"offer_id": int(offer.id)},
+            status_attr="verification_status",
+        )
+    row.verified_at = datetime.now(timezone.utc) if target == "verified" else None
     return row
 
 
@@ -183,6 +220,12 @@ def ingest_supplier_catalog_item(
             product.material = item.material.strip()
             if product.status in {"draft", "review", "ready"}:
                 product.status = "review" if quality else "ready"
+            product.attributes_json = {
+                "brand": item.brand.strip(),
+                "category": item.category.strip(),
+                "origin": item.origin.strip(),
+                "material": item.material.strip(),
+            }
             product.content_json = _json({
                 "images": list(item.images),
                 "detail_images": list(item.detail_images),
@@ -223,10 +266,18 @@ def ingest_supplier_catalog_item(
             offer.product_id = product.id
             offer.variant_id = internal_variant.id
             offer.source_url = item.source_url
-            # Numeric fallback is for schema compatibility only; verification keeps
-            # unknown separate from a genuine 0/free value and blocks unsafe orders.
-            offer.supply_price_krw = int(variant.supply_price_krw or 0)
-            offer.shipping_fee_krw = int(item.shipping_fee_krw or 0)
+            # Unknown commercial facts remain NULL. A verified 0 shipping fee is
+            # therefore distinguishable from "shipping fee not known".
+            offer.supply_price_krw = (
+                int(variant.supply_price_krw)
+                if variant.supply_price_krw is not None
+                else None
+            )
+            offer.shipping_fee_krw = (
+                int(item.shipping_fee_krw)
+                if item.shipping_fee_krw is not None
+                else None
+            )
             offer.stock_qty = None if variant.stock_qty is None else int(variant.stock_qty)
             offer.moq = max(1, int(item.moq or 1))
             offer.lead_time_days = max(0, int(item.lead_time_days or 0))
