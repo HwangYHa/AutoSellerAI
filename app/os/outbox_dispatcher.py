@@ -79,6 +79,7 @@ def dispatch_once(*, limit: int = CLAIM_LIMIT) -> dict[str, Any]:
                 payload["_command_event_type"] = str(event.event_type)
                 payload["_outbox_event_id"] = int(event.id)
                 payload["_tenant_id"] = int(event.tenant_id)
+                payload["_correlation_id"] = str(event.correlation_id or f"outbox:{event.id}")
                 result = enqueue_task(
                     task_type,
                     payload,
