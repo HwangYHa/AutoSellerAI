@@ -280,10 +280,10 @@ export type SupplierOfferVerificationBoard = {
     supplier_product_id: string;
     supplier_variant_id: string;
     source_url: string;
-    supply_price_krw: number;
-    shipping_fee_krw: number;
+    supply_price_krw: number | null;
+    shipping_fee_krw: number | null;
     stock_qty: number | null;
-    moq: number;
+    moq: number | null;
     lead_time_days: number;
     verification: {
       price_known: boolean;
@@ -313,10 +313,10 @@ export type SupplierOfferVerificationResult = {
   supplier_product_id: string;
   dropship_order_ready: boolean;
   verification: {
-    supply_price_krw: number;
-    shipping_fee_krw: number;
+    supply_price_krw: number | null;
+    shipping_fee_krw: number | null;
     stock_qty: number | null;
-    moq: number;
+    moq: number | null;
     price_known: boolean;
     shipping_fee_known: boolean;
     stock_known: boolean;
