@@ -7,7 +7,7 @@ from typing import Any
 from app.db import get_db
 from app.os.automation_engine import create_ai_action_proposal
 from app.os.learning import proposal_confidence
-from app.os.models import OSListing, OSListingVariant, OSSupplier, OSSupplierOffer
+from app.os.models import OSListing, OSListingVariant, OSProduct, OSSupplier, OSSupplierOffer
 from app.os.quality_models import OSOfferVerification
 
 
@@ -84,7 +84,11 @@ def evaluate_supplier_failover(
         query = (
             db.query(OSListingVariant, OSListing)
             .join(OSListing, OSListing.id == OSListingVariant.listing_id)
-            .filter(OSListing.tenant_id == int(tenant_id))
+            .join(OSProduct, OSProduct.id == OSListing.product_id)
+            .filter(
+                OSListing.tenant_id == int(tenant_id),
+                OSProduct.fulfillment_mode == "dropship",
+            )
         )
         if listing_variant_id is not None:
             query = query.filter(OSListingVariant.id == int(listing_variant_id))
@@ -220,9 +224,11 @@ def execute_supplier_offer_switch(
         listing_variant = (
             db.query(OSListingVariant)
             .join(OSListing, OSListing.id == OSListingVariant.listing_id)
+            .join(OSProduct, OSProduct.id == OSListing.product_id)
             .filter(
                 OSListingVariant.id == int(listing_variant_id),
                 OSListing.tenant_id == int(tenant_id),
+                OSProduct.fulfillment_mode == "dropship",
             )
             .first()
         )
