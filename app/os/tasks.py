@@ -68,7 +68,13 @@ COMMERCE_QUEUE_NAMES = (
     "automation",
 )
 
-DANGEROUS_TASK_TYPES = frozenset({"listing_publish", "supplier_order", "marketplace_command"})\n\nTASK_DEFAULT_QUEUES: dict[str, str] = {
+DANGEROUS_TASK_TYPES = frozenset({
+    "listing_publish",
+    "supplier_order",
+    "marketplace_command",
+})
+
+TASK_DEFAULT_QUEUES: dict[str, str] = {
     "legacy_bridge": QUEUE_MARKETPLACE_SYNC,
     "catalog_sync": QUEUE_MARKETPLACE_SYNC,
     "seo_audit": QUEUE_MARKETPLACE_SYNC,
