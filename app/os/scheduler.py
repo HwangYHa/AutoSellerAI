@@ -26,7 +26,8 @@ DEFAULT_JOBS = {
     "fulfillment_cycle": {"default_minutes": 1, "payload": {}, "queue": "fulfillment", "description": "발주·송장 자동화 사이클"},
     "inquiry_sync": {"default_minutes": 5, "payload": {}, "queue": "marketplace.sync", "description": "상품/구매자 문의 수집"},
     "inventory_automation": {"default_minutes": 5, "payload": {"confirmations": 2}, "queue": "inventory", "description": "안전재고 품절·재입고 감시"},
-    "settlement_sync": {"default_minutes": 60, "payload": {"days": 7}, "queue": "settlement", "description": "판매채널 정산 내역 수집"},
+    "settlement_sync": {"default_minutes": 60, "payload": {"days": 7}, "queue": "settlement", "description": "판매채널 정산 내역 수집 → 광고비 귀속 → 확정 실적 학습"},
+    "supplier_offer_sync": {"default_minutes": 60, "payload": {"limit": 500}, "queue": "procurement", "description": "온채널/오너클랜 매핑 Offer의 실제 증거값 주기 갱신"},
     "catalog_sync": {"default_minutes": 60, "payload": {}, "queue": "marketplace.sync", "description": "판매상품 동기화"},
     "data_reconcile": {"default_minutes": 30, "payload": {"remote": False}, "queue": "marketplace.sync", "description": "데이터 관계 정합성 복구"},
     "pricing_watch": {"default_minutes": 360, "payload": {"max_supplier_items": 500, "live": True}, "queue": "pricing", "description": "도매가·마진 위험 감시 → 승인대기열 + 알림", "enabled": False},
@@ -135,7 +136,9 @@ def schedule_due_jobs(redis: Redis | None = None, *, now: float | None = None) -
             task_type,
             dict(spec["payload"]),
             queue_name=str(spec["queue"]),
-            dedupe_key=f"scheduled:{task_type}",
+            # A recurring schedule needs one idempotency scope per interval.
+            # Reusing a static succeeded-task key would make the job run only once.
+            dedupe_key=f"scheduled:{task_type}:{bucket}",
         )
         if result.get("ok"):
             with get_db() as db:
