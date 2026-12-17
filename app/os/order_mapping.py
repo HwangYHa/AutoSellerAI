@@ -110,7 +110,7 @@ def _candidate_listing_variants(
         .order_by(OSListingVariant.id.asc())
         .all()
     )
-    if len(exact) == 1:
+    if exact:
         return exact
     if item.variant_id:
         by_variant = (
@@ -122,15 +122,14 @@ def _candidate_listing_variants(
             .order_by(OSListingVariant.id.asc())
             .all()
         )
-        if len(by_variant) == 1:
+        if by_variant:
             return by_variant
-    all_rows = (
+    return (
         db.query(OSListingVariant)
         .filter(OSListingVariant.listing_id == int(listing.id))
         .order_by(OSListingVariant.id.asc())
         .all()
     )
-    return all_rows if len(all_rows) == 1 else []
 
 
 def _candidate_verified_offers(
