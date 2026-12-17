@@ -34,6 +34,7 @@ def stage_command(
     payload: dict[str, Any],
     event_key: str,
     tenant_id: int = DEFAULT_TENANT_ID,
+    correlation_id: str = "",
 ) -> dict[str, Any]:
     """Persist a command in PostgreSQL before any broker interaction."""
     ensure_os_schema()
@@ -47,6 +48,7 @@ def stage_command(
             aggregate_id=aggregate_id,
             payload=payload,
             event_key=event_key,
+            correlation_id=correlation_id,
         )
         db.commit()
         return {
@@ -55,4 +57,5 @@ def stage_command(
             "event_key": str(row.event_key),
             "event_type": str(row.event_type),
             "status": str(row.status),
+            "correlation_id": str(row.correlation_id or ""),
         }
