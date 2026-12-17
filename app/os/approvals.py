@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from typing import Any, Callable
 
 from app.db import get_db
+from app.observability import current_request_id
 from app.os.models import OSAuditEvent, OSApprovalRequest, OSOperationExecution
 from app.os.saas_models import DEFAULT_TENANT_ID
 from app.os.schema import ensure_os_schema
@@ -71,7 +72,7 @@ def request_approval(
             entity_type=entity_type,
             entity_id=entity_id_s,
             payload_hash=digest,
-            correlation_id=str(correlation_id or ""),
+            correlation_id=str(correlation_id or current_request_id() or ""),
             payload_json=_json(payload),
             summary=summary[:500],
             risk_level=risk_level,
