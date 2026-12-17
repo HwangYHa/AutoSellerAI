@@ -14,7 +14,7 @@ export default async function LoginPage({
         <div className="brand loginBrand">
           <span className="brandMark">A</span>
           <div>
-            <strong>AutoSellerAI</strong>
+            <strong>MercantOS</strong>
             <small>커머스 운영체제</small>
           </div>
         </div>
