@@ -37,7 +37,7 @@ from app.os.control_center_read_model import (
 )
 from app.os.commands import COMMAND_ROUTES, stage_command
 from app.os.commerce_ops import set_shipment_hold
-from app.os.models import OSApprovalRequest
+from app.os.models import OSApprovalRequest, OSSettlementLine
 from app.os.inventory_ops_service import create_inventory_stock_proposals, update_inventory_policies
 from app.os.product_bulk import create_bulk_price_proposals, create_listing_price_proposals
 from app.os.supplier_mapping_read_model import supplier_mapping_board
@@ -48,6 +48,7 @@ from app.orchestration.oneclick import get_process_status, get_next_stage, run_s
 from app.os.supplier_mapping_service import link_supplier_candidate, search_supplier_candidates
 from app.os.supplier_verification_service import supplier_offer_verification_board, update_supplier_offer_verification
 from app.os.live_ops_read_model import fulfillment_board, inventory_board, pricing_board, settlement_board
+from app.os.settlement_truth import apply_ad_cost_attribution
 from app.os.roadmap import get_roadmap
 from app.os.release_readiness import get_production_readiness
 from app.os.outbox_recovery import retry_dead_outbox_event
@@ -105,6 +106,12 @@ class SafeTaskRequest(BaseModel):
     task_type: str
     payload: dict[str, Any] = Field(default_factory=dict)
     dedupe_key: str = ""
+
+
+class SettlementAdAttributionRequest(BaseModel):
+    status: str
+    ad_cost_krw: int = Field(default=0, ge=0)
+    source_ref: str = Field(min_length=1, max_length=240)
 
 
 class WorkflowRuleRequest(BaseModel):
@@ -866,6 +873,43 @@ def get_settlement(
         limit=limit,
         offset=offset,
     )
+
+
+@router.post("/settlement/{settlement_line_id}/ad-attribution")
+def set_settlement_ad_attribution(
+    settlement_line_id: int,
+    body: SettlementAdAttributionRequest,
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    _ = actor
+    with get_db() as db:
+        line = db.query(OSSettlementLine).filter(
+            OSSettlementLine.id == int(settlement_line_id),
+            OSSettlementLine.tenant_id == int(tid),
+        ).first()
+        if line is None:
+            raise HTTPException(status_code=404, detail="정산 원장을 찾을 수 없습니다.")
+        try:
+            apply_ad_cost_attribution(
+                db,
+                line,
+                status=body.status,
+                ad_cost_krw=body.ad_cost_krw,
+                source_ref=body.source_ref,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        db.commit()
+        return {
+            "ok": True,
+            "settlement_line_id": int(line.id),
+            "ad_cost_krw": int(line.ad_cost_krw or 0),
+            "ad_cost_attribution_status": str(line.ad_cost_attribution_status or ""),
+            "settlement_stage": str(line.settlement_stage or ""),
+            "is_finalized": bool(line.is_finalized),
+            "finalized_at": line.finalized_at,
+        }
 
 
 @router.get("/pricing")
