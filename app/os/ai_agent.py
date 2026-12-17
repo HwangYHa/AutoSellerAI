@@ -222,14 +222,22 @@ def query_operations_agent(
             "query": text,
             "answer": (
                 f"정산 원장 기준 매출 {int(m['gross_revenue_krw']):,}원, "
-                f"총비용 {int(m['total_cost_krw']):,}원, "
-                f"순이익 {int(m['net_profit_krw']):,}원, "
-                f"마진율 {float(m['margin_rate']) * 100:.1f}%입니다."
+                f"기록 총비용 {int(m['total_cost_krw']):,}원, "
+                f"기록 순이익 {int(m['net_profit_krw']):,}원입니다. "
+                f"이 중 Truth Gate를 통과한 확정 순이익은 "
+                f"{int(m['confirmed_net_profit_krw']):,}원 "
+                f"({int(m['finalized_lines'])}건)이며, "
+                f"기록 기준 마진율은 {float(m['margin_rate']) * 100:.1f}%입니다."
             ),
             "rows": board["items"][:row_limit],
             "proposals": [],
             "requires_approval": False,
-            "grounded_on": ["os_settlement_lines", "os_sales_order_items", "os_sales_orders"],
+            "grounded_on": [
+                "os_settlement_lines",
+                "os_settlement_entries",
+                "os_sales_order_items",
+                "os_sales_orders",
+            ],
         }
 
     if intent == "failed_jobs":
