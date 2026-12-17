@@ -49,6 +49,12 @@ function riskLabel(value: string) {
   return value;
 }
 
+function adStatusLabel(value: string) {
+  if (value === "ATTRIBUTED") return "귀속 완료";
+  if (value === "NOT_RUN") return "광고 미집행 확정";
+  return "미귀속";
+}
+
 function costLabel(value: string) {
   if (value === "revenue") return "매출";
   if (value === "supply_cost") return "공급가";
@@ -124,6 +130,11 @@ export default async function SettlementPage({
           <small>{m.core_complete_lines}건 완전 · {m.cost_incomplete_lines}건 누락</small>
         </article>
         <article className="metricCard">
+          <span>확정 순이익</span>
+          <strong>₩{won.format(m.confirmed_net_profit_krw)}</strong>
+          <small>{m.finalized_lines}건 confirmed</small>
+        </article>
+        <article className="metricCard">
           <span>정산 원장 없음</span>
           <strong>{m.missing_settlement_items}</strong>
           <small>취소 제외 주문품목 기준</small>
@@ -136,7 +147,9 @@ export default async function SettlementPage({
             <span className="eyebrow">수익 산정 기준</span>
             <h2>“순이익”과 “확정된 순이익”을 구분합니다.</h2>
           </div>
-          <span className="riskPill">확정 순이익 표시: 꺼짐</span>
+          <span className={m.finalized_lines > 0 ? "statePill" : "riskPill"}>
+            확정 {m.finalized_lines}건
+          </span>
         </div>
         <div className="settlementTruthGrid">
           <div>
@@ -146,8 +159,8 @@ export default async function SettlementPage({
           </div>
           <div>
             <span>광고비</span>
-            <strong>0원은 의미가 두 가지</strong>
-            <small>실제 광고비 없음과 아직 주문단위 미귀속을 현재 데이터만으로 구분하지 않습니다.</small>
+            <strong>NOT_RUN / UNATTRIBUTED / ATTRIBUTED</strong>
+            <small>0원이라도 미집행 확정과 아직 미귀속 상태를 구분합니다.</small>
           </div>
           <div>
             <span>수익 계산 범위</span>
@@ -203,6 +216,7 @@ export default async function SettlementPage({
           <div><span>광고비</span><strong>₩{won.format(m.ad_cost_krw)}</strong></div>
           <div><span>반품비</span><strong>₩{won.format(m.return_cost_krw)}</strong></div>
           <div><span>세금비용</span><strong>₩{won.format(m.tax_cost_krw)}</strong></div>
+          <div><span>기타비용</span><strong>₩{won.format(m.other_cost_krw)}</strong></div>
         </div>
       </section>
 
@@ -333,10 +347,10 @@ export default async function SettlementPage({
                   <td>
                     ₩{won.format(row.ad_cost_krw + row.return_cost_krw + row.tax_cost_krw)}
                     <small className="cellSub">
-                      광고 {won.format(row.ad_cost_krw)} · 반품 {won.format(row.return_cost_krw)} · 세금 {won.format(row.tax_cost_krw)}
+                      광고 {won.format(row.ad_cost_krw)} · 반품 {won.format(row.return_cost_krw)} · 세금 {won.format(row.tax_cost_krw)} · 기타 {won.format(row.other_cost_krw)}
                     </small>
                     <small className="cellSub">
-                      광고: {row.ad_cost_attributed ? "귀속됨" : "0 또는 미귀속"}
+                      광고: {adStatusLabel(row.ad_cost_status)}
                     </small>
                   </td>
                   <td>₩{won.format(row.total_cost_krw)}</td>
@@ -353,14 +367,18 @@ export default async function SettlementPage({
                         누락: {row.missing_costs.map(costLabel).join(", ")}
                       </small>
                     ) : (
-                      <small className="cellSub">{koStatus(row.profit_confidence)}</small>
+                      <small className="cellSub">
+                        {row.is_finalized ? "확정 손익" : koStatus(row.profit_confidence)}
+                      </small>
                     )}
                   </td>
                   <td>
                     <span className={row.risk === "OK" ? "statePill" : "riskPill"}>
                       {riskLabel(row.risk)}
                     </span>
-                    <small className="cellSub">{koStatus(row.status)}</small>
+                    <small className="cellSub">
+                      {koStatus(row.status)} · {row.settlement_stage === "confirmed" ? "확정" : "추정"}
+                    </small>
                   </td>
                 </tr>
               ))}
