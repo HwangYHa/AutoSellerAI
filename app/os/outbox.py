@@ -57,7 +57,7 @@ def stage_outbox_event(
         status="pending",
         attempts=0,
         max_attempts=max(1, int(max_attempts)),
-        available_at=available_at or datetime.utcnow(),
+        available_at=available_at or utcnow(),
         last_error="",
     )
     db.add(row)
@@ -106,7 +106,7 @@ def claim_outbox_events(
     concurrently. SQLite/test mode uses the same query without SKIP LOCKED.
     Caller owns the surrounding transaction and must commit the claim.
     """
-    current = now or datetime.utcnow()
+    current = now or utcnow()
     query = db.query(OSOutboxEvent).filter(
         OSOutboxEvent.status.in_(["pending", "retry"]),
         OSOutboxEvent.available_at <= current,
@@ -133,9 +133,10 @@ def claim_outbox_events(
 
 
 def mark_outbox_succeeded(db: Session, event: OSOutboxEvent, *, now: datetime | None = None) -> None:
-    current = now or datetime.utcnow()
+    current = now or utcnow()
     event.status = "succeeded"
     event.processed_at = current
+    event.published_at = current
     event.next_attempt_at = None
     event.last_error = ""
     event.updated_at = current
@@ -149,7 +150,7 @@ def mark_outbox_failed(
     *,
     now: datetime | None = None,
 ) -> None:
-    current = now or datetime.utcnow()
+    current = now or utcnow()
     attempts = max(1, int(event.attempts or 0))
     max_attempts = max(1, int(event.max_attempts or 1))
     event.last_error = str(error or "")[:4000]
