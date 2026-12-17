@@ -349,11 +349,11 @@ def pricing_board(
                 "estimated_fee_krw": fee_amount,
                 "estimated_contribution_krw": contribution,
                 "estimated_margin_rate": margin_rate,
-                "target_margin_rate": _TARGET_MARGIN_RATE,
+                "target_margin_rate": _TARGET_MARGIN_BPS / 10_000,
                 "uncapped_target_price_krw": uncapped_target_price,
                 "recommended_price_krw": recommended_price,
                 "recommendation_capped": recommendation_capped,
-                "max_price_increase_rate": _MAX_PRICE_INCREASE_RATE,
+                "max_price_increase_rate": _MAX_PRICE_INCREASE_BPS / 10_000,
                 "proposal_eligible": proposal_eligible,
                 "risk": risk_code,
                 "supplier_stock_qty": (
