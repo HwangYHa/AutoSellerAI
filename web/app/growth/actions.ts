@@ -36,17 +36,15 @@ export async function createGrowthCampaign(formData: FormData) {
 export async function buildGrowthPlan(formData: FormData) {
   const workflowId = Number(formData.get("workflow_id") ?? 0);
   const productId = Number(formData.get("product_id") ?? 0);
+  let notice = "";
+  let actionError = "";
   try {
     await commerceWrite(`/growth/workflows/${workflowId}/plan`, { force: true });
-    redirect(
-      `/growth?product_id=${productId}&notice=${encodeURIComponent("AI 캠페인 실행 계획을 갱신했습니다.")}`,
-    );
+    notice = "AI 캠페인 실행 계획을 갱신했습니다.";
   } catch (error) {
-    const message = error instanceof Error ? error.message : "캠페인 계획 생성 실패";
-    redirect(
-      `/growth?product_id=${productId}&error=${encodeURIComponent(message)}`,
-    );
+    actionError = error instanceof Error ? error.message : "캠페인 계획 생성 실패";
   }
+  growthRedirect(productId, notice, actionError);
 }
 
 
