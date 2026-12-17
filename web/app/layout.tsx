@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import { Sidebar } from "@/components/sidebar";
 import { TopWorkbenchBar } from "@/components/top-workbench-bar";
+import { PRODUCT_DESCRIPTION, PRODUCT_TITLE } from "@/lib/brand";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "MercantOS — AI Commerce Operations",
-  description: "AI 기반 멀티채널 커머스 운영·자동화 시스템",
+  title: PRODUCT_TITLE,
+  description: PRODUCT_DESCRIPTION,
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
