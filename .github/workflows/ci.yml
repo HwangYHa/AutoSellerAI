@@ -58,7 +58,7 @@ jobs:
       - name: Upgrade canonical Seller OS schema
         run: alembic upgrade head
       - name: Verify migration head
-        run: alembic current | grep 20261217_0019_ad_cost_observations
+        run: alembic current | grep 20261217_0020_offer_compliance_known
       - name: Verify canonical tables
         run: |
           python - <<'PY'
@@ -76,7 +76,11 @@ jobs:
           offer_columns = {row['name'] for row in inspect(e).get_columns('os_supplier_offers')}
           assert {'supply_price_krw','shipping_fee_krw','stock_qty','moq'} <= offer_columns
           verification_columns = {row['name'] for row in inspect(e).get_columns('os_offer_verifications')}
-          assert 'verification_status' in verification_columns
+          assert {
+              'verification_status',
+              'online_sale_allowed_known',
+              'authenticity_evidence_known',
+          } <= verification_columns
           learning_columns = {row['name'] for row in inspect(e).get_columns('os_learning_signals')}
           assert {'supplier_id','supplier_offer_id','signal_key'} <= learning_columns
           ad_columns = {row['name'] for row in inspect(e).get_columns('os_ad_cost_observations')}
@@ -318,7 +322,7 @@ jobs:
             -e DATABASE_URL=postgresql+psycopg://autoseller:autoseller_local@postgres:5432/autoseller_truth_edge \
             db-bootstrap alembic upgrade head
 
-          test "$(docker compose exec -T postgres psql -U autoseller -d autoseller_truth_edge -tAc "SELECT version_num FROM alembic_version")" = "20261217_0019_ad_cost_observations"
+          test "$(docker compose exec -T postgres psql -U autoseller -d autoseller_truth_edge -tAc "SELECT version_num FROM alembic_version")" = "20261217_0020_offer_compliance_known"
           test "$(docker compose exec -T postgres psql -U autoseller -d autoseller_truth_edge -tAc "SELECT is_nullable FROM information_schema.columns WHERE table_name='os_supplier_offers' AND column_name='supply_price_krw'")" = "YES"
           test "$(docker compose exec -T postgres psql -U autoseller -d autoseller_truth_edge -tAc "SELECT data_type FROM information_schema.columns WHERE table_name='os_supplier_offers' AND column_name='supply_price_krw'")" = "bigint"
           test "$(docker compose exec -T postgres psql -U autoseller -d autoseller_truth_edge -tAc "SELECT COUNT(*) FROM os_supplier_offers WHERE supplier_product_id='CI-NULL-BACKFILL-PRODUCT' AND supply_price_krw IS NULL AND shipping_fee_krw IS NULL AND moq IS NULL")" = "1"
