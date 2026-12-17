@@ -29,7 +29,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db import Base
+from app.db import Base, UTCDateTime
 from app.os.saas_models import DEFAULT_TENANT_ID
 from app.security.data_protection import EncryptedText
 
@@ -53,9 +53,9 @@ class OSSupplier(Base):
     # search|detail|stock|order|cancel|tracking|dropship as JSON string list
     capabilities_json: Mapped[str] = mapped_column(Text, default="[]")
     connection_status: Mapped[str] = mapped_column(String(30), default="unknown", index=True)
-    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    last_checked_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, onupdate=_utcnow)
 
 
 class OSProduct(Base):
@@ -79,8 +79,8 @@ class OSProduct(Base):
     product_type: Mapped[str] = mapped_column(String(30), default="dropship", index=True)
     # dropship | stocked
     content_json: Mapped[str] = mapped_column(Text, default="{}")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, onupdate=_utcnow)
 
     __table_args__ = (
         UniqueConstraint("tenant_id", "sku", name="uq_os_products_tenant_sku"),
@@ -97,8 +97,8 @@ class OSProductVariant(Base):
     option_json: Mapped[str] = mapped_column(Text, default="{}")
     barcode: Mapped[str] = mapped_column(String(100), default="", index=True)
     status: Mapped[str] = mapped_column(String(30), default="active", index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, onupdate=_utcnow)
 
     __table_args__ = (
         UniqueConstraint("product_id", "sku", name="uq_os_variant_product_sku"),
@@ -128,9 +128,9 @@ class OSSupplierOffer(Base):
     lead_time_days: Mapped[int] = mapped_column(Integer, default=0)
     status: Mapped[str] = mapped_column(String(30), default="active", index=True)
     raw_json: Mapped[str] = mapped_column(Text, default="{}")
-    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    last_synced_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, onupdate=_utcnow)
 
     __table_args__ = (
         UniqueConstraint(
@@ -178,9 +178,9 @@ class OSListing(Base):
     sale_price_krw: Mapped[int] = mapped_column(KRW, default=0)
     title: Mapped[str] = mapped_column(String(500), default="")
     error: Mapped[str] = mapped_column(Text, default="")
-    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    last_synced_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, onupdate=_utcnow)
 
     __table_args__ = (
         UniqueConstraint("product_id", "platform", "account_key", name="uq_os_listing_product_platform"),
@@ -203,7 +203,7 @@ class OSListingVariant(Base):
     stock_qty: Mapped[int | None] = mapped_column(Integer, nullable=True)
     sync_status: Mapped[str] = mapped_column(String(30), default="unknown", index=True)
     status: Mapped[str] = mapped_column(String(30), default="active", index=True)
-    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_synced_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
 
     __table_args__ = (
         UniqueConstraint("listing_id", "external_item_id", name="uq_os_listing_variant_external"),
@@ -237,9 +237,9 @@ class OSSalesOrder(Base):
     receiver_phone: Mapped[str] = mapped_column(EncryptedText(), default="")
     shipping_address: Mapped[str] = mapped_column(EncryptedText(), default="")
     shipping_message: Mapped[str] = mapped_column(EncryptedText(), default="")
-    ordered_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    ordered_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, index=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, onupdate=_utcnow)
 
     __table_args__ = (
         UniqueConstraint("tenant_id", "platform", "account_key", "external_order_id", name="uq_os_sales_order_external_tenant"),
@@ -266,8 +266,8 @@ class OSSalesOrderItem(Base):
     status: Mapped[str] = mapped_column(String(30), default="new", index=True)
     # new | exception | ready | approved | ordered | shipped | completed | cancelled
     exception_code: Mapped[str] = mapped_column(String(80), default="", index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, onupdate=_utcnow)
 
     __table_args__ = (
         UniqueConstraint("order_id", "external_item_id", name="uq_os_order_item_external"),
@@ -299,9 +299,9 @@ class OSApprovalRequest(Base):
     # pending | approved | rejected | consumed | expired | cancelled
     requested_by: Mapped[str] = mapped_column(String(120), default="system")
     decided_by: Mapped[str] = mapped_column(String(120), default="")
-    requested_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
-    decided_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
+    requested_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, index=True)
+    decided_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True, index=True)
 
     __table_args__ = (
         Index("ix_os_approval_pending", "status", "risk_level", "requested_at"),
@@ -328,9 +328,9 @@ class OSOperationExecution(Base):
     request_json: Mapped[str] = mapped_column(Text, default="{}")
     response_json: Mapped[str] = mapped_column(Text, default="{}")
     error: Mapped[str] = mapped_column(Text, default="")
-    started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
+    started_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, index=True)
 
 
 class OSFulfillment(Base):
@@ -362,11 +362,11 @@ class OSFulfillment(Base):
     invoice_registered: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     failure_code: Mapped[str] = mapped_column(String(80), default="", index=True)
     failure_message: Mapped[str] = mapped_column(Text, default="")
-    ordered_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    shipped_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    ordered_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    shipped_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, onupdate=_utcnow)
 
 
 class OSSettlementLine(Base):
@@ -398,12 +398,12 @@ class OSSettlementLine(Base):
     other_cost_krw: Mapped[int | None] = mapped_column(KRW, nullable=True)
     net_profit_krw: Mapped[int] = mapped_column(KRW, default=0, index=True)
     is_finalized: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
-    finalized_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
+    finalized_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True, index=True)
     status: Mapped[str] = mapped_column(String(30), default="estimated", index=True)
     # compatibility status: estimated | provisional | settled | adjusted
-    settled_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    settled_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, onupdate=_utcnow)
 
     __table_args__ = (
         CheckConstraint(
@@ -485,7 +485,7 @@ class OSLearningSignal(Base):
     shipping_delay_hours: Mapped[int | None] = mapped_column(Integer, nullable=True)
     metrics_json: Mapped[str] = mapped_column(Text, default="{}")
     context_json: Mapped[str] = mapped_column(Text, default="{}")
-    observed_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
+    observed_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, index=True)
 
 
 class OSBackgroundTask(Base):
@@ -508,9 +508,9 @@ class OSBackgroundTask(Base):
     payload_json: Mapped[str] = mapped_column(Text, default="{}")
     result_json: Mapped[str] = mapped_column(Text, default="{}")
     error: Mapped[str] = mapped_column(Text, default="")
-    started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
+    started_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, index=True)
 
 
 class OSSyncCursor(Base):
@@ -527,9 +527,9 @@ class OSSyncCursor(Base):
     scope: Mapped[str] = mapped_column(String(100), index=True)
     cursor_value: Mapped[str] = mapped_column(Text, default="")
     watermark: Mapped[str] = mapped_column(String(120), default="")
-    last_success_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_success_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     last_error: Mapped[str] = mapped_column(Text, default="")
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, onupdate=_utcnow)
 
     __table_args__ = (
         UniqueConstraint("source", "scope", name="uq_os_sync_cursor_source_scope"),
@@ -551,4 +551,4 @@ class OSAuditEvent(Base):
     entity_type: Mapped[str] = mapped_column(String(80), default="", index=True)
     entity_id: Mapped[str] = mapped_column(String(120), default="", index=True)
     data_json: Mapped[str] = mapped_column(Text, default="{}")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, index=True)
