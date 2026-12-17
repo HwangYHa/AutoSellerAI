@@ -21,7 +21,9 @@ class OSOfferVerification(Base):
     stock_known: Mapped[bool] = mapped_column(Boolean, default=False)
     moq_known: Mapped[bool] = mapped_column(Boolean, default=False)
     variant_identity_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    online_sale_allowed_known: Mapped[bool] = mapped_column(Boolean, default=False)
     online_sale_allowed: Mapped[bool] = mapped_column(Boolean, default=False)
+    authenticity_evidence_known: Mapped[bool] = mapped_column(Boolean, default=False)
     authenticity_evidence_available: Mapped[bool] = mapped_column(Boolean, default=False)
     verification_status: Mapped[str] = mapped_column(String(30), default="unverified", index=True)
     # unverified | verified | needs_review | stale | invalidated
@@ -37,6 +39,8 @@ class OSOfferVerification(Base):
             self.stock_known,
             self.moq_known,
             self.variant_identity_verified,
+            self.online_sale_allowed_known,
             self.online_sale_allowed,
+            self.authenticity_evidence_known,
             self.authenticity_evidence_available,
         ))
