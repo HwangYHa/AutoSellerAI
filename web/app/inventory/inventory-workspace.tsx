@@ -365,9 +365,17 @@ export function InventoryWorkspace({
             <span className="eyebrow">검증 재고 관리</span>
             <h2>통합 재고 원장</h2>
           </div>
-          <div className="tableHeadMeta">
-            <span>검색 결과 {number.format(data.count)}건</span>
-            <span>현재 페이지 {data.items.length}건</span>
+          <div className="gridHeadRight">
+            <div className="gridActionToolbar">
+              <Link href="/products/mapping">매핑/검증</Link>
+              <Link href="/pricing">가격</Link>
+              <Link href="/approvals">재고 승인</Link>
+              <Link href="/automation">재고 자동화</Link>
+            </div>
+            <div className="tableHeadMeta">
+              <span>검색 결과 {number.format(data.count)}건</span>
+              <span>현재 페이지 {data.items.length}건</span>
+            </div>
           </div>
         </div>
 

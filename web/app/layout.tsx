@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Sidebar } from "@/components/sidebar";
+import { TopWorkbenchBar } from "@/components/top-workbench-bar";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -13,7 +14,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <div className="appFrame">
           <Sidebar />
-          <main className="mainArea">{children}</main>
+          <div className="workbenchFrame">
+            <TopWorkbenchBar />
+            <main className="mainArea">{children}</main>
+          </div>
         </div>
       </body>
     </html>

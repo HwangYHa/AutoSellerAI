@@ -303,9 +303,17 @@ export function PricingWorkspace({
             <span className="eyebrow">검증 원가 기반 가격 관리</span>
             <h2>판매 등록 마진 현황</h2>
           </div>
-          <div className="tableHeadMeta">
-            <span>검색 결과 {data.count}건</span>
-            <span>현재 페이지 {data.items.length}건</span>
+          <div className="gridHeadRight">
+            <div className="gridActionToolbar">
+              <Link href="/products/mapping">공급처 매핑</Link>
+              <Link href="/products">상품 원장</Link>
+              <Link href="/inventory">재고</Link>
+              <Link href="/approvals">가격 승인</Link>
+            </div>
+            <div className="tableHeadMeta">
+              <span>검색 결과 {data.count}건</span>
+              <span>현재 페이지 {data.items.length}건</span>
+            </div>
           </div>
         </div>
 

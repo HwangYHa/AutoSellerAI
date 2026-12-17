@@ -27,12 +27,30 @@ export default async function AccountPage({
       title="계정·권한"
       description="현재 사용자 세션, 테넌트, 역할과 접근 권한을 확인합니다."
     >
-      <section className="metricGrid">
+      <nav className="accountTabs" aria-label="계정 관리 탭">
+        <a href="#my-info">내 정보 관리</a>
+        <a href="#company-info">회사 정보 관리</a>
+        <a href="#user-management">사용자 관리</a>
+      </nav>
+
+      <section className="metricGrid" id="my-info">
         <article className="metricCard"><span>테넌트</span><strong>{me.tenant_id}</strong><small>세션 강제 바인딩</small></article>
         <article className="metricCard"><span>역할</span><strong>{koRole(me.role)}</strong><small>역할 기반 접근 제어</small></article>
         <article className="metricCard"><span>사용자</span><strong>{me.user_id ?? "로컬"}</strong><small>{me.email}</small></article>
         <article className="metricCard"><span>세션 모드</span><strong>{me.local_fallback ? "로컬" : "세션"}</strong><small>{me.local_fallback ? "개발 대체 모드" : "인증 세션"}</small></article>
         <article className="metricCard"><span>접근 권한</span><strong>무제한</strong><small>소유자 전체 기능 모드</small></article>
+      </section>
+
+      <section className="panel accountInfoPanel" id="company-info" style={{marginBottom: 18}}>
+        <div className="panelHead">
+          <div><span className="eyebrow">회사 정보 관리</span><h2>개인 판매자 운영 프로필</h2></div>
+          <span className="statePill">개인 전용</span>
+        </div>
+        <div className="settingsRows">
+          <div className="settingsRow accountStaticRow"><div>운영 주체</div><strong>{me.display_name || "소유자"}</strong><span>현재 로그인 계정 기준</span></div>
+          <div className="settingsRow accountStaticRow"><div>판매채널</div><strong>쿠팡 · 네이버 스마트스토어</strong><span>연동 화면에서 자격증명 상태 관리</span></div>
+          <div className="settingsRow accountStaticRow"><div>사용 모드</div><strong>개인 전용 Commerce OS</strong><span>Plan_code 제한 없음</span></div>
+        </div>
       </section>
 
       <section className="panel" style={{marginBottom: 18}}>
@@ -58,7 +76,7 @@ export default async function AccountPage({
       </section>
 
       {me.role === "owner" ? (
-        <section className="panel" style={{marginTop: 18}}>
+        <section className="panel" id="user-management" style={{marginTop: 18}}>
           <div className="panelHead">
             <div><span className="eyebrow">사용자 관리</span><h2>사용자 추가</h2></div>
             <span className="muted">소유자 전용</span>

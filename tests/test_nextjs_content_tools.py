@@ -6,7 +6,9 @@ def test_content_tools_are_exposed_in_nextjs_sidebar():
     assert 'href: "/growth"' in sidebar
     assert 'href: "/image-studio"' in sidebar
     assert 'href: "/threads"' in sidebar
-    assert 'label: "콘텐츠"' in sidebar
+    assert 'label: "문의"' in sidebar
+    assert 'label: "상품"' in sidebar
+    assert 'label: "통계"' in sidebar
 
 
 def test_image_studio_page_uses_existing_seller_v3_api():

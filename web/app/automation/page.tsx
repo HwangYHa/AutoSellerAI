@@ -49,6 +49,19 @@ export default async function AutomationPage() {
         </article>
       </section>
 
+      <section className="schedulerQuickGrid" aria-label="스케줄러 작업 요약">
+        {data.schedulers.slice(0, 10).map((row) => (
+          <article className="schedulerQuickCard" key={row.id}>
+            <div className="schedulerQuickCardTop">
+              <strong>{koTask(row.task_type)}</strong>
+              <span className={row.enabled ? "statePill" : "riskPill"}>{row.enabled ? "실행" : "중지"}</span>
+            </div>
+            <small>{row.description || "주기 자동화 작업"}</small>
+            <span className="mono">{koQueue(row.queue_name)} · {row.interval_minutes}분</span>
+          </article>
+        ))}
+      </section>
+
       <section className="panel workflowSafetyIntro">
         <div className="panelHead">
           <div>
