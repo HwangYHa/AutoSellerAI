@@ -390,8 +390,11 @@ def upgrade() -> None:
 
         _alter_money_columns(
             "os_settlement_lines",
+            ("gross_revenue_krw", "net_profit_krw"),
+        )
+        _alter_money_columns(
+            "os_settlement_lines",
             (
-                "gross_revenue_krw",
                 "supply_cost_krw",
                 "platform_fee_krw",
                 "shipping_cost_krw",
@@ -399,8 +402,8 @@ def upgrade() -> None:
                 "return_cost_krw",
                 "tax_cost_krw",
                 "other_cost_krw",
-                "net_profit_krw",
             ),
+            nullable=True,
         )
 
         # Existing positive ad spend proves attribution. Zero does not prove that
