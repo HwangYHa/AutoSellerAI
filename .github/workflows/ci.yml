@@ -347,6 +347,8 @@ jobs:
           docker compose exec -T postgres psql -U autoseller -d autoseller -tAc "SELECT created_at FROM migration_datetime_fixture WHERE id=1" | grep "2026-12-11"
           test "$(docker compose exec -T postgres psql -U autoseller -d autoseller -tAc "SELECT COUNT(*) FROM zz_parent")" = "1"
           test "$(docker compose exec -T postgres psql -U autoseller -d autoseller -tAc "SELECT COUNT(*) FROM aa_child WHERE parent_id=1")" = "1"
+          test "$(docker compose exec -T postgres psql -U autoseller -d autoseller -tAc "INSERT INTO zz_parent(name) VALUES ('sequence-repair-check') RETURNING id")" = "2"
+          test "$(docker compose exec -T postgres psql -U autoseller -d autoseller -tAc "SELECT COUNT(*) FROM zz_parent WHERE id=2 AND name='sequence-repair-check'")" = "1"
           test "$(docker compose exec -T postgres psql -U autoseller -d autoseller -tAc "SELECT payload FROM legacy_width_fixture WHERE id=1")" = "0123456789ABCDEF"
           test "$(docker compose exec -T postgres psql -U autoseller -d autoseller -tAc "SELECT data_type FROM information_schema.columns WHERE table_name='legacy_width_fixture' AND column_name='payload'")" = "text"
           test "$(docker compose exec -T postgres psql -U autoseller -d autoseller -tAc "SELECT data_type FROM information_schema.columns WHERE table_name='legacy_width_fixture' AND column_name='short_value'")" = "character varying"
