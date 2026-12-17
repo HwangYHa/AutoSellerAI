@@ -216,9 +216,17 @@ export function OrderWorkspace({
             <span className="eyebrow">주문 관리 · 주문 운영</span>
             <h2>주문 운영 원장</h2>
           </div>
-          <div className="tableHeadMeta">
-            <span>현재 페이지 {items.length}건</span>
-            <span>시작 위치 {query.offset}</span>
+          <div className="gridHeadRight">
+            <div className="gridActionToolbar">
+              <Link href="/flow">주문 수집</Link>
+              <Link href="/fulfillment">발주·배송</Link>
+              <Link href="/settlement">정산</Link>
+              <Link href="/approvals">승인 작업함</Link>
+            </div>
+            <div className="tableHeadMeta">
+              <span>현재 페이지 {items.length}건</span>
+              <span>시작 위치 {query.offset}</span>
+            </div>
           </div>
         </div>
 
