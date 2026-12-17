@@ -1,15 +1,17 @@
+import Link from "next/link";
 import { PageShell } from "@/components/page-shell";
-import { commerceGet, type Collection, type JobRow, type ObservabilityStatus, type OutboxRow, type RuntimeHealth, type TransitionRow } from "@/lib/api";
+import { commerceGet, type Collection, type JobRow, type ObservabilityStatus, type OperationsBriefing, type OutboxRow, type RuntimeHealth, type TransitionRow } from "@/lib/api";
 import { koQueue, koStatus, koTask } from "@/lib/ko-labels";
 import { recoverSafeTasks, retryDeadOutbox } from "./actions";
 
 export default async function OperationsPage() {
-  const [jobs, outbox, transitions, runtime, observability] = await Promise.all([
+  const [jobs, outbox, transitions, runtime, observability, briefing] = await Promise.all([
     commerceGet<Collection<JobRow>>("/jobs?limit=80"),
     commerceGet<Collection<OutboxRow>>("/outbox?limit=80"),
     commerceGet<Collection<TransitionRow>>("/state-transitions?limit=80"),
     commerceGet<RuntimeHealth>("/operations/runtime"),
     commerceGet<ObservabilityStatus>("/operations/observability"),
+    commerceGet<OperationsBriefing>("/operations/briefing"),
   ]);
 
   const failedJobs = jobs.items.filter((x) => ["failed", "orphaned"].includes(x.status)).length;
@@ -49,6 +51,40 @@ export default async function OperationsPage() {
               최근 실패 {runtime.tasks.failed_24h} · orphaned {runtime.tasks.orphaned_24h}
             </span>
             <small>{runtime.tasks.reason || "Task journal 확인 필요"}</small>
+          </div>
+        ) : null}
+      </section>
+
+      <section className="panel" style={{marginTop: 18}}>
+        <div className="panelHead">
+          <div>
+            <span className="eyebrow">오늘 확인할 운영 이상징후</span>
+            <h2>
+              <span className={briefing.status === "healthy" ? "statePill" : "riskPill"}>
+                {briefing.status === "healthy" ? "정상" : briefing.status === "critical" ? "긴급 확인" : "확인 필요"}
+              </span>
+            </h2>
+          </div>
+          <span className="muted">
+            긴급 {briefing.critical_count} · 경고 {briefing.warning_count} · 범주 {briefing.attention_category_count}
+          </span>
+        </div>
+        <div className="metricGrid">
+          {briefing.cards.map((card) => (
+            <article className="metricCard" key={card.code}>
+              <span>{card.title}</span>
+              <strong>{card.count}</strong>
+              <small>{card.message}</small>
+              {card.count > 0 ? <Link href={card.href}>확인하기 →</Link> : null}
+            </article>
+          ))}
+        </div>
+        {briefing.blocked_actions.length ? (
+          <div className="runtimeAttention">
+            <strong>위험 작업 Guardrail 차단 중</strong>
+            <span>
+              {briefing.blocked_actions.map((row) => row.action_type + ": " + row.reasons.join(", ")).join(" · ")}
+            </span>
           </div>
         ) : null}
       </section>
