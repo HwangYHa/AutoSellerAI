@@ -245,7 +245,8 @@ def test_settlement_board_marks_verified_zero_shipping_as_core_complete():
         assert board["metrics"]["core_complete_lines"] == 1
         assert board["metrics"]["cost_incomplete_lines"] == 0
         assert board["policy"]["ad_zero_is_ambiguous"] is False
-        assert board["policy"]["final_profit_claimed"] is False\n        assert board["metrics"]["finalized_lines"] == 0
+        assert board["policy"]["final_profit_claimed"] is False
+        assert board["metrics"]["finalized_lines"] == 0
     finally:
         _cleanup(ids)
 
