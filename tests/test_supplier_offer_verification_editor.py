@@ -55,7 +55,7 @@ def _fixture_rows():
             supplier_variant_id="",
             source_url="https://example.test/real",
             supply_price_krw=10000,
-            shipping_fee_krw=0,
+            shipping_fee_krw=None,
             stock_qty=None,
             moq=1,
             status="active",
@@ -67,8 +67,8 @@ def _fixture_rows():
             supplier_product_id=f"IMPORT-{token}",
             supplier_variant_id="",
             source_url="",
-            supply_price_krw=0,
-            shipping_fee_krw=0,
+            supply_price_krw=None,
+            shipping_fee_krw=None,
             stock_qty=None,
             moq=1,
             status="active",
@@ -201,7 +201,7 @@ def test_supplier_verification_ignores_unverified_numeric_inputs():
             assert offer is not None
             assert offer.supply_price_krw == 15000
             # Unverified inputs must not leak into canonical commercial facts.
-            assert offer.shipping_fee_krw == 0
+            assert offer.shipping_fee_krw is None
             assert offer.stock_qty is None
             assert offer.moq == 1
     finally:
@@ -252,6 +252,8 @@ def test_supplier_verification_ready_persists_audit_trail():
             assert verification is not None
             assert verification.dropship_order_ready() is True
             assert verification.verification_source == "operator:supplier-page"
+            assert verification.verification_status == "verified"
+            assert verification.verified_by == "owner@example.test"
             assert verification.verified_at is not None
 
             audit = (
