@@ -1,6 +1,7 @@
 """Stable tenant-aware HTTP contract for AutoSellerAI Commerce OS v4."""
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, Generic, TypeVar
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
@@ -9,6 +10,11 @@ from pydantic import BaseModel, Field
 from app.db import get_db
 from app.integrations.marketplaces import list_marketplace_adapters
 from app.observability import observability_status
+from app.os.ad_cost_attribution import (
+    ad_attribution_status,
+    attribute_pending_ad_costs,
+    ingest_ad_cost_observation,
+)
 from app.os.ai_agent import query_operations_conversation
 from app.os.ai_conversation import conversation_view
 from app.os.approval_execution import stage_approved_action
@@ -47,6 +53,7 @@ from app.os.growth_console import create_growth_workflow, growth_board, plan_gro
 from app.orchestration.oneclick import get_process_status, get_next_stage, run_safe_oneclick
 from app.os.supplier_mapping_service import link_supplier_candidate, search_supplier_candidates
 from app.os.supplier_verification_service import supplier_offer_verification_board, update_supplier_offer_verification
+from app.os.learning import learning_feedback_summary
 from app.os.live_ops_read_model import fulfillment_board, inventory_board, pricing_board, settlement_board
 from app.os.settlement_truth import apply_ad_cost_attribution
 from app.os.roadmap import get_roadmap
@@ -106,6 +113,21 @@ class SafeTaskRequest(BaseModel):
     task_type: str
     payload: dict[str, Any] = Field(default_factory=dict)
     dedupe_key: str = ""
+
+
+class AdCostObservationRequest(BaseModel):
+    platform: str = Field(min_length=1, max_length=40)
+    account_key: str = Field(default="default", max_length=80)
+    source_key: str = Field(min_length=1, max_length=220)
+    observation_type: str = Field(pattern="^(spend|not_run)$")
+    amount_krw: int = Field(ge=0)
+    external_order_id: str = Field(default="", max_length=220)
+    external_item_id: str = Field(default="", max_length=220)
+    product_id: int | None = Field(default=None, gt=0)
+    listing_id: int | None = Field(default=None, gt=0)
+    source_type: str = Field(default="", max_length=60)
+    occurred_at: datetime | None = None
+    raw: dict[str, Any] = Field(default_factory=dict)
 
 
 class SettlementAdAttributionRequest(BaseModel):
@@ -1174,6 +1196,103 @@ def command_supplier_order(
         event_key=f"tenant:{tid}:supplier.order.create:approval:{approval_id}",
     )
     return result
+
+
+@router.get("/automation/commerce-intelligence")
+def get_commerce_intelligence(
+    min_samples: int = Query(default=3, ge=1, le=100),
+    tid: int = Depends(tenant_id),
+) -> dict[str, Any]:
+    return {
+        "tenant_id": tid,
+        "ad_attribution": ad_attribution_status(tenant_id=tid),
+        "learning": learning_feedback_summary(
+            tenant_id=tid,
+            min_samples=min_samples,
+            limit=200,
+        ),
+    }
+
+
+@router.post("/automation/supplier-offers/sync")
+def sync_supplier_offers_now(
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    _ = actor
+    return enqueue_task(
+        "supplier_offer_sync",
+        {"tenant_id": tid, "limit": 1000},
+        queue_name="auto",
+    )
+
+
+@router.post("/automation/order-mapping/reconcile")
+def reconcile_order_mapping_now(
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    _ = actor
+    return enqueue_task(
+        "order_mapping",
+        {"tenant_id": tid, "limit": 5000},
+        queue_name="auto",
+    )
+
+
+@router.post("/automation/ad-attribution/run")
+def run_ad_attribution_now(
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    _ = actor
+    return enqueue_task(
+        "ad_cost_attribution",
+        {"tenant_id": tid, "limit": 5000},
+        queue_name="auto",
+    )
+
+
+@router.post("/automation/learning/refresh")
+def refresh_learning_now(
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    _ = actor
+    return enqueue_task(
+        "learning_refresh",
+        {"tenant_id": tid},
+        queue_name="auto",
+    )
+
+
+@router.post("/settlement/ad-observations")
+def post_ad_cost_observation(
+    body: AdCostObservationRequest,
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    _ = actor
+    try:
+        ingested = ingest_ad_cost_observation(
+            tenant_id=tid,
+            platform=body.platform,
+            account_key=body.account_key,
+            source_key=body.source_key,
+            observation_type=body.observation_type,
+            amount_krw=body.amount_krw,
+            external_order_id=body.external_order_id,
+            external_item_id=body.external_item_id,
+            product_id=body.product_id,
+            listing_id=body.listing_id,
+            source_type=body.source_type,
+            occurred_at=body.occurred_at,
+            raw=body.raw,
+        )
+        attribution = attribute_pending_ad_costs(tenant_id=tid, limit=500)
+        return {**ingested, "attribution": attribution}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.get("/operations/runtime")
