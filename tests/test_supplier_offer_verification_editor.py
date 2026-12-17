@@ -67,10 +67,10 @@ def _fixture_rows():
             supplier_product_id=f"IMPORT-{token}",
             supplier_variant_id="",
             source_url="",
-            supply_price_krw=0,
-            shipping_fee_krw=0,
+            supply_price_krw=None,
+            shipping_fee_krw=None,
             stock_qty=None,
-            moq=1,
+            moq=None,
             status="active",
             raw_json="{}",
         )
