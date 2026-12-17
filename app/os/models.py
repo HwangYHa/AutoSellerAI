@@ -446,6 +446,18 @@ class OSSettlementLine(Base):
             "other_cost_krw IS NULL OR other_cost_krw >= 0",
             name="settlement_other_nonnegative",
         ),
+        CheckConstraint(
+            "net_profit_krw = "
+            "COALESCE(gross_revenue_krw, 0) "
+            "- COALESCE(supply_cost_krw, 0) "
+            "- COALESCE(platform_fee_krw, 0) "
+            "- COALESCE(shipping_cost_krw, 0) "
+            "- COALESCE(ad_cost_krw, 0) "
+            "- COALESCE(return_cost_krw, 0) "
+            "- COALESCE(tax_cost_krw, 0) "
+            "- COALESCE(other_cost_krw, 0)",
+            name="settlement_net_profit_formula",
+        ),
     )
 
 
