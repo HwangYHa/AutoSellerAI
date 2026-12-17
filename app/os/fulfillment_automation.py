@@ -21,8 +21,9 @@ from app.db import get_db
 from app.os.approvals import decide_approval, request_approval
 from app.os.commands import stage_command
 from app.os.drivers import get_supplier_order_driver, supplier_driver_status
-from app.os.models import OSApprovalRequest, OSFulfillment, OSSalesOrder, OSSalesOrderItem
+from app.os.models import OSApprovalRequest, OSFulfillment, OSProductVariant, OSSalesOrder, OSSalesOrderItem
 from app.os.domain_events import stage_workflow_event
+from app.os.fulfillment_modes import release_cancelled_internal_reservations
 from app.os.saas_models import OSOutboxEvent
 from app.os.schema import ensure_os_schema
 from app.os.state import (
@@ -183,6 +184,7 @@ def process_new_order_items(limit: int | None = None) -> dict[str, Any]:
         "scanned": len(ids),
         "approval_ready": 0,
         "auto_queued": 0,
+        "internal_ready": 0,
         "manual_or_blocked": 0,
         "errors": 0,
         "details": [],
@@ -197,7 +199,19 @@ def process_new_order_items(limit: int | None = None) -> dict[str, Any]:
                 stats["manual_or_blocked"] += 1
                 stats["details"].append({"order_item_id": item_id, "status": "blocked", "error": requested.get("error"), "code": requested.get("code")})
                 continue
-            if requested.get("already_ordered"):
+            if requested.get("already_ordered") or requested.get("already_prepared"):
+                continue
+            if requested.get("requires_supplier_order") is False:
+                stats["internal_ready"] += 1
+                stats["details"].append({
+                    "order_item_id": item_id,
+                    "fulfillment_id": requested.get("fulfillment_id"),
+                    "status": "internal_ready",
+                    "fulfillment_mode": requested.get("fulfillment_mode"),
+                    "supply_cost_known": requested.get("supply_cost_known"),
+                    "shipping_cost_known": requested.get("shipping_cost_known"),
+                    "inventory_reserved_qty": requested.get("inventory_reserved_qty", 0),
+                })
                 continue
             approval_id = int(requested.get("approval_id") or 0)
             fulfillment_id = int(requested.get("fulfillment_id") or 0)
@@ -375,6 +389,33 @@ def finalize_marketplace_tracking_registration(
             changed = True
         fulfillment.shipped_at = fulfillment.shipped_at or datetime.utcnow()
 
+        if (
+            str(fulfillment.fulfillment_mode or "dropship") == "stocked"
+            and not bool(fulfillment.inventory_committed)
+            and int(fulfillment.inventory_reserved_qty or 0) > 0
+        ):
+            reserved = int(fulfillment.inventory_reserved_qty or 0)
+            variant = db.get(OSProductVariant, int(item.variant_id or 0)) if item.variant_id else None
+            if (
+                variant is not None
+                and bool(variant.fulfillment_stock_known)
+                and variant.fulfillment_stock_qty is not None
+                and int(variant.fulfillment_stock_qty) >= reserved
+                and int(variant.fulfillment_reserved_qty or 0) >= reserved
+            ):
+                variant.fulfillment_stock_qty = int(variant.fulfillment_stock_qty) - reserved
+                variant.fulfillment_reserved_qty = max(
+                    0,
+                    int(variant.fulfillment_reserved_qty or 0) - reserved,
+                )
+                fulfillment.inventory_reserved_qty = 0
+                fulfillment.inventory_committed = True
+            else:
+                fulfillment.failure_code = "INTERNAL_INVENTORY_COMMIT_MISMATCH"
+                fulfillment.failure_message = (
+                    "자체재고 예약과 실제 재고 상태가 일치하지 않아 재고 차감을 확정하지 못했습니다."
+                )
+
         if item.status in {"approved", "ordered"}:
             transition_to_reachable_status(
                 db,
@@ -466,6 +507,7 @@ def sync_supplier_tracking(limit: int | None = None) -> dict[str, Any]:
             db.query(OSFulfillment)
             .filter(
                 OSFulfillment.status.in_(["ordered", "shipping"]),
+                OSFulfillment.fulfillment_mode == "dropship",
                 OSFulfillment.supplier_order_id != "",
             )
             .order_by(OSFulfillment.id.asc())
@@ -607,9 +649,68 @@ def sync_supplier_tracking(limit: int | None = None) -> dict[str, Any]:
     return stats
 
 
+def register_non_dropship_tracking(
+    *,
+    tenant_id: int,
+    fulfillment_id: int,
+    delivery_company: str,
+    tracking_number: str,
+) -> dict[str, Any]:
+    """Persist operator-provided tracking, then stage the normal dangerous command."""
+    company = str(delivery_company or "").strip()
+    tracking = str(tracking_number or "").strip()
+    if not company or not tracking:
+        raise ValueError("택배사와 송장번호가 모두 필요합니다.")
+
+    ensure_os_schema()
+    with get_db() as db:
+        fulfillment = db.get(OSFulfillment, int(fulfillment_id))
+        if fulfillment is None:
+            raise LookupError("Fulfillment를 찾을 수 없습니다.")
+        item = db.get(OSSalesOrderItem, int(fulfillment.order_item_id))
+        order = db.get(OSSalesOrder, int(item.order_id)) if item else None
+        if item is None or order is None or int(order.tenant_id or 1) != int(tenant_id):
+            raise LookupError("Tenant에 속한 주문을 찾을 수 없습니다.")
+        if str(fulfillment.fulfillment_mode or "dropship") == "dropship":
+            raise ValueError("위탁 상품 송장은 공급처 tracking sync 경로를 사용해야 합니다.")
+        if fulfillment.status not in {"ordered", "shipping", "shipped"}:
+            raise ValueError(f"현재 이행 상태에서는 송장을 등록할 수 없습니다: {fulfillment.status}")
+
+        fulfillment.delivery_company = company[:80]
+        fulfillment.tracking_number = tracking[:140]
+        if fulfillment.status == "ordered":
+            transition_to_reachable_status(
+                db,
+                fulfillment,
+                FULFILLMENT_STATES,
+                "shipping",
+                entity_type="fulfillment",
+                actor="operator",
+                reason="internal fulfillment tracking captured",
+                metadata={"tracking_number": tracking},
+            )
+        db.commit()
+
+    with get_db() as db:
+        fulfillment = db.get(OSFulfillment, int(fulfillment_id))
+        item = db.get(OSSalesOrderItem, int(fulfillment.order_item_id)) if fulfillment else None
+        order = db.get(OSSalesOrder, int(item.order_id)) if item else None
+        if not fulfillment or not item or not order:
+            raise LookupError("송장 등록 대상 주문을 다시 찾을 수 없습니다.")
+        staged = _stage_marketplace_tracking_command(order, item, fulfillment)
+    return {
+        **staged,
+        "fulfillment_id": int(fulfillment_id),
+        "fulfillment_mode": str(fulfillment.fulfillment_mode or ""),
+        "delivery_company": company,
+        "tracking_number": tracking,
+    }
+
+
 def run_fulfillment_cycle(limit: int | None = None) -> dict[str, Any]:
     """Run one complete automatic fulfillment iteration."""
     return {
         "purchase": process_new_order_items(limit=limit),
         "tracking": sync_supplier_tracking(limit=limit),
+        "internal_inventory": release_cancelled_internal_reservations(tenant_id=1),
     }
