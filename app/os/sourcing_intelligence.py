@@ -241,6 +241,17 @@ def _searchads_keyword_tool(keyword: str) -> dict[str, Any]:
         }
 
 
+def _competition_score(value: Any) -> float:
+    text = str(value or "").strip().lower()
+    if text in {"낮음", "low", "낮다"}:
+        return 100.0
+    if text in {"중간", "medium", "보통"}:
+        return 60.0
+    if text in {"높음", "high", "높다"}:
+        return 25.0
+    return 50.0
+
+
 def _score_keyword(
     datalab: dict[str, Any],
     keyword_tool: dict[str, Any],
@@ -253,11 +264,13 @@ def _score_keyword(
     trend_score = max(0.0, min(100.0, recent))
     momentum_score = max(0.0, min(100.0, 50.0 + momentum * 2.0))
     supply_score = min(100.0, supplier_count * 12.5)
+    competition_score = _competition_score(keyword_tool.get("competition"))
     total = (
-        volume_score * 0.40
-        + trend_score * 0.30
+        volume_score * 0.35
+        + trend_score * 0.25
         + momentum_score * 0.15
         + supply_score * 0.15
+        + competition_score * 0.10
     )
     return {
         "score": round(total, 1),
@@ -265,7 +278,8 @@ def _score_keyword(
         "trend_score": round(trend_score, 1),
         "momentum_score": round(momentum_score, 1),
         "supply_score": round(supply_score, 1),
-        "method": "월간검색량 40% + 최근관심도 30% + 추세 15% + 공급처 후보수 15%",
+        "competition_score": round(competition_score, 1),
+        "method": "월간검색량 35% + 최근관심도 25% + 상승추세 15% + 공급처 후보수 15% + 광고경쟁도 10%",
     }
 
 
