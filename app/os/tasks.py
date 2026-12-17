@@ -493,7 +493,7 @@ def enqueue_task(task_type: str, payload: dict[str, Any] | None = None, *, queue
                 existing = db.query(OSBackgroundTask).filter(
                     OSBackgroundTask.task_type == task_type,
                     OSBackgroundTask.dedupe_key == dedupe_key,
-                    OSBackgroundTask.status.in_(["queued", "running"]),
+                    OSBackgroundTask.status.in_(["queued", "running", "succeeded"]),
                 ).order_by(OSBackgroundTask.id.desc()).first()
                 if existing:
                     return {"reused": True, "task_id": existing.id, "status": existing.status}
