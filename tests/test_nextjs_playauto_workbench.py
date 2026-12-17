@@ -11,6 +11,9 @@ def test_global_workbench_shell_is_mounted():
     assert "퀵등록" in topbar
     assert "퀵수집" in topbar
     assert "globalWorkbenchSearch" in topbar
+    assert "quickPopover" in topbar
+    assert "primaryRail" in sidebar
+    assert "secondaryRail" in sidebar
     assert 'href: "/settings"' in sidebar
 
 
@@ -56,6 +59,9 @@ def test_workbench_css_keeps_dense_tables_and_tabs():
         ".topWorkbenchBar",
         ".workspaceTabs",
         ".globalWorkbenchSearch",
+        ".primaryRail",
+        ".secondaryRail",
+        ".quickPopoverPanel",
         ".gridActionToolbar",
         ".settingsRows",
         ".schedulerQuickGrid",
