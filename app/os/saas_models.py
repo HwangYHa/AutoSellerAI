@@ -161,6 +161,9 @@ class OSOutboxEvent(Base):
     aggregate_type: Mapped[str] = mapped_column(String(80), index=True)
     aggregate_id: Mapped[str] = mapped_column(String(160), index=True)
     payload_json: Mapped[str] = mapped_column(Text, default="{}")
+    queue_name: Mapped[str] = mapped_column(String(80), default="default", index=True)
+    is_dangerous: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    idempotency_key: Mapped[str] = mapped_column(String(180), default="", index=True)
     status: Mapped[str] = mapped_column(String(30), default="pending", index=True)
     # pending | processing | succeeded | retry | dead
     attempts: Mapped[int] = mapped_column(Integer, default=0)
@@ -168,6 +171,7 @@ class OSOutboxEvent(Base):
     available_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
     next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
     processed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
     last_error: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
