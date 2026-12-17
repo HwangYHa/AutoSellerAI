@@ -75,6 +75,15 @@ def dispatch_once(*, limit: int = CLAIM_LIMIT) -> dict[str, Any]:
                 continue
             try:
                 task_type, queue_name = command_route(event.event_type)
+                persisted_queue = str(event.queue_name or "")
+                if persisted_queue and persisted_queue != queue_name:
+                    raise RuntimeError(
+                        f"OUTBOX_ROUTE_MISMATCH: persisted={persisted_queue} resolved={queue_name}"
+                    )
+                if bool(event.is_dangerous) != (queue_name == "dangerous"):
+                    raise RuntimeError(
+                        "OUTBOX_DANGER_CLASSIFICATION_MISMATCH"
+                    )
                 payload = _loads(event.payload_json)
                 payload["_command_event_type"] = str(event.event_type)
                 payload["_outbox_event_id"] = int(event.id)
