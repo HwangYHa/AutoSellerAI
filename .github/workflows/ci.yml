@@ -259,6 +259,66 @@ jobs:
           test "$(docker compose exec -T postgres psql -U autoseller -d autoseller_migration_edge -tAc "SELECT COUNT(*) FROM pg_constraint WHERE conrelid='os_order_claims'::regclass AND contype='u' AND pg_get_constraintdef(oid)='UNIQUE (tenant_id, platform, external_claim_id)'")" = "1"
           test "$(docker compose exec -T postgres psql -U autoseller -d autoseller_migration_edge -tAc "SELECT COUNT(*) FROM pg_constraint WHERE conrelid='os_order_claims'::regclass AND contype='u' AND pg_get_constraintdef(oid)='UNIQUE (platform, external_claim_id)'")" = "0"
 
+          # Reproduce a real pre-0014 production shape: supplier commercial facts
+          # are still NOT NULL and an offer has no verification row yet.
+          docker compose exec -T postgres dropdb -U autoseller --if-exists autoseller_truth_edge
+          docker compose exec -T postgres createdb -U autoseller autoseller_truth_edge
+
+          docker compose run --rm --no-deps \
+            -e DATABASE_URL=postgresql+psycopg://autoseller:autoseller_local@postgres:5432/autoseller_truth_edge \
+            db-bootstrap alembic upgrade 20261215_0013
+
+          docker compose exec -T postgres psql -U autoseller -d autoseller_truth_edge -v ON_ERROR_STOP=1 <<'SQL'
+          WITH s AS (
+              INSERT INTO os_suppliers (
+                  code, name, enabled, capabilities_json, connection_status,
+                  last_checked_at, created_at, updated_at
+              )
+              VALUES (
+                  'ci-null-backfill', 'CI Null Backfill', TRUE, '{}', 'ok',
+                  NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+              )
+              RETURNING id
+          ),
+          p AS (
+              INSERT INTO os_products (
+                  tenant_id, sku, name, brand, category, origin, material,
+                  status, product_type, content_json, created_at, updated_at
+              )
+              VALUES (
+                  1, 'CI-NULL-BACKFILL-SKU', 'CI Null Backfill Product',
+                  '', '', '', '', 'active', 'dropship', '{}',
+                  CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+              )
+              RETURNING id
+          )
+          INSERT INTO os_supplier_offers (
+              supplier_id, product_id, variant_id,
+              supplier_product_id, supplier_variant_id, source_url,
+              supply_price_krw, shipping_fee_krw, stock_qty, moq,
+              lead_time_days, status, raw_json, last_synced_at,
+              created_at, updated_at, supplier_account_id
+          )
+          SELECT
+              s.id, p.id, NULL,
+              'CI-NULL-BACKFILL-PRODUCT', '', '',
+              0, 0, NULL, 1,
+              0, 'active', '{}', CURRENT_TIMESTAMP,
+              CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, NULL
+          FROM s, p;
+          SQL
+
+          test "$(docker compose exec -T postgres psql -U autoseller -d autoseller_truth_edge -tAc "SELECT is_nullable FROM information_schema.columns WHERE table_name='os_supplier_offers' AND column_name='supply_price_krw'")" = "NO"
+
+          docker compose run --rm --no-deps \
+            -e DATABASE_URL=postgresql+psycopg://autoseller:autoseller_local@postgres:5432/autoseller_truth_edge \
+            db-bootstrap alembic upgrade head
+
+          test "$(docker compose exec -T postgres psql -U autoseller -d autoseller_truth_edge -tAc "SELECT version_num FROM alembic_version")" = "20261217_0017_timestamptz_utc"
+          test "$(docker compose exec -T postgres psql -U autoseller -d autoseller_truth_edge -tAc "SELECT is_nullable FROM information_schema.columns WHERE table_name='os_supplier_offers' AND column_name='supply_price_krw'")" = "YES"
+          test "$(docker compose exec -T postgres psql -U autoseller -d autoseller_truth_edge -tAc "SELECT data_type FROM information_schema.columns WHERE table_name='os_supplier_offers' AND column_name='supply_price_krw'")" = "bigint"
+          test "$(docker compose exec -T postgres psql -U autoseller -d autoseller_truth_edge -tAc "SELECT COUNT(*) FROM os_supplier_offers WHERE supplier_product_id='CI-NULL-BACKFILL-PRODUCT' AND supply_price_krw IS NULL AND shipping_fee_krw IS NULL AND moq IS NULL")" = "1"
+
       - name: Start services
         run: docker compose up -d
       - name: Wait for Seller API, Social API and Commerce Web

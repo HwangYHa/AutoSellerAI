@@ -32,6 +32,28 @@ def upgrade() -> None:
             ["verification_status"],
         )
 
+    # Expand first: legacy 0013 columns are NOT NULL, so PostgreSQL must
+    # permit NULL before backfilling unknown facts. This ordering is critical for
+    # real upgraded databases that already contain unverified supplier offers.
+    with op.batch_alter_table("os_supplier_offers") as batch:
+        batch.alter_column(
+            "supply_price_krw",
+            existing_type=sa.Integer(),
+            type_=sa.BigInteger(),
+            nullable=True,
+        )
+        batch.alter_column(
+            "shipping_fee_krw",
+            existing_type=sa.Integer(),
+            type_=sa.BigInteger(),
+            nullable=True,
+        )
+        batch.alter_column(
+            "moq",
+            existing_type=sa.Integer(),
+            nullable=True,
+        )
+
     # Invalid legacy values are demoted back to unknown before NULL normalization.
     op.execute(
         """
@@ -132,23 +154,6 @@ def upgrade() -> None:
     )
 
     with op.batch_alter_table("os_supplier_offers") as batch:
-        batch.alter_column(
-            "supply_price_krw",
-            existing_type=sa.Integer(),
-            type_=sa.BigInteger(),
-            nullable=True,
-        )
-        batch.alter_column(
-            "shipping_fee_krw",
-            existing_type=sa.Integer(),
-            type_=sa.BigInteger(),
-            nullable=True,
-        )
-        batch.alter_column(
-            "moq",
-            existing_type=sa.Integer(),
-            nullable=True,
-        )
         batch.create_check_constraint(
             "ck_os_supplier_offer_supply_price_positive",
             "supply_price_krw IS NULL OR supply_price_krw > 0",
