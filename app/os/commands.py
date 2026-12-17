@@ -37,7 +37,7 @@ def stage_command(
 ) -> dict[str, Any]:
     """Persist a command in PostgreSQL before any broker interaction."""
     ensure_os_schema()
-    command_route(event_type)
+    _task_type, queue_name = command_route(event_type)
     with get_db() as db:
         row = stage_outbox_event(
             db,
@@ -47,6 +47,8 @@ def stage_command(
             aggregate_id=aggregate_id,
             payload=payload,
             event_key=event_key,
+            queue_name=queue_name,
+            is_dangerous=queue_name == "dangerous",
         )
         db.commit()
         return {
@@ -54,5 +56,7 @@ def stage_command(
             "outbox_event_id": int(row.id),
             "event_key": str(row.event_key),
             "event_type": str(row.event_type),
+            "queue_name": str(row.queue_name),
+            "is_dangerous": bool(row.is_dangerous),
             "status": str(row.status),
         }
