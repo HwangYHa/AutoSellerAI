@@ -180,7 +180,9 @@ def commerce_integrity_report(*, tenant_id: int = 1) -> dict[str, Any]:
                         | OSOfferVerification.stock_known.is_(False)
                         | OSOfferVerification.moq_known.is_(False)
                         | OSOfferVerification.variant_identity_verified.is_(False)
+                        | OSOfferVerification.online_sale_allowed_known.is_(False)
                         | OSOfferVerification.online_sale_allowed.is_(False)
+                        | OSOfferVerification.authenticity_evidence_known.is_(False)
                         | OSOfferVerification.authenticity_evidence_available.is_(False)
                     ),
                 ),
