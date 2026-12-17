@@ -56,6 +56,8 @@ from app.os.live_ops_read_model import fulfillment_board, inventory_board, prici
 from app.os.settlement_truth import apply_ad_cost_attribution
 from app.os.roadmap import get_roadmap
 from app.os.release_readiness import get_production_readiness
+from app.os.operations_briefing import operations_briefing
+from app.os.order_mapping import reconcile_order_item_mappings
 from app.os.outbox_recovery import retry_dead_outbox_event
 from app.os.runtime_health import get_runtime_health
 from app.os.task_recovery import recover_stale_safe_tasks
@@ -111,6 +113,10 @@ class SafeTaskRequest(BaseModel):
     task_type: str
     payload: dict[str, Any] = Field(default_factory=dict)
     dedupe_key: str = ""
+
+
+class OrderMappingReconcileRequest(BaseModel):
+    limit: int = Field(default=1000, ge=1, le=5000)
 
 
 class SettlementAdAttributionRequest(BaseModel):
@@ -810,6 +816,16 @@ def bulk_order_shipment_hold(
     )
 
 
+@router.post("/orders/reconcile-mappings")
+def reconcile_order_mappings(
+    body: OrderMappingReconcileRequest,
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    _ = actor
+    return reconcile_order_item_mappings(tenant_id=tid, limit=body.limit)
+
+
 @router.get("/orders/{order_id}")
 def get_order_detail(
     order_id: int,
@@ -1314,6 +1330,13 @@ def command_supplier_order(
 def get_operations_runtime(tid: int = Depends(tenant_id)) -> dict[str, Any]:
     _ = tid
     return get_runtime_health()
+
+
+@router.get("/operations/briefing")
+def get_operations_briefing(
+    tid: int = Depends(tenant_id),
+) -> dict[str, Any]:
+    return operations_briefing(tenant_id=tid)
 
 
 @router.get("/operations/observability")
