@@ -261,9 +261,17 @@ export default async function SettlementPage({
             <span className="eyebrow">주문 품목 손익 원장</span>
             <h2>실순이익 운영 원장</h2>
           </div>
-          <div className="tableHeadMeta">
-            <span>검색 결과 {data.count}건</span>
-            <span>현재 페이지 {data.items.length}건</span>
+          <div className="gridHeadRight">
+            <div className="gridActionToolbar">
+              <Link href="/orders">주문</Link>
+              <Link href="/fulfillment">발주·배송</Link>
+              <Link href="/growth">성장/귀속</Link>
+              <Link href="/operations">운영 관제</Link>
+            </div>
+            <div className="tableHeadMeta">
+              <span>검색 결과 {data.count}건</span>
+              <span>현재 페이지 {data.items.length}건</span>
+            </div>
           </div>
         </div>
 
