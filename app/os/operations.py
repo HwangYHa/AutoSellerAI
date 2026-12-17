@@ -19,6 +19,7 @@ from app.os.models import (
     OSFulfillment,
     OSListing,
     OSProduct,
+    OSSalesOrder,
     OSSalesOrderItem,
     OSSupplier,
     OSSupplierOffer,
