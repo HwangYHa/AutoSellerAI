@@ -175,7 +175,7 @@ class OSListing(Base):
     external_product_id: Mapped[str] = mapped_column(String(220), default="", index=True)
     status: Mapped[str] = mapped_column(String(30), default="draft", index=True)
     # draft | pending_approval | publishing | active | paused | failed | archived
-    sale_price_krw: Mapped[int] = mapped_column(Integer, default=0)
+    sale_price_krw: Mapped[int] = mapped_column(KRW, default=0)
     title: Mapped[str] = mapped_column(String(500), default="")
     error: Mapped[str] = mapped_column(Text, default="")
     last_synced_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -350,7 +350,7 @@ class OSFulfillment(Base):
     )
     supplier_code: Mapped[str] = mapped_column(String(50), default="", index=True)
     supplier_order_id: Mapped[str] = mapped_column(String(220), default="", index=True)
-    idempotency_key: Mapped[str] = mapped_column(String(160), default="", index=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(160), nullable=True, unique=True, index=True)
     status: Mapped[str] = mapped_column(String(30), default="pending_approval", index=True)
     # pending_approval | approved | ordering | ordered | shipping | shipped | completed | failed | cancelled
     quantity: Mapped[int] = mapped_column(Integer, default=1)
