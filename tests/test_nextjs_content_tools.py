@@ -41,3 +41,10 @@ def test_growth_hub_connects_campaign_director_and_detail_generation():
     assert "/director/prepare" in actions
     assert "/detail-generation" in actions
     assert "/threads-drafts" in actions
+
+
+def test_overview_exposes_migrated_operations_hub():
+    page = Path("web/app/page.tsx").read_text(encoding="utf-8")
+    for href in ["/sourcing", "/seo", "/image-studio", "/growth", "/threads", "/orders", "/ai"]:
+        assert f'"{href}"' in page
+    assert "운영 도구 허브" in page
