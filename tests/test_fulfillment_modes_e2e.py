@@ -208,7 +208,6 @@ def test_stocked_fulfillment_reserves_then_commits_inventory_without_supplier_or
         with get_db() as db:
             before_approvals = db.query(OSApprovalRequest).filter(
                 OSApprovalRequest.action_type == "supplier.order",
-                OSApprovalRequest.entity_id == str(ids["item"]),
             ).count()
 
         result = request_order_fulfillment(
@@ -281,7 +280,6 @@ def test_stocked_fulfillment_reserves_then_commits_inventory_without_supplier_or
 
             after_approvals = db.query(OSApprovalRequest).filter(
                 OSApprovalRequest.action_type == "supplier.order",
-                OSApprovalRequest.entity_id == str(ids["item"]),
             ).count()
             assert after_approvals == before_approvals
     finally:
