@@ -214,3 +214,117 @@ def test_multi_item_ad_observation_without_item_identity_stays_ambiguous():
                 db.delete(row)
             db.commit()
         _cleanup_order(order_id)
+
+
+
+def test_provider_correction_moves_ad_cost_without_leaving_old_item_charge():
+    ensure_os_schema()
+    token = uuid4().hex
+    order_ids: list[int] = []
+    item_ids: list[int] = []
+    line_ids: list[int] = []
+    source_key = f"ad-move-{token}"
+
+    with get_db() as db:
+        for idx in (1, 2):
+            order = OSSalesOrder(
+                tenant_id=1,
+                platform="coupang",
+                account_key="default",
+                external_order_id=f"AD-MOVE-ORDER-{idx}-{token}",
+                status="completed",
+            )
+            db.add(order)
+            db.flush()
+            item = OSSalesOrderItem(
+                order_id=int(order.id),
+                external_item_id=f"AD-MOVE-ITEM-{idx}-{token}",
+                product_name=f"ad move item {idx}",
+                quantity=1,
+                unit_sale_price_krw=20000,
+                status="completed",
+            )
+            db.add(item)
+            db.flush()
+            line = OSSettlementLine(
+                tenant_id=1,
+                order_item_id=int(item.id),
+                platform="coupang",
+                gross_revenue_krw=20000,
+                supply_cost_krw=10000,
+                platform_fee_krw=2000,
+                shipping_cost_krw=3000,
+                ad_cost_krw=0,
+                return_cost_krw=0,
+                tax_cost_krw=0,
+                other_cost_krw=0,
+                net_profit_krw=5000,
+                status="settled",
+                settlement_stage="estimated",
+                ad_cost_attribution_status="unattributed",
+                is_finalized=False,
+            )
+            db.add(line)
+            db.flush()
+            order_ids.append(int(order.id))
+            item_ids.append(int(item.id))
+            line_ids.append(int(line.id))
+        db.commit()
+
+    try:
+        ingest_ad_cost_observation(
+            tenant_id=1,
+            platform="coupang",
+            account_key="default",
+            source_key=source_key,
+            observation_type="spend",
+            amount_krw=800,
+            external_order_id=f"AD-MOVE-ORDER-1-{token}",
+            external_item_id=f"AD-MOVE-ITEM-1-{token}",
+            source_type="pytest",
+        )
+        attribute_pending_ad_costs(tenant_id=1, limit=100)
+
+        with get_db() as db:
+            assert db.get(OSSettlementLine, line_ids[0]).ad_cost_krw == 800
+            assert db.get(OSSettlementLine, line_ids[1]).ad_cost_krw == 0
+
+        ingest_ad_cost_observation(
+            tenant_id=1,
+            platform="coupang",
+            account_key="default",
+            source_key=source_key,
+            observation_type="spend",
+            amount_krw=800,
+            external_order_id=f"AD-MOVE-ORDER-2-{token}",
+            external_item_id=f"AD-MOVE-ITEM-2-{token}",
+            source_type="pytest-correction",
+        )
+        attribute_pending_ad_costs(tenant_id=1, limit=100)
+
+        with get_db() as db:
+            old_line = db.get(OSSettlementLine, line_ids[0])
+            new_line = db.get(OSSettlementLine, line_ids[1])
+            assert old_line.ad_cost_krw == 0
+            assert old_line.ad_cost_attribution_status == "unattributed"
+            assert new_line.ad_cost_krw == 800
+            assert new_line.ad_cost_attribution_status == "attributed"
+    finally:
+        with get_db() as db:
+            row = db.query(OSAdCostObservation).filter_by(source_key=source_key).first()
+            if row:
+                db.delete(row)
+            for item_id in item_ids:
+                for row in db.query(OSSettlementEntry).filter_by(order_item_id=item_id).all():
+                    db.delete(row)
+                line = db.query(OSSettlementLine).filter_by(order_item_id=item_id).first()
+                if line:
+                    db.delete(line)
+                item = db.get(OSSalesOrderItem, item_id)
+                if item:
+                    db.delete(item)
+            for order_id in order_ids:
+                order = db.get(OSSalesOrder, order_id)
+                if order:
+                    db.delete(order)
+            db.commit()
