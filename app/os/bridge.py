@@ -509,16 +509,28 @@ def _sync_financials(db, product_map: dict[int, OSProduct]) -> int:
         if not item:
             continue
         line = db.query(OSSettlementLine).filter_by(order_item_id=item.id).first()
+        gross = int(round(float(legacy.gross_revenue or 0)))
+        supply = int(round(float(legacy.supply_cost or 0)))
+        fee = int(round(float(legacy.platform_fee or 0)))
+        shipping = int(round(float(legacy.net_shipping_cost or 0)))
+        ad = int(round(float(legacy.ad_cost or 0)))
+        returns = int(round(float(legacy.return_cost or 0)))
+        tax = int(round(float(legacy.vat_payable or 0)))
         values = {
-            "gross_revenue_krw": int(round(float(legacy.gross_revenue or 0))),
-            "supply_cost_krw": int(round(float(legacy.supply_cost or 0))),
-            "platform_fee_krw": int(round(float(legacy.platform_fee or 0))),
-            "shipping_cost_krw": int(round(float(legacy.net_shipping_cost or 0))),
-            "ad_cost_krw": int(round(float(legacy.ad_cost or 0))),
-            "return_cost_krw": int(round(float(legacy.return_cost or 0))),
-            "tax_cost_krw": int(round(float(legacy.vat_payable or 0))),
-            "net_profit_krw": int(round(float(legacy.net_profit or 0))),
-            "status": "settled" if legacy.settled_at else "provisional",
+            "gross_revenue_krw": gross,
+            "supply_cost_krw": supply,
+            "platform_fee_krw": fee,
+            "shipping_cost_krw": shipping,
+            "ad_cost_krw": ad,
+            "ad_cost_attribution_status": "attributed" if ad > 0 else "unattributed",
+            "return_cost_krw": returns,
+            "tax_cost_krw": tax,
+            "other_cost_krw": 0,
+            "net_profit_krw": gross - supply - fee - shipping - ad - returns - tax,
+            "settlement_stage": "estimated",
+            "is_finalized": False,
+            "finalized_at": None,
+            "status": "provisional" if legacy.settled_at else "estimated",
             "settled_at": legacy.settled_at,
         }
         if not line:
