@@ -143,22 +143,22 @@ export default async function GrowthPage({
                     <div className="growthActionStack">
                       <form action={buildGrowthPlan}>
                         <input type="hidden" name="workflow_id" value={row.id} />
-                        <input type="hidden" name="product_id" value={productId || row.os_product_id || 0} />
+                        <input type="hidden" name="product_id" value={productId || 0} />
                         <button className="ghostButton" type="submit">AI 실행 계획</button>
                       </form>
                       <form action={prepareThreadsDrafts}>
                         <input type="hidden" name="workflow_id" value={row.id} />
-                        <input type="hidden" name="product_id" value={productId || row.os_product_id || 0} />
+                        <input type="hidden" name="product_id" value={productId || 0} />
                         <button className="ghostButton" type="submit">Threads 초안</button>
                       </form>
                       <form action={prepareCampaignAssets}>
                         <input type="hidden" name="workflow_id" value={row.id} />
-                        <input type="hidden" name="product_id" value={productId || row.os_product_id || 0} />
+                        <input type="hidden" name="product_id" value={productId || 0} />
                         <button className="ghostButton" type="submit">캠페인 자동 준비</button>
                       </form>
                       <form action={generateDetailAssets}>
                         <input type="hidden" name="workflow_id" value={row.id} />
-                        <input type="hidden" name="product_id" value={productId || row.os_product_id || 0} />
+                        <input type="hidden" name="product_id" value={productId || 0} />
                         <button className="dangerButton" type="submit" title="이미지 API 비용이 발생할 수 있습니다.">AI 상세이미지</button>
                       </form>
                     </div>
