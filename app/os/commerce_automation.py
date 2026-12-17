@@ -624,7 +624,7 @@ def run_inventory_automation(confirmations_required: int = 2) -> dict[str, Any]:
                     state.low_stock_confirmations = 0
                     state.restock_confirmations = 0
                     state.last_error = (
-                        "verified supplier stock unavailable or stale; "
+                        "verified inventory fact unavailable/stale or mode not stock-managed; "
                         "external mutation blocked"
                     )
                     if previous_stock is not None:
