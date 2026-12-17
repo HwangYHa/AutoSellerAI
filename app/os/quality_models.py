@@ -67,4 +67,5 @@ class OSOfferVerification(Base):
             self.verification_status == "verified"
             and self.commercial_facts_complete()
             and self.online_sale_allowed
+            and self.authenticity_verified
         )
