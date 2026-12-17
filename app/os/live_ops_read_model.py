@@ -840,8 +840,10 @@ def settlement_board(
             "ad_cost_krw": 0,
             "return_cost_krw": 0,
             "tax_cost_krw": 0,
+            "other_cost_krw": 0,
             "net_profit_krw": 0,
             "settled_lines": 0,
+            "finalized_lines": 0,
             "provisional_lines": 0,
             "core_complete_lines": 0,
             "cost_incomplete_lines": 0,
@@ -859,9 +861,13 @@ def settlement_board(
             ad = int(line.ad_cost_krw or 0)
             returns = int(line.return_cost_krw or 0)
             tax = int(line.tax_cost_krw or 0)
+            other = int(line.other_cost_krw or 0)
             profit = int(line.net_profit_krw or 0)
             margin_rate = (profit / gross) if gross > 0 else 0.0
             line_status = str(line.status or "").lower()
+            settlement_stage = str(line.settlement_stage or "estimated").lower()
+            ad_status = str(line.ad_cost_attribution_status or "unattributed").lower()
+            is_finalized = bool(line.is_finalized and settlement_stage == "confirmed")
             settled_like = line_status in {"settled", "adjusted"}
 
             platform_name = str(line.platform or order.platform or "").lower()
@@ -912,7 +918,7 @@ def settlement_board(
                 missing_costs.append("platform_fee")
 
             core_complete = not missing_costs
-            ad_attributed = ad > 0
+            ad_attributed = ad_status == "attributed"
             if core_complete:
                 metrics["core_complete_lines"] += 1
             else:
@@ -926,13 +932,15 @@ def settlement_board(
                 risk_code = "COST_GAP"
             elif profit < 0:
                 risk_code = "NEGATIVE"
-            elif not settled_like:
+            elif not is_finalized:
                 risk_code = "PROVISIONAL"
             else:
                 risk_code = "OK"
 
             if not core_complete:
                 confidence = "LOW"
+            elif is_finalized:
+                confidence = "FINAL"
             elif settled_like:
                 confidence = "CORE_COMPLETE"
             else:
@@ -945,9 +953,12 @@ def settlement_board(
             metrics["ad_cost_krw"] += ad
             metrics["return_cost_krw"] += returns
             metrics["tax_cost_krw"] += tax
+            metrics["other_cost_krw"] += other
             metrics["net_profit_krw"] += profit
             if settled_like:
                 metrics["settled_lines"] += 1
+            if is_finalized:
+                metrics["finalized_lines"] += 1
             else:
                 metrics["provisional_lines"] += 1
 
@@ -971,7 +982,8 @@ def settlement_board(
                 "ad_cost_krw": ad,
                 "return_cost_krw": returns,
                 "tax_cost_krw": tax,
-                "total_cost_krw": supply + fee + shipping + ad + returns + tax,
+                "other_cost_krw": other,
+                "total_cost_krw": supply + fee + shipping + ad + returns + tax + other,
                 "net_profit_krw": profit,
                 "margin_rate": margin_rate,
                 "revenue_known": revenue_known,
@@ -981,9 +993,9 @@ def settlement_board(
                 "core_cost_complete": core_complete,
                 "missing_costs": missing_costs,
                 "ad_cost_attributed": ad_attributed,
-                "ad_cost_status": (
-                    "ATTRIBUTED" if ad_attributed else "ZERO_OR_UNATTRIBUTED"
-                ),
+                "ad_cost_status": ad_status.upper(),
+                "settlement_stage": settlement_stage,
+                "is_finalized": is_finalized,
                 "channel_settlement_linked": channel is not None,
                 "supplier_offer_id": offer_id or None,
                 "supplier_code": (
@@ -997,11 +1009,13 @@ def settlement_board(
                 "profit_confidence": confidence,
                 "risk": risk_code,
                 "settled_at": line.settled_at,
+                "finalized_at": line.finalized_at,
                 "ordered_at": order.ordered_at,
                 "updated_at": line.updated_at,
                 "profit_scope_note": (
                     "순이익은 현재 원장에 기록된 비용 기준입니다. "
-                    "광고비 0원은 광고 미집행과 미귀속을 구분하지 못하므로 별도 상태로 표시합니다."
+                    "광고비는 not_run / unattributed / attributed 상태를 분리하며, "
+                    "confirmed는 모든 Truth Gate가 충족된 경우에만 표시합니다."
                 ),
             })
 
@@ -1037,6 +1051,7 @@ def settlement_board(
             + int(metrics["ad_cost_krw"])
             + int(metrics["return_cost_krw"])
             + int(metrics["tax_cost_krw"])
+            + int(metrics["other_cost_krw"])
         )
         metrics["core_complete_rate"] = (
             int(metrics["core_complete_lines"]) / int(metrics["lines"])
@@ -1099,8 +1114,10 @@ def settlement_board(
                     "shipping_cost",
                     "platform_fee",
                 ],
-                "ad_zero_is_ambiguous": True,
-                "final_profit_claimed": False,
+                "ad_zero_is_ambiguous": False,
+                "ad_attribution_states": ["not_run", "unattributed", "attributed"],
+                "final_profit_supported": True,
+                "final_profit_claimed": int(metrics["finalized_lines"]) > 0,
             },
             "platforms": platforms,
             "items": page,
