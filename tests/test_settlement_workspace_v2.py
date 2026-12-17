@@ -503,3 +503,23 @@ def test_explicit_ad_attribution_updates_ledger_and_profit():
             assert line.is_finalized is True
     finally:
         _cleanup(ids)
+
+
+
+def test_supplier_amount_mismatch_blocks_confirmed_profit():
+    ids = _seed_settlement(shipping=0, shipping_known=True, channel_linked=True)
+    try:
+        with get_db() as db:
+            line = db.get(OSSettlementLine, ids["line_id"])
+            fulfillment = db.get(OSFulfillment, ids["fulfillment_id"])
+            assert line is not None
+            assert fulfillment is not None
+            fulfillment.failure_code = "SUPPLIER_AMOUNT_MISMATCH"
+            fulfillment.failure_message = "actual total differs from approved cost split"
+            line.ad_cost_attribution_status = "not_run"
+            assert try_finalize_settlement(db, line) is False
+            assert line.is_finalized is False
+            assert line.settlement_stage == "estimated"
+            db.rollback()
+    finally:
+        _cleanup(ids)
