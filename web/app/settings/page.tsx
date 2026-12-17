@@ -41,7 +41,7 @@ export default async function SettingsPage() {
     <PageShell
       eyebrow="시스템 · 환경설정"
       title="환경설정"
-      description="PlayAuto의 환경설정 패턴처럼 주문·재고·상품·자동화·계정 설정을 업무 단위로 모아 확인합니다. 외부 변경은 기존 승인 경계를 유지합니다."
+      description="주문·재고·상품·자동화·계정 설정을 고밀도 업무형 인터페이스로 모아 확인합니다. 외부 변경은 기존 승인 경계를 유지합니다."
     >
       <div className="settingsTopSummary">
         <div><span>운영 모드</span><strong>개인 전용</strong><small>플랜 제한 없음</small></div>
