@@ -13,10 +13,10 @@ export default async function LoginPage({
     <div className="loginShell">
       <section className="loginCard">
         <div className="brand loginBrand">
-          <span className="brandMark">A</span>
+          <span className="brandMark">M</span>
           <div>
             <strong>{PRODUCT_NAME}</strong>
-            <small>커머스 운영체제</small>
+            <small>AI Commerce Operations</small>
           </div>
         </div>
         <div>
