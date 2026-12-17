@@ -941,8 +941,6 @@ def settlement_board(
 
             if not core_complete:
                 risk_code = "COST_GAP"
-            elif profit < 0:
-                risk_code = "NEGATIVE"
             elif not ad_resolved:
                 risk_code = "AD_UNATTRIBUTED"
             elif profit_value is not None and profit < 0:
