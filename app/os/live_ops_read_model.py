@@ -566,10 +566,16 @@ def inventory_board(
         product_id_set = [int(row.id) for row in products]
 
         offer_rows = []
+        internal_variants_by_product: dict[int, list[OSProductVariant]] = {}
         policies = {}
         states = {}
         listings_by_product: dict[int, list[OSListing]] = {}
         if product_id_set:
+            for profile in db.query(OSProductVariant).filter(
+                OSProductVariant.product_id.in_(product_id_set),
+                OSProductVariant.status == "active",
+            ).all():
+                internal_variants_by_product.setdefault(int(profile.product_id), []).append(profile)
             offer_rows = (
                 db.query(OSSupplierOffer, OSOfferVerification, OSSupplier)
                 .outerjoin(
@@ -628,12 +634,15 @@ def inventory_board(
             "stale": 0,
             "auto_sold_out": 0,
             "proposal_eligible": 0,
+            "not_applicable": 0,
         }
         all_items: list[dict[str, Any]] = []
 
         for product in products:
             pid = int(product.id)
+            fulfillment_mode = str(product.fulfillment_mode or "dropship").lower()
             offer_rows_for_product = real_offers_by_product.get(pid, [])
+            internal_variants = internal_variants_by_product.get(pid, [])
             verified_stock_rows = [
                 (offer, verification, supplier)
                 for offer, verification, supplier in offer_rows_for_product
@@ -644,21 +653,43 @@ def inventory_board(
                 )
             ]
 
-            observed_stock = (
-                max(int(offer.stock_qty or 0) for offer, _, _ in verified_stock_rows)
-                if verified_stock_rows
-                else None
-            )
-
+            stock_applicable = fulfillment_mode in {"dropship", "stocked"}
+            internal_stock_ambiguous = False
             evidence_times: list[datetime] = []
-            for offer, verification, _ in verified_stock_rows:
-                for candidate in (
-                    offer.last_synced_at,
-                    verification.verified_at if verification else None,
-                    verification.updated_at if verification else None,
-                ):
-                    if candidate is not None:
-                        evidence_times.append(candidate)
+            if fulfillment_mode == "dropship":
+                observed_stock = (
+                    max(int(offer.stock_qty or 0) for offer, _, _ in verified_stock_rows)
+                    if verified_stock_rows else None
+                )
+                for offer, verification, _ in verified_stock_rows:
+                    for candidate in (
+                        offer.last_synced_at,
+                        verification.verified_at if verification else None,
+                        verification.updated_at if verification else None,
+                    ):
+                        if candidate is not None:
+                            evidence_times.append(candidate)
+            elif fulfillment_mode == "stocked":
+                # Existing marketplace stock mutation is product/listing scoped.
+                # Only a single canonical active variant may drive it safely.
+                internal_stock_ambiguous = len(internal_variants) != 1
+                profile = internal_variants[0] if len(internal_variants) == 1 else None
+                observed_stock = (
+                    max(
+                        0,
+                        int(profile.fulfillment_stock_qty or 0)
+                        - int(profile.fulfillment_reserved_qty or 0),
+                    )
+                    if profile is not None
+                    and bool(profile.fulfillment_stock_known)
+                    and profile.fulfillment_stock_qty is not None
+                    else None
+                )
+                if profile is not None and observed_stock is not None:
+                    evidence_times.append(profile.updated_at or profile.created_at)
+            else:
+                observed_stock = None
+
             latest_sync = max(evidence_times) if evidence_times else None
 
             policy = policies.get(pid)
@@ -672,16 +703,26 @@ def inventory_board(
                 and (latest_sync is None or latest_sync < stale_before)
             )
 
-            real_offer_count = len(offer_rows_for_product)
-            verified_stock_offer_count = len(verified_stock_rows)
-            if observed_stock is None:
+            real_offer_count = len(offer_rows_for_product) if fulfillment_mode == "dropship" else 0
+            verified_stock_offer_count = (
+                len(verified_stock_rows) if fulfillment_mode == "dropship" else 0
+            )
+            if not stock_applicable:
+                risk_code = "OK"
+                stock_status = "NOT_APPLICABLE"
+                metrics["not_applicable"] += 1
+            elif observed_stock is None:
                 risk_code = "UNKNOWN"
-                stock_status = "UNVERIFIED" if real_offer_count else "NO_OFFER"
-                metrics["unknown_stock"] += 1
-                if real_offer_count:
+                if fulfillment_mode == "stocked":
+                    stock_status = "UNVERIFIED"
                     metrics["stock_unverified"] += 1
                 else:
-                    metrics["no_supplier_offer"] += 1
+                    stock_status = "UNVERIFIED" if real_offer_count else "NO_OFFER"
+                    if real_offer_count:
+                        metrics["stock_unverified"] += 1
+                    else:
+                        metrics["no_supplier_offer"] += 1
+                metrics["unknown_stock"] += 1
             else:
                 stock_status = "VERIFIED"
                 metrics["known_stock"] += 1
@@ -711,6 +752,7 @@ def inventory_board(
             proposal_action = ""
             if (
                 stock_status == "VERIFIED"
+                and not internal_stock_ambiguous
                 and not is_stale
                 and auto_soldout_enabled
                 and sellable
@@ -725,20 +767,39 @@ def inventory_board(
                 metrics["proposal_eligible"] += 1
 
             best_verified_cost = None
-            for offer, verification, supplier in offer_rows_for_product:
-                if (
-                    verification is not None
-                    and bool(verification.price_known)
-                    and bool(verification.shipping_fee_known)
-                    and int(offer.supply_price_krw or 0) > 0
-                ):
-                    row = (
-                        int(offer.supply_price_krw or 0) + int(offer.shipping_fee_krw or 0),
-                        offer,
-                        supplier,
-                    )
-                    if best_verified_cost is None or row[0] < best_verified_cost[0]:
-                        best_verified_cost = row
+            internal_cost = None
+            internal_shipping = None
+            if fulfillment_mode == "dropship":
+                for offer, verification, supplier in offer_rows_for_product:
+                    if (
+                        verification is not None
+                        and bool(verification.price_known)
+                        and bool(verification.shipping_fee_known)
+                        and offer.supply_price_krw is not None
+                    ):
+                        row = (
+                            int(offer.supply_price_krw or 0) + int(offer.shipping_fee_krw or 0),
+                            offer,
+                            supplier,
+                        )
+                        if best_verified_cost is None or row[0] < best_verified_cost[0]:
+                            best_verified_cost = row
+            elif internal_variants and all(
+                bool(profile.fulfillment_unit_cost_known)
+                and profile.fulfillment_unit_cost_krw is not None
+                and bool(profile.fulfillment_shipping_cost_known)
+                and profile.fulfillment_shipping_cost_krw is not None
+                for profile in internal_variants
+            ):
+                conservative = max(
+                    internal_variants,
+                    key=lambda profile: (
+                        int(profile.fulfillment_unit_cost_krw or 0)
+                        + int(profile.fulfillment_shipping_cost_krw or 0)
+                    ),
+                )
+                internal_cost = int(conservative.fulfillment_unit_cost_krw or 0)
+                internal_shipping = int(conservative.fulfillment_shipping_cost_krw or 0)
 
             all_items.append({
                 "product_id": pid,
@@ -747,8 +808,11 @@ def inventory_board(
                 "brand": str(product.brand or ""),
                 "product_status": str(product.status or ""),
                 "product_type": str(product.product_type or ""),
+                "fulfillment_mode": fulfillment_mode,
+                "stock_applicable": stock_applicable,
+                "internal_stock_ambiguous": internal_stock_ambiguous,
                 "observed_stock": observed_stock,
-                "stock_verified": stock_status == "VERIFIED",
+                "stock_verified": stock_status in {"VERIFIED", "NOT_APPLICABLE"},
                 "stock_status": stock_status,
                 "real_offer_count": real_offer_count,
                 "verified_stock_offer_count": verified_stock_offer_count,
@@ -761,15 +825,17 @@ def inventory_board(
                 ),
                 "best_supply_price_krw": (
                     int(best_verified_cost[1].supply_price_krw or 0)
-                    if best_verified_cost else 0
+                    if best_verified_cost else int(internal_cost or 0)
                 ),
                 "best_shipping_fee_krw": (
                     int(best_verified_cost[1].shipping_fee_krw or 0)
-                    if best_verified_cost else 0
+                    if best_verified_cost else int(internal_shipping or 0)
                 ),
                 "supplier_code": (
                     str(best_verified_cost[2].code or "")
-                    if best_verified_cost else ""
+                    if best_verified_cost else (
+                        "internal" if fulfillment_mode != "dropship" else ""
+                    )
                 ),
                 "active_listing_count": active_listing_count,
                 "paused_listing_count": paused_listing_count,
@@ -811,6 +877,8 @@ def inventory_board(
                 "verified_stock_required": True,
                 "stale_stock_can_mutate": False,
                 "auto_soldout_default": False,
+                "stocked_multi_variant_can_auto_mutate": False,
+                "non_stock_modes": ["made_to_order", "oem", "manual"],
             },
             "items": page,
             "count": len(filtered),
