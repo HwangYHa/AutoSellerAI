@@ -206,9 +206,9 @@ def upgrade() -> None:
         )
         with op.batch_alter_table("os_listing_variants") as batch:
             fks = {fk.get("name") for fk in sa.inspect(bind).get_foreign_keys("os_listing_variants")}
-            if "fk_os_listing_variants_active_supplier_offer_id_os_supplier_offers" not in fks:
+            if "fk_os_listing_variants_active_supplier_offer_id" not in fks:
                 batch.create_foreign_key(
-                    "fk_os_listing_variants_active_supplier_offer_id_os_supplier_offers",
+                    "fk_os_listing_variants_active_supplier_offer_id",
                     "os_supplier_offers",
                     ["active_supplier_offer_id"],
                     ["id"],
@@ -253,9 +253,9 @@ def upgrade() -> None:
         ))
         with op.batch_alter_table("os_sales_order_items") as batch:
             fks = {fk.get("name") for fk in sa.inspect(bind).get_foreign_keys("os_sales_order_items")}
-            if "fk_os_sales_order_items_listing_variant_id_os_listing_variants" not in fks:
+            if "fk_os_sales_order_items_listing_variant_id" not in fks:
                 batch.create_foreign_key(
-                    "fk_os_sales_order_items_listing_variant_id_os_listing_variants",
+                    "fk_os_sales_order_items_listing_variant_id",
                     "os_listing_variants",
                     ["listing_variant_id"],
                     ["id"],
@@ -300,17 +300,17 @@ def upgrade() -> None:
         ))
         fk_names = {fk.get("name") for fk in sa.inspect(bind).get_foreign_keys("os_fulfillments")}
         with op.batch_alter_table("os_fulfillments") as batch:
-            if "fk_os_fulfillments_supplier_id_os_suppliers" not in fk_names:
+            if "fk_os_fulfillments_supplier_id" not in fk_names:
                 batch.create_foreign_key(
-                    "fk_os_fulfillments_supplier_id_os_suppliers",
+                    "fk_os_fulfillments_supplier_id",
                     "os_suppliers",
                     ["supplier_id"],
                     ["id"],
                     ondelete="SET NULL",
                 )
-            if "fk_os_fulfillments_approval_id_os_approval_requests" not in fk_names:
+            if "fk_os_fulfillments_approval_id" not in fk_names:
                 batch.create_foreign_key(
-                    "fk_os_fulfillments_approval_id_os_approval_requests",
+                    "fk_os_fulfillments_approval_id",
                     "os_approval_requests",
                     ["approval_id"],
                     ["id"],
@@ -385,9 +385,9 @@ def upgrade() -> None:
 
         fk_names = {fk.get("name") for fk in sa.inspect(bind).get_foreign_keys("os_settlement_lines")}
         with op.batch_alter_table("os_settlement_lines") as batch:
-            if "fk_os_settlement_lines_fulfillment_id_os_fulfillments" not in fk_names:
+            if "fk_os_settlement_lines_fulfillment_id" not in fk_names:
                 batch.create_foreign_key(
-                    "fk_os_settlement_lines_fulfillment_id_os_fulfillments",
+                    "fk_os_settlement_lines_fulfillment_id",
                     "os_fulfillments",
                     ["fulfillment_id"],
                     ["id"],
@@ -416,17 +416,17 @@ def upgrade() -> None:
         ))
         fk_names = {fk.get("name") for fk in sa.inspect(bind).get_foreign_keys("os_learning_signals")}
         with op.batch_alter_table("os_learning_signals") as batch:
-            if "fk_os_learning_signals_supplier_id_os_suppliers" not in fk_names:
+            if "fk_os_learning_signals_supplier_id" not in fk_names:
                 batch.create_foreign_key(
-                    "fk_os_learning_signals_supplier_id_os_suppliers",
+                    "fk_os_learning_signals_supplier_id",
                     "os_suppliers",
                     ["supplier_id"],
                     ["id"],
                     ondelete="SET NULL",
                 )
-            if "fk_os_learning_signals_order_item_id_os_sales_order_items" not in fk_names:
+            if "fk_os_learning_signals_order_item_id" not in fk_names:
                 batch.create_foreign_key(
-                    "fk_os_learning_signals_order_item_id_os_sales_order_items",
+                    "fk_os_learning_signals_order_item_id",
                     "os_sales_order_items",
                     ["order_item_id"],
                     ["id"],
