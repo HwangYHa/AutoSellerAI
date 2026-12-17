@@ -16,6 +16,7 @@ SUPPORTED_PROPOSAL_ACTIONS = {
     "marketplace.price.update",
     "marketplace.stock.update",
     "marketplace.tracking.register",
+    "supplier.offer.switch",
 }
 
 _REQUIRED_FIELDS: dict[str, tuple[str, ...]] = {
@@ -28,6 +29,7 @@ _REQUIRED_FIELDS: dict[str, tuple[str, ...]] = {
         "delivery_company",
         "tracking_number",
     ),
+    "supplier.offer.switch": ("listing_variant_id", "to_offer_id"),
 }
 
 
