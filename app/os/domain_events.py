@@ -53,6 +53,8 @@ def stage_workflow_event(
         aggregate_id=aggregate_id,
         payload=payload,
         event_key=key,
+        queue_name="automation",
+        is_dangerous=False,
     )
 
 
