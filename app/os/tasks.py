@@ -16,7 +16,7 @@ from rq import Queue, get_current_job
 
 from app.config import get_settings
 from app.db import get_db
-from app.observability import capture_exception
+from app.observability import capture_exception, current_request_id
 from app.os.models import OSBackgroundTask
 from app.os.schema import ensure_os_schema
 from app.sqlite_runtime import retry_sqlite_write
@@ -485,7 +485,11 @@ def run_task(task_id: int) -> dict[str, Any]:
 def enqueue_task(task_type: str, payload: dict[str, Any] | None = None, *, queue_name: str = "auto", dedupe_key: str = "") -> dict[str, Any]:
     ensure_os_schema(); payload = payload or {}
     queue_name = queue_for_task(task_type, queue_name)
-    correlation_id = str(payload.get("_correlation_id") or "")
+    correlation_id = str(
+        payload.get("_correlation_id")
+        or current_request_id()
+        or ""
+    )
 
     def create_journal_row() -> dict[str, Any]:
         with get_db() as db:
