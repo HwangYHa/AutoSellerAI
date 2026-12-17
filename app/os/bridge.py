@@ -93,6 +93,7 @@ def _upsert_product(db, legacy: Product) -> OSProduct:
             material=legacy.material or "",
             status=status_map.get(legacy.status, "draft"),
             product_type="dropship",
+            fulfillment_mode="dropship",
             content_json=_dumps(content),
         )
         db.add(row)
@@ -407,6 +408,10 @@ def _sync_orders(db, product_map: dict[int, OSProduct], variant_map: dict[int, O
                     int(round(float(legacy.unit_price or 0)))
                     * max(1, int(legacy.quantity or 1))
                 ),
+                fulfillment_mode=(
+                    str(os_product.fulfillment_mode or "dropship")
+                    if os_product else "dropship"
+                ),
                 status=desired_item_status,
                 exception_code="UNLINKED_PRODUCT" if not os_product else "",
             )
@@ -458,7 +463,11 @@ def _sync_orders(db, product_map: dict[int, OSProduct], variant_map: dict[int, O
             )
 
         if os_product:
-            supplier = _supplier(db, legacy.supplier or "") if legacy.supplier else None
+            supplier = (
+                _supplier(db, legacy.supplier or "")
+                if legacy.supplier and str(item.fulfillment_mode or "dropship") == "dropship"
+                else None
+            )
             offer = None
             if supplier:
                 offer = db.query(OSSupplierOffer).filter_by(
@@ -478,6 +487,7 @@ def _sync_orders(db, product_map: dict[int, OSProduct], variant_map: dict[int, O
                         supplier_offer_id=offer.id if offer else None,
                         supplier_code=legacy.supplier or "",
                         supplier_order_id=legacy.supplier_order_id or "",
+                        fulfillment_mode=str(item.fulfillment_mode or "dropship"),
                         status=desired_fulfillment_status,
                         quantity=item.quantity,
                         delivery_company=legacy.delivery_company or "",
