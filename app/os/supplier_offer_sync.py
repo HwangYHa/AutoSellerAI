@@ -148,8 +148,11 @@ def refresh_supplier_offers(
                     db.flush()
 
                 changed_fields: list[str] = []
-                if has_unstable_options and variant_specific:
+                if has_unstable_options:
+                    # No current adapter provides a stable option identifier for
+                    # these option groups, so automatic ordering must remain gated.
                     verification.variant_identity_verified = False
+                if has_unstable_options and variant_specific:
                     verification.verification_status = "needs_review"
                     verification.verification_source = f"{code}:auto-refresh"
                     verification.note = (
