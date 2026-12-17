@@ -138,7 +138,10 @@ def test_supplier_mapping_board_distinguishes_placeholder_verification_and_ready
             stock_known=True,
             moq_known=True,
             variant_identity_verified=True,
+            online_sale_allowed_known=True,
+
             online_sale_allowed=True,
+            authenticity_evidence_known=True,
             authenticity_evidence_available=True,
             verification_status="verified",
             verification_source="pytest",

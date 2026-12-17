@@ -280,10 +280,10 @@ export type SupplierOfferVerificationBoard = {
     supplier_product_id: string;
     supplier_variant_id: string;
     source_url: string;
-    supply_price_krw: number;
-    shipping_fee_krw: number;
+    supply_price_krw: number | null;
+    shipping_fee_krw: number | null;
     stock_qty: number | null;
-    moq: number;
+    moq: number | null;
     lead_time_days: number;
     verification: {
       price_known: boolean;
@@ -291,7 +291,9 @@ export type SupplierOfferVerificationBoard = {
       stock_known: boolean;
       moq_known: boolean;
       variant_identity_verified: boolean;
+      online_sale_allowed_known: boolean;
       online_sale_allowed: boolean;
+      authenticity_evidence_known: boolean;
       authenticity_evidence_available: boolean;
       verification_source: string;
       note: string;
@@ -311,16 +313,18 @@ export type SupplierOfferVerificationResult = {
   supplier_product_id: string;
   dropship_order_ready: boolean;
   verification: {
-    supply_price_krw: number;
-    shipping_fee_krw: number;
+    supply_price_krw: number | null;
+    shipping_fee_krw: number | null;
     stock_qty: number | null;
-    moq: number;
+    moq: number | null;
     price_known: boolean;
     shipping_fee_known: boolean;
     stock_known: boolean;
     moq_known: boolean;
     variant_identity_verified: boolean;
+    online_sale_allowed_known: boolean;
     online_sale_allowed: boolean;
+    authenticity_evidence_known: boolean;
     authenticity_evidence_available: boolean;
     verification_source: string;
     note: string;
@@ -660,6 +664,36 @@ export type SettlementBoard = {
 };
 
 
+export type CommerceIntelligence = {
+  tenant_id: number;
+  ad_attribution: {
+    ok: boolean;
+    observations: number;
+    pending: number;
+    attributed: number;
+    ambiguous: number;
+    unmatched: number;
+    observed_spend_krw: number;
+  };
+  learning: {
+    ok: boolean;
+    signal_count: number;
+    offer_count: number;
+    eligible_offer_count: number;
+    min_samples: number;
+    items: Array<{
+      offer_id: number;
+      samples: number;
+      eligible: boolean;
+      avg_margin_bps: number;
+      return_rate_bps: number;
+      avg_delay_hours: number;
+      avg_profit_krw: number;
+      score: number;
+    }>;
+  };
+};
+
 export type AutomationBoard = {
   metrics: {
     workflow_rules: number;
@@ -907,6 +941,37 @@ export type ApprovalRow = {
   expires_at: string | null;
 };
 
+
+export type CommerceIntegrity = {
+  ok: boolean;
+  tenant_id: number;
+  checked_at: string;
+  issue_count: number;
+  blank_identity: Record<string, number>;
+  unmapped_open_order_items: number;
+  offer_truth_violations: number;
+  settlement_truth_violations: number;
+  outbox: {
+    dead: number;
+    overdue: number;
+    stale_processing: number;
+  };
+  missing_correlation: {
+    outbox: number;
+    tasks: number;
+    operations: number;
+  };
+  sequences: {
+    supported: boolean;
+    checked: number;
+    issues: Array<{
+      table: string;
+      max_id: number;
+      sequence: string;
+      last_value: number | null;
+    }>;
+  };
+};
 
 export type RuntimeHealth = {
   ok: boolean;

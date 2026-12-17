@@ -17,11 +17,13 @@ from app.os.models import (
     OSApprovalRequest,
     OSFulfillment,
     OSListing,
+    OSListingVariant,
     OSProduct,
     OSSalesOrderItem,
     OSSupplier,
     OSSupplierOffer,
 )
+from app.os.learning import supplier_offer_learning_score
 from app.os.quality_models import OSOfferVerification
 from app.os.schema import ensure_os_schema
 from app.os.state import FULFILLMENT_STATES, LISTING_STATES, ORDER_ITEM_STATES, transition_status
@@ -203,27 +205,108 @@ def execute_listing_publish(approval_id: int, *, actor: str = "worker") -> dict[
     return result
 
 
+def _offer_ready_for_item(db, item: OSSalesOrderItem, offer: OSSupplierOffer) -> bool:
+    verification = db.query(OSOfferVerification).filter_by(offer_id=int(offer.id)).first()
+    if not verification or not verification.dropship_order_ready():
+        return False
+    quantity = max(1, int(item.quantity or 1))
+    if offer.supply_price_krw is None or int(offer.supply_price_krw) <= 0:
+        return False
+    if offer.shipping_fee_krw is None:
+        return False
+    if offer.moq is None or int(offer.moq) > quantity:
+        return False
+    if offer.stock_qty is None or int(offer.stock_qty) < quantity:
+        return False
+    return True
+
+
+def _learned_offer_choice(
+    db,
+    item: OSSalesOrderItem,
+    offers: list[OSSupplierOffer],
+    *,
+    min_samples: int = 3,
+    min_score_gap: int = 250,
+) -> OSSupplierOffer | None:
+    ready = [offer for offer in offers if _offer_ready_for_item(db, item, offer)]
+    if len(ready) == 1:
+        return ready[0]
+    if len(ready) < 2:
+        return None
+
+    scored = [
+        (offer, supplier_offer_learning_score(db, int(offer.id), min_samples=min_samples))
+        for offer in ready
+    ]
+    if not all(score["eligible"] for _, score in scored):
+        return None
+
+    scored.sort(
+        key=lambda pair: (
+            -int(pair[1]["score"]),
+            -int(pair[1]["samples"]),
+            int(pair[0].id),
+        )
+    )
+    top_offer, top = scored[0]
+    runner = scored[1][1]
+    if int(top["score"]) - int(runner["score"]) < int(min_score_gap):
+        return None
+    return top_offer
+
+
 def _select_supplier_offer(db, item: OSSalesOrderItem) -> tuple[OSSupplierOffer | None, str]:
     if item.supplier_offer_id:
-        existing = db.query(OSSupplierOffer).filter_by(id=item.supplier_offer_id, status="active").first()
+        existing = db.query(OSSupplierOffer).filter_by(
+            id=item.supplier_offer_id,
+            status="active",
+        ).first()
         if existing:
             if item.variant_id and existing.variant_id not in {None, item.variant_id}:
                 return None, "SUPPLIER_VARIANT_MISMATCH"
             return existing, ""
-    base = db.query(OSSupplierOffer).filter_by(product_id=item.product_id, status="active")
+
+    if item.listing_variant_id:
+        listing_variant = db.get(OSListingVariant, int(item.listing_variant_id))
+        if listing_variant and listing_variant.active_supplier_offer_id:
+            active = db.query(OSSupplierOffer).filter_by(
+                id=int(listing_variant.active_supplier_offer_id),
+                status="active",
+            ).first()
+            if active:
+                if item.variant_id and active.variant_id not in {None, item.variant_id}:
+                    return None, "SUPPLIER_VARIANT_MISMATCH"
+                return active, ""
+
+    base = db.query(OSSupplierOffer).filter_by(
+        product_id=item.product_id,
+        status="active",
+    )
     if item.variant_id:
         exact = base.filter(OSSupplierOffer.variant_id == item.variant_id).all()
-        if len(exact) == 1: return exact[0], ""
-        if len(exact) > 1: return None, "SUPPLIER_SELECTION_REQUIRED"
-        fallback = base.filter(OSSupplierOffer.variant_id.is_(None)).all()
-        if len(fallback) == 1: return fallback[0], ""
-        if len(fallback) > 1: return None, "SUPPLIER_SELECTION_REQUIRED"
-        return None, "NO_VARIANT_OFFER"
-    offers = base.all()
-    if len(offers) == 1: return offers[0], ""
-    if not offers: return None, "NO_SUPPLIER_OFFER"
-    return None, "SUPPLIER_SELECTION_REQUIRED"
+        if len(exact) == 1:
+            return exact[0], ""
+        if len(exact) > 1:
+            learned = _learned_offer_choice(db, item, exact)
+            return (learned, "") if learned else (None, "SUPPLIER_SELECTION_REQUIRED")
 
+        fallback = base.filter(OSSupplierOffer.variant_id.is_(None)).all()
+        if len(fallback) == 1:
+            return fallback[0], ""
+        if len(fallback) > 1:
+            learned = _learned_offer_choice(db, item, fallback)
+            return (learned, "") if learned else (None, "SUPPLIER_SELECTION_REQUIRED")
+        return None, "NO_VARIANT_OFFER"
+
+    offers = base.all()
+    if len(offers) == 1:
+        return offers[0], ""
+    if not offers:
+        return None, "NO_SUPPLIER_OFFER"
+
+    learned = _learned_offer_choice(db, item, offers)
+    return (learned, "") if learned else (None, "SUPPLIER_SELECTION_REQUIRED")
 
 def _validate_offer_for_order(db, item: OSSalesOrderItem, offer: OSSupplierOffer) -> tuple[str, OSOfferVerification | None]:
     verification = db.query(OSOfferVerification).filter_by(offer_id=offer.id).first()

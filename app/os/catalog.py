@@ -142,8 +142,18 @@ def _upsert_offer_verification(
     row.stock_known = variant.stock_qty is not None
     row.moq_known = item.moq is not None
     row.variant_identity_verified = variant_identity_verified
-    row.online_sale_allowed = item.online_sale_allowed is True
-    row.authenticity_evidence_available = item.authenticity_evidence_available is True
+    row.online_sale_allowed_known = item.online_sale_allowed is not None
+    row.online_sale_allowed = (
+        bool(item.online_sale_allowed)
+        if row.online_sale_allowed_known
+        else False
+    )
+    row.authenticity_evidence_known = item.authenticity_evidence_available is not None
+    row.authenticity_evidence_available = (
+        bool(item.authenticity_evidence_available)
+        if row.authenticity_evidence_known
+        else False
+    )
     row.verification_status = (
         "verified"
         if all((
@@ -152,14 +162,20 @@ def _upsert_offer_verification(
             row.stock_known,
             row.moq_known,
             row.variant_identity_verified,
+            row.online_sale_allowed_known,
             row.online_sale_allowed,
+            row.authenticity_evidence_known,
             row.authenticity_evidence_available,
         ))
         else "needs_review"
     )
     row.verification_source = str(item.verification_source or "")[:80]
     row.note = str(item.verification_note or "")
-    row.verified_at = datetime.utcnow()
+    row.verified_at = (
+        datetime.utcnow()
+        if row.verification_status == "verified"
+        else None
+    )
     return row
 
 

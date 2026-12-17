@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import json
 import logging
 import time
 from typing import Any
@@ -137,23 +138,75 @@ class OwnerClanClient:
         except Exception as exc:
             return {"ok": False, "environment": self.environment, "error": str(exc)}
 
-    def get_item(self, key: str) -> dict[str, Any] | None:
-        query = """
-        query OwnerClanItem($key: String!) {
-          item(key: $key) {
+    @staticmethod
+    def _item_fields(*, include_compliance: bool = True) -> str:
+        compliance = """
+            guaranteedShippingPeriod
+            openmarketSellable
+            boxQuantity
+        """ if include_compliance else ""
+        return f"""
             key
             name
             model
-            options {
+            production
+            origin
+            price
+            fixedPrice
+            category {{ key name fullName }}
+            shippingFee
+            shippingType
+            images(size: large)
+            status
+            options {{
+              key
               price
               quantity
-              optionAttributes { name value }
-            }
-          }
-        }
+              optionAttributes {{ name value }}
+            }}
+            taxFree
+            adultOnly
+            returnable
+            {compliance}
+        """
+
+    def get_item(self, key: str) -> dict[str, Any] | None:
+        query = f"""
+        query OwnerClanItem($key: String!) {{
+          item(key: $key) {{
+            {self._item_fields(include_compliance=True)}
+          }}
+        }}
         """
         data = self.graphql(query, {"key": key})
         return data.get("item")
+
+    def get_items_by_keys(self, keys: list[str]) -> list[dict[str, Any]]:
+        normalized = list(dict.fromkeys(
+            str(key or "").strip() for key in keys if str(key or "").strip()
+        ))
+        if not normalized:
+            return []
+        if len(normalized) > 5000:
+            raise ValueError("오너클랜 itemsByKeys는 요청당 최대 5000개 key만 지원합니다.")
+
+        # The official itemsByKeys example documents option.key and supports up
+        # to 5000 keys. Compliance-only fields are intentionally omitted here;
+        # periodic refresh preserves previously verified compliance facts.
+        # The official example uses an inline String array. JSON string
+        # escaping is compatible with GraphQL string literals and avoids guessing
+        # a stricter variable nullability signature than the published schema.
+        keys_literal = json.dumps(normalized, ensure_ascii=False)
+        query = f"""
+        query OwnerClanItemsByKeys {{
+          itemsByKeys(keys: {keys_literal}) {{
+            {self._item_fields(include_compliance=False)}
+          }}
+        }}
+        """
+        data = self.graphql(query)
+        rows = data.get("itemsByKeys") or []
+        return [row for row in rows if isinstance(row, dict)]
 
     def list_orders(self, *, first: int = 100, after: str | None = None,
                     date_from: int | None = None, date_to: int | None = None,

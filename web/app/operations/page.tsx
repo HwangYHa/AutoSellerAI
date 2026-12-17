@@ -1,15 +1,16 @@
 import { PageShell } from "@/components/page-shell";
-import { commerceGet, type Collection, type JobRow, type ObservabilityStatus, type OutboxRow, type RuntimeHealth, type TransitionRow } from "@/lib/api";
+import { commerceGet, type Collection, type CommerceIntegrity, type JobRow, type ObservabilityStatus, type OutboxRow, type RuntimeHealth, type TransitionRow } from "@/lib/api";
 import { koQueue, koStatus, koTask } from "@/lib/ko-labels";
 import { recoverSafeTasks, retryDeadOutbox } from "./actions";
 
 export default async function OperationsPage() {
-  const [jobs, outbox, transitions, runtime, observability] = await Promise.all([
+  const [jobs, outbox, transitions, runtime, observability, integrity] = await Promise.all([
     commerceGet<Collection<JobRow>>("/jobs?limit=80"),
     commerceGet<Collection<OutboxRow>>("/outbox?limit=80"),
     commerceGet<Collection<TransitionRow>>("/state-transitions?limit=80"),
     commerceGet<RuntimeHealth>("/operations/runtime"),
     commerceGet<ObservabilityStatus>("/operations/observability"),
+    commerceGet<CommerceIntegrity>("/operations/integrity"),
   ]);
 
   const failedJobs = jobs.items.filter((x) => ["failed", "orphaned"].includes(x.status)).length;
@@ -51,6 +52,44 @@ export default async function OperationsPage() {
             <small>{runtime.tasks.reason || "Task journal 확인 필요"}</small>
           </div>
         ) : null}
+      </section>
+
+      <section className="panel" style={{marginTop: 18}}>
+        <div className="panelHead">
+          <div>
+            <span className="eyebrow">데이터 무결성</span>
+            <h2>PostgreSQL · Truth · Outbox 점검</h2>
+          </div>
+          <span className={integrity.ok ? "statePill" : "riskPill"}>
+            {integrity.ok ? "정상" : `이슈 ${integrity.issue_count}건`}
+          </span>
+        </div>
+        <div className="metricGrid">
+          <article className="metricCard">
+            <span>미매핑 주문품목</span>
+            <strong>{integrity.unmapped_open_order_items}</strong>
+            <small>product/listing variant 연결 필요</small>
+          </article>
+          <article className="metricCard">
+            <span>Truth 위반</span>
+            <strong>{integrity.offer_truth_violations + integrity.settlement_truth_violations}</strong>
+            <small>Offer {integrity.offer_truth_violations} · Settlement {integrity.settlement_truth_violations}</small>
+          </article>
+          <article className="metricCard">
+            <span>Outbox 주의</span>
+            <strong>{integrity.outbox.dead + integrity.outbox.overdue + integrity.outbox.stale_processing}</strong>
+            <small>dead {integrity.outbox.dead} · 지연 {integrity.outbox.overdue} · processing {integrity.outbox.stale_processing}</small>
+          </article>
+          <article className="metricCard">
+            <span>PK Sequence</span>
+            <strong>{integrity.sequences.issues.length}</strong>
+            <small>{integrity.sequences.supported ? `${integrity.sequences.checked}개 검사` : "PostgreSQL 전용"}</small>
+          </article>
+        </div>
+        <p className="muted" style={{marginTop: 12}}>
+          빈 외부 식별자 {Object.values(integrity.blank_identity).reduce((sum, value) => sum + value, 0)}건 ·
+          상관관계 누락 {integrity.missing_correlation.outbox + integrity.missing_correlation.tasks + integrity.missing_correlation.operations}건
+        </p>
       </section>
 
       <section className="panel" style={{marginTop: 18}}>

@@ -15,15 +15,20 @@ from typing import Any
 
 from app.db import get_db
 from app.os.catalog import ingest_supplier_catalog_item
-from app.os.catalog_contracts import SupplierCatalogItem, SupplierCatalogVariant
 from app.os.models import OSProduct
 from app.os.quality_models import OSOfferVerification
 from app.os.schema import ensure_os_schema
 from app.suppliers.base import NormalizedProduct
+from app.os.supplier_evidence import candidate_evidence, catalog_item_from_candidate
 from app.suppliers.registry import get_adapter
 
 
 _ALLOWED_SUPPLIERS = {"onchannel", "ownerclan"}
+
+# Backward-compatible internal aliases. The implementation now lives in the
+# shared supplier_evidence trust boundary.
+_candidate_evidence = candidate_evidence
+_catalog_item_from_candidate = catalog_item_from_candidate
 
 
 def _clean_text(value: str) -> str:
@@ -54,96 +59,14 @@ def _product(tenant_id: int, product_id: int) -> OSProduct:
         return row
 
 
-def _int_if_present(raw: dict[str, Any], *keys: str) -> int | None:
-    for key in keys:
-        if key not in raw:
-            continue
-        value = raw.get(key)
-        if value is None or value == "":
-            continue
-        try:
-            return int(float(value))
-        except (TypeError, ValueError):
-            continue
-    return None
-
-
-def _ownerclan_stock_evidence(raw: dict[str, Any]) -> tuple[int | None, bool]:
-    options = raw.get("options")
-    if not isinstance(options, list) or not options:
-        return None, False
-    quantities: list[int] = []
-    for option in options:
-        if not isinstance(option, dict) or "quantity" not in option:
-            return None, False
-        try:
-            quantities.append(max(0, int(option.get("quantity"))))
-        except (TypeError, ValueError):
-            return None, False
-    return sum(quantities), True
-
-
-def _candidate_evidence(product: NormalizedProduct) -> dict[str, Any]:
-    raw = product.raw_data if isinstance(product.raw_data, dict) else {}
-    supplier = str(product.supplier_id or "").lower()
-
-    price_known = float(product.supply_price or 0) > 0
-    stock_value: int | None = None
-    stock_known = False
-    shipping_value: int | None = None
-    shipping_known = False
-    moq_value: int | None = None
-    moq_known = False
-    variant_identity_verified = not bool(product.options)
-
-    if supplier == "ownerclan":
-        stock_value, stock_known = _ownerclan_stock_evidence(raw)
-        shipping_value = _int_if_present(
-            raw,
-            "shippingFee",
-            "shipping_fee",
-            "deliveryFee",
-            "delivery_fee",
-        )
-        shipping_known = shipping_value is not None
-        moq_value = _int_if_present(raw, "moq", "minimumQty", "minOrderQty")
-        moq_known = moq_value is not None
-        # Current OwnerClan item query exposes attributes but no stable option key.
-        variant_identity_verified = not bool(product.options)
-
-    elif supplier == "onchannel":
-        # Current scraper can prove a logged-in supply price, but stock/shipping/MOQ
-        # compatibility defaults must not be treated as supplier facts.
-        raw_price = float(product.supply_price or 0)
-        price_known = raw_price > 0
-        stock_value = None
-        stock_known = False
-        shipping_value = None
-        shipping_known = False
-        moq_value = None
-        moq_known = False
-        variant_identity_verified = not bool(product.options)
-
-    return {
-        "price_known": price_known,
-        "stock_known": stock_known,
-        "stock_qty": stock_value,
-        "shipping_fee_known": shipping_known,
-        "shipping_fee_krw": shipping_value,
-        "moq_known": moq_known,
-        "moq": moq_value,
-        "variant_identity_verified": variant_identity_verified,
-    }
-
-
 def _candidate(product: NormalizedProduct, target: OSProduct) -> dict[str, Any]:
-    evidence = _candidate_evidence(product)
+    evidence = candidate_evidence(product)
     return {
         "supplier_code": str(product.supplier_id or ""),
         "supplier_product_id": str(product.raw_id or ""),
         "name": str(product.name or ""),
         "source_url": str(product.raw_url or ""),
-        "supply_price_krw": int(round(float(product.supply_price or 0))),
+        "supply_price_krw": evidence["supply_price_krw"],
         "stock_qty": evidence["stock_qty"],
         "shipping_fee_krw": evidence["shipping_fee_krw"],
         "moq": evidence["moq"],
@@ -160,6 +83,11 @@ def _candidate(product: NormalizedProduct, target: OSProduct) -> dict[str, Any]:
             evidence["stock_known"],
             evidence["moq_known"],
             evidence["variant_identity_verified"],
+            evidence["online_sale_allowed_known"],
+            evidence["online_sale_allowed"] is True,
+            # Current supplier APIs do not prove authenticity. Manual evidence
+            # is therefore required before automatic dropship ordering.
+            False,
         )),
     }
 
@@ -237,78 +165,6 @@ def search_supplier_candidates(
     }
 
 
-def _catalog_item_from_candidate(product: NormalizedProduct) -> SupplierCatalogItem:
-    evidence = _candidate_evidence(product)
-    variants: tuple[SupplierCatalogVariant, ...] = ()
-
-    # If the supplier product has option groups but no stable supplier-variant
-    # identifier in the current adapter, create an explicit unverified variant.
-    # This intentionally keeps variant_identity_verified=False.
-    if product.options:
-        variants = (
-            SupplierCatalogVariant(
-                supplier_variant_id="",
-                option_key="__unverified__",
-                option_values={},
-                supply_price_krw=(
-                    int(round(float(product.supply_price)))
-                    if evidence["price_known"]
-                    else None
-                ),
-                stock_qty=(
-                    int(evidence["stock_qty"])
-                    if evidence["stock_known"] and evidence["stock_qty"] is not None
-                    else None
-                ),
-                status="active",
-                raw={"option_groups": product.options},
-            ),
-        )
-
-    return SupplierCatalogItem(
-        supplier_code=str(product.supplier_id or ""),
-        supplier_product_id=str(product.raw_id or ""),
-        name=str(product.name or ""),
-        source_url=str(product.raw_url or ""),
-        brand=str(product.brand or ""),
-        category=str(product.category or ""),
-        origin=str(product.origin or ""),
-        material=str(product.material or ""),
-        images=tuple(product.images or ()),
-        detail_images=tuple(product.detail_images or ()),
-        supply_price_krw=(
-            int(round(float(product.supply_price)))
-            if evidence["price_known"]
-            else None
-        ),
-        stock_qty=(
-            int(evidence["stock_qty"])
-            if evidence["stock_known"] and evidence["stock_qty"] is not None
-            else None
-        ),
-        shipping_fee_krw=(
-            int(evidence["shipping_fee_krw"])
-            if evidence["shipping_fee_known"] and evidence["shipping_fee_krw"] is not None
-            else None
-        ),
-        moq=(
-            int(evidence["moq"])
-            if evidence["moq_known"] and evidence["moq"] is not None
-            else None
-        ),
-        lead_time_days=None,
-        online_sale_allowed=None,
-        authenticity_evidence_available=None,
-        verification_source=f"{product.supplier_id}:live-detail",
-        verification_note=(
-            "Operator-selected supplier mapping. Only raw-response-backed commercial "
-            "facts are marked verified; adapter defaults remain unknown."
-        ),
-        variants=variants,
-        raw=product.raw_data if isinstance(product.raw_data, dict) else {},
-    )
-
-
 def link_supplier_candidate(
     *,
     tenant_id: int,
@@ -334,7 +190,7 @@ def link_supplier_candidate(
     if not normalized:
         raise LookupError("공급처 상품 상세를 조회하지 못했습니다.")
 
-    catalog_item = _catalog_item_from_candidate(normalized)
+    catalog_item = catalog_item_from_candidate(normalized)
     result = ingest_supplier_catalog_item(
         catalog_item,
         product_id=int(target.id),

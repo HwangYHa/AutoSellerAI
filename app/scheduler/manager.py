@@ -10,7 +10,11 @@ from apscheduler.triggers.cron import CronTrigger
 
 from app.config import get_settings
 from app.db import get_db, ScheduledJob, JobRunLog
-from app.scheduler.jobs import DEFAULT_JOBS, JOB_FUNCTIONS
+from app.scheduler.jobs import (
+    DEFAULT_JOBS,
+    JOB_FUNCTIONS,
+    LEGACY_EXTERNAL_MUTATION_JOBS,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +68,13 @@ class SchedulerManager:
 
     def _register(self, job_id: str, cron_expr: str) -> None:
         """APScheduler에 작업 등록 (이미 있으면 교체)."""
+        if job_id in LEGACY_EXTERNAL_MUTATION_JOBS:
+            logger.error(
+                "legacy external mutation scheduler job blocked job_id=%s; "
+                "use Commerce OS Approval/Outbox instead",
+                job_id,
+            )
+            return
         fn = JOB_FUNCTIONS.get(job_id)
         if not fn:
             logger.warning("알 수 없는 job_id: %s", job_id)
@@ -177,6 +188,14 @@ class SchedulerManager:
 
     def run_now(self, job_id: str) -> dict:
         """즉시 실행 (별도 스레드)."""
+        if job_id in LEGACY_EXTERNAL_MUTATION_JOBS:
+            return {
+                "status": "blocked",
+                "error": (
+                    "LEGACY_MUTATION_BLOCKED: 외부 상태 변경은 "
+                    "Approval/Outbox/dangerous-worker 경로만 허용됩니다."
+                ),
+            }
         fn = JOB_FUNCTIONS.get(job_id)
         if not fn:
             return {"status": "error", "error": f"알 수 없는 job: {job_id}"}
@@ -186,6 +205,14 @@ class SchedulerManager:
 
     def toggle(self, job_id: str, enabled: bool) -> dict:
         """작업 활성/비활성 전환."""
+        if enabled and job_id in LEGACY_EXTERNAL_MUTATION_JOBS:
+            return {
+                "status": "blocked",
+                "error": (
+                    "LEGACY_MUTATION_BLOCKED: 레거시 외부 mutation job은 "
+                    "활성화할 수 없습니다."
+                ),
+            }
         with get_db() as db:
             row = db.query(ScheduledJob).filter_by(job_id=job_id).first()
             if not row:

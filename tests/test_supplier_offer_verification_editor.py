@@ -225,7 +225,9 @@ def test_supplier_verification_ready_persists_audit_trail():
             stock_known=True,
             moq_known=True,
             variant_identity_verified=True,
+            online_sale_allowed_known=True,
             online_sale_allowed=True,
+            authenticity_evidence_known=True,
             authenticity_evidence_available=True,
             verification_source="operator:supplier-page",
             note="공급처 원본 페이지에서 확인",
@@ -271,5 +273,58 @@ def test_supplier_verification_ready_persists_audit_trail():
             assert payload["dropship_order_ready"] is True
             assert payload["marketplace_mutations_performed"] == 0
             assert payload["supplier_mutations_performed"] == 0
+    finally:
+        _cleanup(ids)
+
+
+
+def test_supplier_verification_distinguishes_unknown_from_confirmed_false_compliance():
+    ids = _fixture_rows()
+    try:
+        unknown = update_supplier_offer_verification(
+            tenant_id=1,
+            product_id=ids["product_id"],
+            offer_id=ids["real_offer_id"],
+            actor="pytest",
+            supply_price_krw=14500,
+            shipping_fee_krw=3000,
+            stock_qty=12,
+            moq=1,
+            price_known=True,
+            shipping_fee_known=True,
+            stock_known=True,
+            moq_known=True,
+            variant_identity_verified=True,
+            online_sale_allowed_known=False,
+            online_sale_allowed=False,
+            authenticity_evidence_known=False,
+            authenticity_evidence_available=False,
+        )
+        assert unknown["dropship_order_ready"] is False
+        assert unknown["verification"]["online_sale_allowed_known"] is False
+        assert unknown["verification"]["authenticity_evidence_known"] is False
+
+        denied = update_supplier_offer_verification(
+            tenant_id=1,
+            product_id=ids["product_id"],
+            offer_id=ids["real_offer_id"],
+            actor="pytest",
+            supply_price_krw=14500,
+            shipping_fee_krw=3000,
+            stock_qty=12,
+            moq=1,
+            price_known=True,
+            shipping_fee_known=True,
+            stock_known=True,
+            moq_known=True,
+            variant_identity_verified=True,
+            online_sale_allowed_known=True,
+            online_sale_allowed=False,
+            authenticity_evidence_known=True,
+            authenticity_evidence_available=True,
+        )
+        assert denied["dropship_order_ready"] is False
+        assert denied["verification"]["online_sale_allowed_known"] is True
+        assert denied["verification"]["online_sale_allowed"] is False
     finally:
         _cleanup(ids)

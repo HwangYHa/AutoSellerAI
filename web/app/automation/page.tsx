@@ -2,15 +2,23 @@ import { PageShell } from "@/components/page-shell";
 import {
   commerceGet,
   type AutomationBoard,
+  type CommerceIntelligence,
   type WorkflowCatalog,
 } from "@/lib/api";
 import { WorkflowVisualBuilder } from "./workflow-builder";
 import { koQueue, koStatus, koTask } from "@/lib/ko-labels";
+import {
+  reconcileOrderMapping,
+  refreshLearningSignals,
+  runAdAttribution,
+  syncSupplierOffers,
+} from "./actions";
 
 export default async function AutomationPage() {
-  const [data, catalog] = await Promise.all([
+  const [data, catalog, intelligence] = await Promise.all([
     commerceGet<AutomationBoard>("/automation"),
     commerceGet<WorkflowCatalog>("/automation/catalog"),
+    commerceGet<CommerceIntelligence>("/automation/commerce-intelligence"),
   ]);
 
   return (
@@ -47,6 +55,57 @@ export default async function AutomationPage() {
             실패 {data.metrics.failed_runs} · 부분 {data.metrics.partial_runs}
           </small>
         </article>
+      </section>
+
+      <section className="panel" style={{marginTop: 18}}>
+        <div className="panelHead">
+          <div>
+            <span className="eyebrow">확정 실적 피드백 루프</span>
+            <h2>공급처 → 주문 → 광고비 → 학습 자동화</h2>
+          </div>
+          <span className="statePill">
+            학습 가능 Offer {intelligence.learning.eligible_offer_count}
+          </span>
+        </div>
+        <div className="metricGrid">
+          <article className="metricCard">
+            <span>광고 관측값</span>
+            <strong>{intelligence.ad_attribution.observations}</strong>
+            <small>귀속 {intelligence.ad_attribution.attributed} · 대기 {intelligence.ad_attribution.pending}</small>
+          </article>
+          <article className="metricCard">
+            <span>광고비 검토 필요</span>
+            <strong>{intelligence.ad_attribution.ambiguous + intelligence.ad_attribution.unmatched}</strong>
+            <small>모호 {intelligence.ad_attribution.ambiguous} · 미매칭 {intelligence.ad_attribution.unmatched}</small>
+          </article>
+          <article className="metricCard">
+            <span>확정 학습 신호</span>
+            <strong>{intelligence.learning.signal_count}</strong>
+            <small>Offer {intelligence.learning.offer_count}개</small>
+          </article>
+          <article className="metricCard">
+            <span>관측 광고비</span>
+            <strong>₩{intelligence.ad_attribution.observed_spend_krw.toLocaleString("ko-KR")}</strong>
+            <small>exact attribution 전용</small>
+          </article>
+        </div>
+        <div className="actionRow" style={{marginTop: 14}}>
+          <form action={syncSupplierOffers}>
+            <button className="ghostButton" type="submit">공급처 Offer 동기화</button>
+          </form>
+          <form action={reconcileOrderMapping}>
+            <button className="ghostButton" type="submit">주문 자동 매핑</button>
+          </form>
+          <form action={runAdAttribution}>
+            <button className="ghostButton" type="submit">광고비 귀속 실행</button>
+          </form>
+          <form action={refreshLearningSignals}>
+            <button className="ghostButton" type="submit">확정 실적 학습 갱신</button>
+          </form>
+        </div>
+        <p className="muted" style={{marginTop: 12}}>
+          자동학습은 confirmed 정산만 사용하며, 공급처 후보 자동선택은 충분한 확정 표본이 있을 때만 tie-breaker로 작동합니다.
+        </p>
       </section>
 
       <section className="schedulerQuickGrid" aria-label="스케줄러 작업 요약">

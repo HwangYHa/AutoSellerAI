@@ -84,6 +84,10 @@ export function koTask(value: string | null | undefined) {
     payment_sync: "결제 상태 확인",
     pricing_watch: "가격·마진 감시",
     settlement_sync: "판매채널 정산 수집",
+    supplier_offer_sync: "공급처 가격·재고 갱신",
+    order_mapping: "주문 품목 자동 매핑",
+    ad_cost_attribution: "광고비 자동 귀속",
+    learning_refresh: "확정 실적 학습 갱신",
   };
   return map[key] ?? (key || "—");
 }
@@ -96,6 +100,9 @@ export function koQueue(value: string | null | undefined) {
     automation: "자동화",
     pricing: "가격 관리",
     settlement: "정산",
+    procurement: "공급처 조달",
+    fulfillment: "배송 이행",
+    inventory: "재고 관리",
   };
   return map[key] ?? (key || "—");
 }

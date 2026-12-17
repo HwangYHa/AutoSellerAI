@@ -96,7 +96,10 @@ def test_offer_verification_requires_all_order_critical_facts():
         stock_known=True,
         moq_known=True,
         variant_identity_verified=False,
+        online_sale_allowed_known=True,
+
         online_sale_allowed=True,
+        authenticity_evidence_known=True,
         authenticity_evidence_available=True,
         verification_status="needs_review",
     )
