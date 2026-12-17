@@ -286,7 +286,7 @@ def upgrade() -> None:
         )
         _add_column_if_missing(
             "os_fulfillments",
-            sa.Column("idempotency_key", sa.String(160), nullable=False, server_default=""),
+            sa.Column("idempotency_key", sa.String(160), nullable=True),
         )
         _add_column_if_missing(
             "os_fulfillments",
@@ -294,6 +294,16 @@ def upgrade() -> None:
         )
         for name in ("supplier_id", "approval_id", "idempotency_key", "carrier_code"):
             _create_index_if_missing(f"ix_os_fulfillments_{name}", "os_fulfillments", [name])
+
+        if "uq_os_fulfillments_idempotency_key" not in {
+            str(x.get("name") or "")
+            for x in sa.inspect(op.get_bind()).get_unique_constraints("os_fulfillments")
+        }:
+            with op.batch_alter_table("os_fulfillments") as batch:
+                batch.create_unique_constraint(
+                    "uq_os_fulfillments_idempotency_key",
+                    ["idempotency_key"],
+                )
 
         _alter_money_columns("os_fulfillments", ("supply_cost_krw", "shipping_cost_krw"), nullable=True)
         if "os_offer_verifications" in tables:
