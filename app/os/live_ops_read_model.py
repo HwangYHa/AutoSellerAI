@@ -842,6 +842,7 @@ def settlement_board(
             "tax_cost_krw": 0,
             "other_cost_krw": 0,
             "net_profit_krw": 0,
+            "confirmed_net_profit_krw": 0,
             "settled_lines": 0,
             "finalized_lines": 0,
             "provisional_lines": 0,
@@ -959,6 +960,7 @@ def settlement_board(
                 metrics["settled_lines"] += 1
             if is_finalized:
                 metrics["finalized_lines"] += 1
+                metrics["confirmed_net_profit_krw"] += profit
             else:
                 metrics["provisional_lines"] += 1
 
