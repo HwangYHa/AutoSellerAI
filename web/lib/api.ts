@@ -575,9 +575,12 @@ export type SettlementBoard = {
     ad_cost_krw: number;
     return_cost_krw: number;
     tax_cost_krw: number;
+    other_cost_krw: number;
     total_cost_krw: number;
     net_profit_krw: number;
+    confirmed_net_profit_krw: number;
     settled_lines: number;
+    finalized_lines: number;
     provisional_lines: number;
     core_complete_lines: number;
     cost_incomplete_lines: number;
@@ -591,6 +594,8 @@ export type SettlementBoard = {
     profit_scope: string;
     core_complete_requires: string[];
     ad_zero_is_ambiguous: boolean;
+    ad_attribution_states: string[];
+    final_profit_supported: boolean;
     final_profit_claimed: boolean;
   };
   platforms: Array<{
@@ -623,6 +628,7 @@ export type SettlementBoard = {
     ad_cost_krw: number;
     return_cost_krw: number;
     tax_cost_krw: number;
+    other_cost_krw: number;
     total_cost_krw: number;
     net_profit_krw: number;
     margin_rate: number;
@@ -633,14 +639,17 @@ export type SettlementBoard = {
     core_cost_complete: boolean;
     missing_costs: string[];
     ad_cost_attributed: boolean;
-    ad_cost_status: "ATTRIBUTED" | "ZERO_OR_UNATTRIBUTED";
+    ad_cost_status: "NOT_RUN" | "UNATTRIBUTED" | "ATTRIBUTED";
+    settlement_stage: "estimated" | "confirmed";
+    is_finalized: boolean;
     channel_settlement_linked: boolean;
     supplier_offer_id: number | null;
     supplier_code: string;
     fulfillment_status: string;
-    profit_confidence: "LOW" | "PROVISIONAL" | "CORE_COMPLETE";
+    profit_confidence: "LOW" | "PROVISIONAL" | "CORE_COMPLETE" | "FINAL";
     risk: "COST_GAP" | "NEGATIVE" | "PROVISIONAL" | "OK";
     settled_at: string | null;
+    finalized_at: string | null;
     ordered_at: string;
     updated_at: string;
     profit_scope_note: string;
