@@ -1153,6 +1153,7 @@ export type SourcingSearchResult = {
     trend_score: number;
     momentum_score: number;
     supply_score: number;
+    competition_score: number;
     method: string;
   };
   items: Array<{
@@ -1293,4 +1294,73 @@ export type GrowthWorkflowCreateResult = {
   os_product_id: number;
   legacy_product_id: number;
   workflow: GrowthBoard["workflows"][number];
+};
+
+
+export type SeoBoard = {
+  ok: boolean;
+  capabilities: {
+    coupang: { read: string[]; write: string[]; locked: string[] };
+    smartstore: { read: string[]; write: string[]; locked: string[] };
+    not_public: string[];
+  };
+  metrics: {
+    audits: number;
+    critical: number;
+    sales_protected: number;
+    grade_s: number;
+    grade_a: number;
+  };
+  items: Array<{
+    id: number;
+    batch_id: string;
+    product_id: number;
+    legacy_product_id: number;
+    os_product_id: number | null;
+    sku: string;
+    os_product_name: string;
+    listing_id: number;
+    platform: string;
+    platform_product_id: string;
+    product_name: string;
+    quality_score: number;
+    proposed_score: number;
+    opportunity_score: number;
+    priority_grade: string;
+    classification: string;
+    classification_label: string;
+    issue_count: number;
+    critical_count: number;
+    warning_count: number;
+    recent_orders: number;
+    sales_protected: boolean;
+    current: Record<string, unknown>;
+    proposed: Record<string, unknown>;
+    issues: Array<{
+      code: string;
+      area: string;
+      severity: string;
+      title: string;
+      reason: string;
+      field: string;
+      auto_applicable: boolean;
+      locked: boolean;
+    }>;
+    data_sources: Record<string, unknown>;
+    limitations: string[];
+    status: string;
+    error: string;
+    analyzed_at: string;
+  }>;
+  marketplace_mutations_performed: number;
+};
+
+export type TaskReceipt = {
+  ok: boolean;
+  task_id: number;
+  status: string;
+  task_type?: string;
+  queue?: string;
+  reused?: boolean;
+  error?: string;
 };
