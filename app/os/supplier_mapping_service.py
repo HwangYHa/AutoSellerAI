@@ -25,6 +25,11 @@ from app.suppliers.registry import get_adapter
 
 _ALLOWED_SUPPLIERS = {"onchannel", "ownerclan"}
 
+# Backward-compatible internal aliases. The implementation now lives in the
+# shared supplier_evidence trust boundary.
+_candidate_evidence = candidate_evidence
+_catalog_item_from_candidate = catalog_item_from_candidate
+
 
 def _clean_text(value: str) -> str:
     return re.sub(r"[^0-9A-Za-z가-힣]+", "", str(value or "").lower())
