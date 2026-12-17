@@ -160,6 +160,7 @@ class OSOutboxEvent(Base):
     event_type: Mapped[str] = mapped_column(String(100), index=True)
     aggregate_type: Mapped[str] = mapped_column(String(80), index=True)
     aggregate_id: Mapped[str] = mapped_column(String(160), index=True)
+    correlation_id: Mapped[str] = mapped_column(String(160), default="", index=True)
     payload_json: Mapped[str] = mapped_column(Text, default="{}")
     status: Mapped[str] = mapped_column(String(30), default="pending", index=True)
     # pending | processing | succeeded | retry | dead
