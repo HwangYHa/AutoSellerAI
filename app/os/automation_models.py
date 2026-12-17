@@ -34,10 +34,10 @@ class OSAutomationRule(Base):
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
     priority: Mapped[int] = mapped_column(Integer, default=100, index=True)
     trigger_count: Mapped[int] = mapped_column(Integer, default=0)
-    last_triggered_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_triggered_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     last_result_json: Mapped[str] = mapped_column(Text, default="{}")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, onupdate=_utcnow)
 
     __table_args__ = (
         UniqueConstraint("tenant_id", "name", name="uq_os_automation_rule_tenant_name"),
@@ -68,9 +68,9 @@ class OSAIActionProposal(Base):
     risk_level: Mapped[str] = mapped_column(String(30), default="medium", index=True)
     status: Mapped[str] = mapped_column(String(30), default="draft", index=True)
     # draft | approval_required | approved | executed | dismissed | expired
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
-    resolved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, onupdate=_utcnow)
+    resolved_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
 
     __table_args__ = (
         UniqueConstraint(
@@ -110,9 +110,9 @@ class OSAutomationRun(Base):
     action_count: Mapped[int] = mapped_column(Integer, default=0)
     result_json: Mapped[str] = mapped_column(Text, default="{}")
     error: Mapped[str] = mapped_column(Text, default="")
-    started_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
-    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    started_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, index=True)
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
 
     __table_args__ = (
         Index(
@@ -146,8 +146,8 @@ class OSAgentConversation(Base):
     # active | archived
     last_intent: Mapped[str] = mapped_column(String(80), default="", index=True)
     planner_provider: Mapped[str] = mapped_column(String(40), default="deterministic")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, onupdate=_utcnow)
 
     __table_args__ = (
         UniqueConstraint(
@@ -187,7 +187,7 @@ class OSAgentMessage(Base):
     intent: Mapped[str] = mapped_column(String(80), default="", index=True)
     planner_provider: Mapped[str] = mapped_column(String(40), default="")
     result_summary_json: Mapped[str] = mapped_column(Text, default="{}")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, index=True)
 
     __table_args__ = (
         Index(
