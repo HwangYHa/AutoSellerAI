@@ -81,8 +81,11 @@ def _seed_settlement(
             stock_known=True,
             moq_known=True,
             variant_identity_verified=True,
-            online_sale_allowed=False,
-            authenticity_evidence_available=False,
+            online_sale_allowed=True,
+            authenticity_evidence_available=True,
+            verification_status=(
+                "verified" if price_known and shipping_known else "needs_review"
+            ),
             verification_source="pytest",
             note="",
         )
@@ -138,6 +141,9 @@ def _seed_settlement(
             tax_cost_krw=tax,
             net_profit_krw=gross - total_cost,
             status=line_status,
+            settlement_stage="estimated",
+            ad_cost_attribution_status="attributed" if ad > 0 else "unattributed",
+            is_finalized=False,
         )
         db.add(line)
         db.flush()
@@ -225,14 +231,14 @@ def test_settlement_board_marks_verified_zero_shipping_as_core_complete():
         assert row["platform_fee_known"] is True
         assert row["channel_settlement_linked"] is True
         assert row["ad_cost_attributed"] is False
-        assert row["ad_cost_status"] == "ZERO_OR_UNATTRIBUTED"
-        assert row["risk"] == "OK"
+        assert row["ad_cost_status"] == "UNATTRIBUTED"
+        assert row["risk"] == "PROVISIONAL"
         assert row["profit_confidence"] == "CORE_COMPLETE"
         assert row["missing_costs"] == []
         assert board["metrics"]["core_complete_lines"] == 1
         assert board["metrics"]["cost_incomplete_lines"] == 0
-        assert board["policy"]["ad_zero_is_ambiguous"] is True
-        assert board["policy"]["final_profit_claimed"] is False
+        assert board["policy"]["ad_zero_is_ambiguous"] is False
+        assert board["policy"]["final_profit_claimed"] is False\n        assert board["metrics"]["finalized_lines"] == 0
     finally:
         _cleanup(ids)
 
