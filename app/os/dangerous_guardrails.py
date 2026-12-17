@@ -6,6 +6,7 @@ callers cannot bypass it.
 """
 from __future__ import annotations
 
+import json
 import os
 from datetime import datetime, timedelta
 from typing import Any
@@ -34,6 +35,7 @@ def _env_int(name: str, default: int, *, minimum: int = 1) -> int:
 def policy() -> dict[str, int]:
     return {
         "max_price_change_bps": _env_int("DANGEROUS_MAX_PRICE_CHANGE_BPS", 2000),
+        "max_daily_price_change_bps": _env_int("DANGEROUS_MAX_DAILY_PRICE_CHANGE_BPS", 2000),
         "max_mutations_per_hour": _env_int("DANGEROUS_MAX_MUTATIONS_PER_HOUR", 60),
         "max_supplier_orders_per_hour": _env_int("DANGEROUS_MAX_SUPPLIER_ORDERS_PER_HOUR", 20),
         "failure_streak_threshold": _env_int("DANGEROUS_FAILURE_STREAK_THRESHOLD", 5),
@@ -60,6 +62,68 @@ def _recent_failure_streak(db, *, tenant_id: int, action_type: str, threshold: i
         streak += 1
         last_failure_at = last_failure_at or row.finished_at or row.started_at or row.created_at
     return streak, last_failure_at
+
+
+def _matches_price_target(
+    request: dict[str, Any],
+    *,
+    listing_id: int,
+    platform: str,
+    account_key: str,
+    external_product_id: str,
+) -> bool:
+    request_listing_id = int(request.get("listing_id") or 0)
+    if request_listing_id and request_listing_id == int(listing_id):
+        return True
+    if str(request.get("platform") or "").lower() != platform:
+        return False
+    if str(request.get("external_product_id") or "") != external_product_id:
+        return False
+    request_account = str(request.get("account_key") or "")
+    return not account_key or not request_account or request_account == account_key
+
+
+def _daily_price_origin(
+    db,
+    *,
+    tenant_id: int,
+    listing_id: int,
+    platform: str,
+    account_key: str,
+    external_product_id: str,
+    fallback_price_krw: int,
+    since: datetime,
+) -> tuple[int, int]:
+    rows = (
+        db.query(OSOperationExecution)
+        .filter(
+            OSOperationExecution.tenant_id == int(tenant_id),
+            OSOperationExecution.action_type == "marketplace.price.update",
+            OSOperationExecution.created_at >= since,
+            OSOperationExecution.status.in_(["running", "succeeded"]),
+        )
+        .order_by(OSOperationExecution.created_at.asc(), OSOperationExecution.id.asc())
+        .all()
+    )
+    matched = 0
+    for row in rows:
+        try:
+            request = json.loads(row.request_json or "{}")
+        except Exception:
+            continue
+        if not isinstance(request, dict) or not _matches_price_target(
+            request,
+            listing_id=listing_id,
+            platform=platform,
+            account_key=account_key,
+            external_product_id=external_product_id,
+        ):
+            continue
+        matched += 1
+        origin = int(request.get("current_price_krw") or 0)
+        if origin > 0:
+            return origin, matched
+    return int(fallback_price_krw), matched
 
 
 def evaluate_dangerous_operation(
@@ -138,16 +202,40 @@ def evaluate_dangerous_operation(
             listing = query.order_by(OSListing.id.desc()).first()
             new_price = int(payload.get("price_krw") or 0)
             if listing and int(listing.sale_price_krw or 0) > 0 and new_price > 0:
-                current = int(listing.sale_price_krw)
+                canonical_current = int(listing.sale_price_krw)
+                payload_current = int(payload.get("current_price_krw") or 0)
+                current = payload_current if payload_current > 0 else canonical_current
                 delta_bps = abs(new_price - current) * 10_000 // current
+
+                day_ago = now - timedelta(hours=24)
+                daily_origin, daily_operation_count = _daily_price_origin(
+                    db,
+                    tenant_id=int(tenant_id),
+                    listing_id=int(listing.id),
+                    platform=platform,
+                    account_key=account_key,
+                    external_product_id=external_product_id,
+                    fallback_price_krw=current,
+                    since=day_ago,
+                )
+                daily_delta_bps = (
+                    abs(new_price - daily_origin) * 10_000 // daily_origin
+                    if daily_origin > 0 else 0
+                )
                 evidence.update({
                     "listing_id": int(listing.id),
                     "current_price_krw": current,
+                    "canonical_current_price_krw": canonical_current,
                     "requested_price_krw": new_price,
                     "price_change_bps": delta_bps,
+                    "daily_origin_price_krw": daily_origin,
+                    "daily_price_change_bps": daily_delta_bps,
+                    "price_operations_last_24h": daily_operation_count,
                 })
                 if delta_bps > cfg["max_price_change_bps"]:
                     reasons.append("price_change_limit")
+                if daily_delta_bps > cfg["max_daily_price_change_bps"]:
+                    reasons.append("daily_price_change_limit")
 
     return {
         "allowed": not reasons,
