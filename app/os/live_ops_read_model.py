@@ -13,6 +13,7 @@ from app.os.models import (
     OSFulfillment,
     OSListing,
     OSProduct,
+    OSProductVariant,
     OSSettlementLine,
     OSSalesOrder,
     OSSalesOrderItem,
@@ -69,7 +70,15 @@ def fulfillment_board(tenant_id: int, *, limit: int = 300) -> dict[str, Any]:
                 metrics["ordering"] += 1
             if fulfillment_status in {"ordered", "shipping", "shipped", "completed"}:
                 metrics["ordered"] += 1
-            if fulfillment and fulfillment.supplier_order_id and not fulfillment.invoice_registered:
+            if (
+                fulfillment
+                and fulfillment_status in {"ordered", "shipping"}
+                and not fulfillment.invoice_registered
+                and (
+                    bool(fulfillment.supplier_order_id)
+                    or str(fulfillment.fulfillment_mode or "dropship") != "dropship"
+                )
+            ):
                 metrics["tracking_wait"] += 1
             if fulfillment and fulfillment.invoice_registered:
                 metrics["shipped"] += 1
@@ -96,9 +105,15 @@ def fulfillment_board(tenant_id: int, *, limit: int = 300) -> dict[str, Any]:
                 "item_status": str(item.status or ""),
                 "fulfillment_id": int(fulfillment.id) if fulfillment else None,
                 "fulfillment_status": fulfillment_status,
+                "fulfillment_mode": (
+                    str(fulfillment.fulfillment_mode or item.fulfillment_mode or "dropship")
+                    if fulfillment else str(item.fulfillment_mode or "dropship")
+                ),
                 "supplier_code": str(fulfillment.supplier_code or "") if fulfillment else "",
                 "supplier_order_id": str(fulfillment.supplier_order_id or "") if fulfillment else "",
                 "cost_amount_krw": cost_amount,
+                "supply_cost_known": bool(fulfillment.supply_cost_known) if fulfillment else False,
+                "shipping_cost_known": bool(fulfillment.shipping_cost_known) if fulfillment else False,
                 "delivery_company": str(fulfillment.delivery_company or "") if fulfillment else "",
                 "tracking_number": str(fulfillment.tracking_number or "") if fulfillment else "",
                 "invoice_registered": bool(fulfillment.invoice_registered) if fulfillment else False,
@@ -910,20 +925,34 @@ def settlement_board(
             verification = verification_by_offer.get(offer_id)
 
             revenue_known = gross > 0
-            supply_cost_known = bool(
-                supply > 0
-                or (
-                    verification is not None
-                    and bool(verification.price_known)
+            fulfillment_mode = str(
+                (fulfillment.fulfillment_mode if fulfillment else None)
+                or item.fulfillment_mode
+                or (product.fulfillment_mode if product else None)
+                or "dropship"
+            ).lower()
+            if fulfillment_mode == "dropship":
+                supply_cost_known = bool(
+                    supply > 0
+                    or (
+                        verification is not None
+                        and bool(verification.price_known)
+                    )
                 )
-            )
-            shipping_cost_known = bool(
-                shipping > 0
-                or (
-                    verification is not None
-                    and bool(verification.shipping_fee_known)
+                shipping_cost_known = bool(
+                    shipping > 0
+                    or (
+                        verification is not None
+                        and bool(verification.shipping_fee_known)
+                    )
                 )
-            )
+            else:
+                supply_cost_known = bool(
+                    fulfillment is not None and fulfillment.supply_cost_known
+                )
+                shipping_cost_known = bool(
+                    fulfillment is not None and fulfillment.shipping_cost_known
+                )
             platform_fee_known = bool(channel is not None or fee > 0)
 
             missing_costs: list[str] = []
@@ -1018,6 +1047,7 @@ def settlement_board(
                 "is_finalized": is_finalized,
                 "channel_settlement_linked": channel is not None,
                 "supplier_offer_id": offer_id or None,
+                "fulfillment_mode": fulfillment_mode,
                 "supplier_code": (
                     str(fulfillment.supplier_code or "")
                     if fulfillment and fulfillment.supplier_code
