@@ -6,7 +6,7 @@ are never performed here.
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from app.db import get_db
@@ -14,6 +14,7 @@ from app.os.models import OSAuditEvent, OSProduct, OSSupplier, OSSupplierOffer
 from app.os.quality_models import OSOfferVerification
 from app.os.schema import ensure_os_schema
 from app.os.supplier_mapping_read_model import _is_placeholder_supplier
+from app.os.state import OFFER_VERIFICATION_STATES, transition_to_reachable_status
 
 
 def supplier_offer_verification_board(
@@ -58,8 +59,16 @@ def supplier_offer_verification_board(
                 "supplier_product_id": str(offer.supplier_product_id or ""),
                 "supplier_variant_id": str(offer.supplier_variant_id or ""),
                 "source_url": str(offer.source_url or ""),
-                "supply_price_krw": int(offer.supply_price_krw or 0),
-                "shipping_fee_krw": int(offer.shipping_fee_krw or 0),
+                "supply_price_krw": (
+                    int(offer.supply_price_krw)
+                    if offer.supply_price_krw is not None
+                    else None
+                ),
+                "shipping_fee_krw": (
+                    int(offer.shipping_fee_krw)
+                    if offer.shipping_fee_krw is not None
+                    else None
+                ),
                 "stock_qty": int(offer.stock_qty) if offer.stock_qty is not None else None,
                 "moq": int(offer.moq or 1),
                 "lead_time_days": int(offer.lead_time_days or 0),
@@ -68,10 +77,14 @@ def supplier_offer_verification_board(
                     "shipping_fee_known": bool(verification.shipping_fee_known) if verification else False,
                     "stock_known": bool(verification.stock_known) if verification else False,
                     "moq_known": bool(verification.moq_known) if verification else False,
+                    "option_id_known": bool(verification.option_id_known) if verification else False,
                     "variant_identity_verified": bool(verification.variant_identity_verified) if verification else False,
                     "online_sale_allowed": bool(verification.online_sale_allowed) if verification else False,
+                    "authenticity_verified": bool(verification.authenticity_verified) if verification else False,
                     "authenticity_evidence_available": bool(verification.authenticity_evidence_available) if verification else False,
+                    "verification_status": str(verification.verification_status or "unverified") if verification else "unverified",
                     "verification_source": str(verification.verification_source or "") if verification else "",
+                    "verified_by": str(verification.verified_by or "") if verification else "",
                     "note": str(verification.note or "") if verification else "",
                     "verified_at": verification.verified_at if verification else None,
                     "updated_at": verification.updated_at if verification else None,
@@ -188,8 +201,8 @@ def update_supplier_offer_verification(
             db.flush()
 
         before = {
-            "supply_price_krw": int(offer.supply_price_krw or 0),
-            "shipping_fee_krw": int(offer.shipping_fee_krw or 0),
+            "supply_price_krw": int(offer.supply_price_krw) if offer.supply_price_krw is not None else None,
+            "shipping_fee_krw": int(offer.shipping_fee_krw) if offer.shipping_fee_krw is not None else None,
             "stock_qty": int(offer.stock_qty) if offer.stock_qty is not None else None,
             "moq": int(offer.moq or 1),
             "price_known": bool(verification.price_known),
@@ -199,19 +212,30 @@ def update_supplier_offer_verification(
             "variant_identity_verified": bool(verification.variant_identity_verified),
             "online_sale_allowed": bool(verification.online_sale_allowed),
             "authenticity_evidence_available": bool(verification.authenticity_evidence_available),
+            "verification_status": str(verification.verification_status or "unverified"),
             "verification_source": str(verification.verification_source or ""),
+            "verified_by": str(verification.verified_by or ""),
             "note": str(verification.note or ""),
         }
 
-        # Only explicitly verified commercial facts are promoted into Canonical
-        # offer values. Inputs paired with known=False are ignored so an
-        # unverified number cannot leak into pricing/inventory automation.
-        if price_known and supply_price_krw is not None:
-            offer.supply_price_krw = max(0, int(supply_price_krw))
-        if shipping_fee_known and shipping_fee_krw is not None:
-            offer.shipping_fee_krw = max(0, int(shipping_fee_krw))
-        if stock_known and stock_qty is not None:
-            offer.stock_qty = max(0, int(stock_qty))
+        # Unknown is NULL, never zero. A known 0 shipping fee therefore means
+        # verified free shipping, while known=False removes the commercial fact
+        # from the canonical offer so pricing/order automation cannot consume it.
+        offer.supply_price_krw = (
+            max(1, int(supply_price_krw))
+            if price_known and supply_price_krw is not None
+            else None
+        )
+        offer.shipping_fee_krw = (
+            max(0, int(shipping_fee_krw))
+            if shipping_fee_known and shipping_fee_krw is not None
+            else None
+        )
+        offer.stock_qty = (
+            max(0, int(stock_qty))
+            if stock_known and stock_qty is not None
+            else None
+        )
         if moq_known and moq is not None:
             offer.moq = max(1, int(moq))
 
@@ -223,12 +247,38 @@ def update_supplier_offer_verification(
         verification.online_sale_allowed = bool(online_sale_allowed)
         verification.authenticity_evidence_available = bool(authenticity_evidence_available)
         verification.verification_source = source
+        verification.verified_by = actor_name
         verification.note = note_text
-        verification.verified_at = datetime.utcnow()
+
+        target_verification_status = (
+            "verified"
+            if (
+                verification.commercial_facts_complete()
+                and verification.online_sale_allowed
+                and verification.authenticity_verified
+            )
+            else "needs_review"
+        )
+        transition_to_reachable_status(
+            db,
+            verification,
+            OFFER_VERIFICATION_STATES,
+            target_verification_status,
+            entity_type="offer_verification",
+            actor=actor_name,
+            reason="supplier commercial facts manually verified",
+            metadata={"offer_id": oid, "product_id": pid},
+            status_attr="verification_status",
+        )
+        verification.verified_at = (
+            datetime.now(timezone.utc)
+            if target_verification_status == "verified"
+            else None
+        )
 
         after = {
-            "supply_price_krw": int(offer.supply_price_krw or 0),
-            "shipping_fee_krw": int(offer.shipping_fee_krw or 0),
+            "supply_price_krw": int(offer.supply_price_krw) if offer.supply_price_krw is not None else None,
+            "shipping_fee_krw": int(offer.shipping_fee_krw) if offer.shipping_fee_krw is not None else None,
             "stock_qty": int(offer.stock_qty) if offer.stock_qty is not None else None,
             "moq": int(offer.moq or 1),
             "price_known": bool(verification.price_known),
@@ -238,7 +288,9 @@ def update_supplier_offer_verification(
             "variant_identity_verified": bool(verification.variant_identity_verified),
             "online_sale_allowed": bool(verification.online_sale_allowed),
             "authenticity_evidence_available": bool(verification.authenticity_evidence_available),
+            "verification_status": str(verification.verification_status or "unverified"),
             "verification_source": str(verification.verification_source or ""),
+            "verified_by": str(verification.verified_by or ""),
             "note": str(verification.note or ""),
         }
 
