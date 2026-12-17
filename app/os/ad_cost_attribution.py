@@ -74,11 +74,19 @@ def ingest_ad_cost_observation(
             )
             db.add(row)
 
+        previous_item_id = (
+            int(row.attributed_order_item_id)
+            if row.attributed_order_item_id is not None
+            else None
+        )
+        previous_identity = (
+            str(row.external_order_id or ""),
+            str(row.external_item_id or ""),
+        )
         material_before = (
             str(row.observation_type or ""),
             int(row.amount_krw or 0),
-            str(row.external_order_id or ""),
-            str(row.external_item_id or ""),
+            *previous_identity,
         )
         material_after = (
             observation_type,
@@ -102,6 +110,27 @@ def ingest_ad_cost_observation(
             row.attributed_order_item_id = None
             row.settlement_line_id = None
             row.attributed_at = None
+
+        db.flush()
+
+        current_identity = (
+            str(row.external_order_id or ""),
+            str(row.external_item_id or ""),
+        )
+        if (
+            previous_item_id is not None
+            and previous_identity != current_identity
+        ):
+            old_line = (
+                db.query(OSSettlementLine)
+                .filter(
+                    OSSettlementLine.tenant_id == int(tenant_id),
+                    OSSettlementLine.order_item_id == int(previous_item_id),
+                )
+                .first()
+            )
+            if old_line is not None:
+                _recompute_item_ad_truth(db, int(previous_item_id), old_line)
 
         db.commit()
         db.refresh(row)
@@ -186,6 +215,23 @@ def _recompute_item_ad_truth(db, item_id: int, line: OSSettlementLine) -> None:
             status="not_run",
             ad_cost_krw=0,
             source_ref=f"ad-observations:item:{int(item_id)}:not-run",
+        )
+    else:
+        # A provider correction can move the only observation to another item.
+        # Clear the old ledger amount first, then mark attribution uncertain.
+        apply_ad_cost_attribution(
+            db,
+            line,
+            status="attributed",
+            ad_cost_krw=0,
+            source_ref=f"ad-observations:item:{int(item_id)}:cleared",
+        )
+        apply_ad_cost_attribution(
+            db,
+            line,
+            status="unattributed",
+            ad_cost_krw=0,
+            source_ref=f"ad-observations:item:{int(item_id)}:unattributed",
         )
 
 
