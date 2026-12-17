@@ -30,6 +30,10 @@ TASK_TIMEOUT_SECONDS: dict[str, int] = {
     "claim_sync": 1800,
     "inquiry_sync": 1800,
     "settlement_sync": 3600,
+    "supplier_offer_sync": 3600,
+    "order_mapping": 1800,
+    "ad_cost_attribution": 1800,
+    "learning_refresh": 1800,
     "inventory_automation": 1800,
     "payment_sync": 1800,
     "data_reconcile": 3600,
@@ -82,6 +86,10 @@ TASK_DEFAULT_QUEUES: dict[str, str] = {
     "claim_sync": QUEUE_MARKETPLACE_SYNC,
     "inquiry_sync": QUEUE_MARKETPLACE_SYNC,
     "settlement_sync": QUEUE_SETTLEMENT,
+    "supplier_offer_sync": QUEUE_PROCUREMENT,
+    "order_mapping": QUEUE_ORDER_COLLECT,
+    "ad_cost_attribution": QUEUE_SETTLEMENT,
+    "learning_refresh": QUEUE_SETTLEMENT,
     "inventory_automation": QUEUE_INVENTORY,
     "payment_sync": QUEUE_PROCUREMENT,
     "fulfillment_cycle": QUEUE_FULFILLMENT,
@@ -195,19 +203,41 @@ def _task_callable(task_type: str) -> Callable[[dict[str, Any]], Any]:
     if task_type == "order_sync":
         def sync_orders(payload: dict[str, Any]) -> Any:
             from app.pipeline import collect_platform_orders
-            hours = max(1, int(payload.get("hours", 24)))
-            result = collect_platform_orders(hours_back=hours, raise_on_error=True)
             from app.services.data_graph import reconcile_data_graph
             from app.os.bridge import migrate_legacy_to_os
+            from app.os.order_mapping import reconcile_order_item_mappings
+
+            hours = max(1, int(payload.get("hours", 24)))
+            tenant_id = int(payload.get("tenant_id") or 1)
+            result = collect_platform_orders(hours_back=hours, raise_on_error=True)
+            graph = reconcile_data_graph(fetch_remote_identities=False)
+            bridge = migrate_legacy_to_os()
+            mapping = reconcile_order_item_mappings(
+                tenant_id=tenant_id,
+                limit=max(1, int(payload.get("mapping_limit", 2000))),
+            )
             return {
                 "orders": result,
-                # Catalog sync owns expensive remote identity refresh. Order sync
-                # must stay lightweight and only reconcile identities already
-                # captured in the local graph.
-                "legacy_graph": reconcile_data_graph(fetch_remote_identities=False),
-                "bridge": migrate_legacy_to_os(),
+                "legacy_graph": graph,
+                "bridge": bridge,
+                "mapping": mapping,
             }
         return sync_orders
+
+    if task_type == "order_mapping":
+        from app.os.order_mapping import reconcile_order_item_mappings
+        return lambda payload: reconcile_order_item_mappings(
+            tenant_id=int(payload.get("tenant_id") or 1),
+            limit=max(1, int(payload.get("limit", 2000))),
+        )
+
+    if task_type == "supplier_offer_sync":
+        from app.os.supplier_offer_sync import refresh_supplier_offers
+        return lambda payload: refresh_supplier_offers(
+            tenant_id=int(payload.get("tenant_id") or 1),
+            supplier_codes=payload.get("supplier_codes"),
+            limit=max(1, int(payload.get("limit", 500))),
+        )
 
     if task_type == "fulfillment_cycle":
         def fulfillment_cycle(payload: dict[str, Any]) -> Any:
@@ -228,8 +258,37 @@ def _task_callable(task_type: str) -> Callable[[dict[str, Any]], Any]:
         return lambda payload: sync_inquiries()
 
     if task_type == "settlement_sync":
-        from app.os.commerce_automation import sync_settlements
-        return lambda payload: sync_settlements(days=max(1, int(payload.get("days", 7))))
+        def settlement_sync(payload: dict[str, Any]) -> Any:
+            from app.os.commerce_automation import sync_settlements
+            from app.os.ad_cost_attribution import attribute_pending_ad_costs
+            from app.os.learning import refresh_profit_learning_signals
+
+            tenant_id = int(payload.get("tenant_id") or 1)
+            settlements = sync_settlements(days=max(1, int(payload.get("days", 7))))
+            ad_attribution = attribute_pending_ad_costs(
+                tenant_id=tenant_id,
+                limit=max(1, int(payload.get("ad_limit", 2000))),
+            )
+            learning = refresh_profit_learning_signals(tenant_id=tenant_id)
+            return {
+                "settlements": settlements,
+                "ad_attribution": ad_attribution,
+                "learning": learning,
+            }
+        return settlement_sync
+
+    if task_type == "ad_cost_attribution":
+        from app.os.ad_cost_attribution import attribute_pending_ad_costs
+        return lambda payload: attribute_pending_ad_costs(
+            tenant_id=int(payload.get("tenant_id") or 1),
+            limit=max(1, int(payload.get("limit", 2000))),
+        )
+
+    if task_type == "learning_refresh":
+        from app.os.learning import refresh_profit_learning_signals
+        return lambda payload: refresh_profit_learning_signals(
+            tenant_id=int(payload.get("tenant_id") or 1),
+        )
 
     if task_type == "inventory_automation":
         from app.os.commerce_automation import run_inventory_automation
