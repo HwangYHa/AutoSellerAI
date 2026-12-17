@@ -447,6 +447,68 @@ class OSSettlementEntry(Base):
     )
 
 
+class OSAdCostObservation(Base):
+    """Durable advertising spend/no-spend fact awaiting exact order attribution."""
+
+    __tablename__ = "os_ad_cost_observations"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    tenant_id: Mapped[int] = mapped_column(
+        ForeignKey("os_tenants.id", ondelete="CASCADE"),
+        default=DEFAULT_TENANT_ID,
+        server_default=str(DEFAULT_TENANT_ID),
+        index=True,
+    )
+    platform: Mapped[str] = mapped_column(String(40), index=True)
+    account_key: Mapped[str] = mapped_column(String(80), default="default", index=True)
+    source_key: Mapped[str] = mapped_column(String(220))
+    observation_type: Mapped[str] = mapped_column(String(20), default="spend", index=True)
+    # spend | not_run
+    external_order_id: Mapped[str] = mapped_column(String(220), default="", index=True)
+    external_item_id: Mapped[str] = mapped_column(String(220), default="", index=True)
+    product_id: Mapped[int | None] = mapped_column(
+        ForeignKey("os_products.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    listing_id: Mapped[int | None] = mapped_column(
+        ForeignKey("os_listings.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    amount_krw: Mapped[int] = mapped_column(BigInteger, default=0)
+    attribution_status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
+    # pending | attributed | ambiguous | unmatched
+    attributed_order_item_id: Mapped[int | None] = mapped_column(
+        ForeignKey("os_sales_order_items.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    settlement_line_id: Mapped[int | None] = mapped_column(
+        ForeignKey("os_settlement_lines.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    source_type: Mapped[str] = mapped_column(String(60), default="", index=True)
+    raw_json: Mapped[str] = mapped_column(Text, default="{}")
+    occurred_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, index=True)
+    attributed_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, onupdate=_utcnow)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id", "platform", "account_key", "source_key",
+            name="uq_os_ad_cost_observation_source",
+        ),
+        CheckConstraint("amount_krw >= 0", name="ck_os_ad_cost_observation_amount_nonnegative"),
+        CheckConstraint(
+            "observation_type IN ('spend', 'not_run')",
+            name="ck_os_ad_cost_observation_type",
+        ),
+        CheckConstraint(
+            "attribution_status IN ('pending', 'attributed', 'ambiguous', 'unmatched')",
+            name="ck_os_ad_cost_observation_status",
+        ),
+        CheckConstraint(
+            "(observation_type <> 'not_run') OR amount_krw = 0",
+            name="ck_os_ad_cost_not_run_zero",
+        ),
+    )
+
+
 class OSLearningSignal(Base):
     __tablename__ = "os_learning_signals"
 
@@ -460,8 +522,13 @@ class OSLearningSignal(Base):
     product_id: Mapped[int | None] = mapped_column(ForeignKey("os_products.id", ondelete="CASCADE"), nullable=True, index=True)
     variant_id: Mapped[int | None] = mapped_column(ForeignKey("os_product_variants.id", ondelete="CASCADE"), nullable=True, index=True)
     listing_id: Mapped[int | None] = mapped_column(ForeignKey("os_listings.id", ondelete="CASCADE"), nullable=True, index=True)
+    supplier_id: Mapped[int | None] = mapped_column(ForeignKey("os_suppliers.id", ondelete="SET NULL"), nullable=True, index=True)
+    supplier_offer_id: Mapped[int | None] = mapped_column(
+        ForeignKey("os_supplier_offers.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    signal_key: Mapped[str] = mapped_column(String(220), unique=True, index=True)
     signal_type: Mapped[str] = mapped_column(String(80), index=True)
-    value_int: Mapped[int] = mapped_column(Integer, default=0)
+    value_int: Mapped[int] = mapped_column(BigInteger, default=0)
     context_json: Mapped[str] = mapped_column(Text, default="{}")
     observed_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, index=True)
 
