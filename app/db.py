@@ -6,7 +6,8 @@ from datetime import datetime, timezone
 from typing import Generator
 
 from sqlalchemy import create_engine, DateTime, Float, Integer, String, Text, Index
-from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker\nfrom sqlalchemy.types import TypeDecorator
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
+from sqlalchemy.types import TypeDecorator
 
 from app.config import get_settings
 from app.security.data_protection import EncryptedText
