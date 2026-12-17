@@ -360,46 +360,54 @@ def upgrade() -> None:
         """
     )
 
-    # Channel settlement/payment amounts must use the same KRW width.
-    with op.batch_alter_table("os_channel_settlements") as batch:
-        for column in (
-            "gross_revenue_krw",
-            "platform_fee_krw",
-            "shipping_amount_krw",
-            "settlement_amount_krw",
-        ):
-            batch.alter_column(
-                column,
-                existing_type=sa.Integer(),
-                type_=sa.BigInteger(),
-                existing_nullable=False,
-            )
+    # These automation tables are create_all-managed in some historical
+    # installations and absent in a fresh Alembic-only database. Widen them only
+    # when they already exist; the current ORM creates fresh copies as BIGINT.
+    tables = set(sa.inspect(op.get_bind()).get_table_names())
+    if "os_channel_settlements" in tables:
+        with op.batch_alter_table("os_channel_settlements") as batch:
+            for column in (
+                "gross_revenue_krw",
+                "platform_fee_krw",
+                "shipping_amount_krw",
+                "settlement_amount_krw",
+            ):
+                batch.alter_column(
+                    column,
+                    existing_type=sa.Integer(),
+                    type_=sa.BigInteger(),
+                    existing_nullable=False,
+                )
 
-    with op.batch_alter_table("os_payment_sessions") as batch:
-        for column in ("expected_amount_krw", "actual_amount_krw"):
-            batch.alter_column(
-                column,
-                existing_type=sa.Integer(),
-                type_=sa.BigInteger(),
-                existing_nullable=False,
-            )
+    if "os_payment_sessions" in tables:
+        with op.batch_alter_table("os_payment_sessions") as batch:
+            for column in ("expected_amount_krw", "actual_amount_krw"):
+                batch.alter_column(
+                    column,
+                    existing_type=sa.Integer(),
+                    type_=sa.BigInteger(),
+                    existing_nullable=False,
+                )
 
 
 def downgrade() -> None:
     # Downgrade intentionally preserves data where possible but cannot recover
     # the semantic distinction between legacy zero and unknown NULL.
-    with op.batch_alter_table("os_payment_sessions") as batch:
-        for column in ("expected_amount_krw", "actual_amount_krw"):
-            batch.alter_column(column, existing_type=sa.BigInteger(), type_=sa.Integer())
+    tables = set(sa.inspect(op.get_bind()).get_table_names())
+    if "os_payment_sessions" in tables:
+        with op.batch_alter_table("os_payment_sessions") as batch:
+            for column in ("expected_amount_krw", "actual_amount_krw"):
+                batch.alter_column(column, existing_type=sa.BigInteger(), type_=sa.Integer())
 
-    with op.batch_alter_table("os_channel_settlements") as batch:
-        for column in (
-            "gross_revenue_krw",
-            "platform_fee_krw",
-            "shipping_amount_krw",
-            "settlement_amount_krw",
-        ):
-            batch.alter_column(column, existing_type=sa.BigInteger(), type_=sa.Integer())
+    if "os_channel_settlements" in tables:
+        with op.batch_alter_table("os_channel_settlements") as batch:
+            for column in (
+                "gross_revenue_krw",
+                "platform_fee_krw",
+                "shipping_amount_krw",
+                "settlement_amount_krw",
+            ):
+                batch.alter_column(column, existing_type=sa.BigInteger(), type_=sa.Integer())
 
     with op.batch_alter_table("os_settlement_lines") as batch:
         batch.drop_constraint("ck_os_settlement_finalized_consistency", type_="check")
