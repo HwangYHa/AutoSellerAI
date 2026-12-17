@@ -47,6 +47,14 @@ _SENSITIVE_BODY_KEYS = {
     "api_key",
     "authorization",
     "cookie",
+    "buyer_name",
+    "receiver_name",
+    "receiver_phone",
+    "phone",
+    "shipping_address",
+    "address",
+    "shipping_message",
+    "tracking_number",
 }
 
 
@@ -84,7 +92,11 @@ def _scrub_mapping(value: Any) -> Any:
             normalized = str(key).strip().lower()
             if normalized in _SENSITIVE_BODY_KEYS or any(
                 token in normalized
-                for token in ("password", "secret", "token", "authorization", "cookie")
+                for token in (
+                    "password", "secret", "token", "authorization", "cookie",
+                    "phone", "address", "tracking", "receiver", "buyer_name",
+                    "shipping_message",
+                )
             ):
                 cleaned[str(key)] = "[Filtered]"
             else:
@@ -315,7 +327,8 @@ def capture_exception(
         with sentry_sdk.new_scope() as scope:
             scope.set_tag("request_id", current_request_id() or "background")
             scope.set_tag("service", service_name)
-            for key, value in (tags or {}).items():
+            safe_tags = _scrub_mapping(tags or {})
+            for key, value in safe_tags.items():
                 scope.set_tag(str(key), str(value))
             sentry_sdk.capture_exception(exc)
     except Exception:

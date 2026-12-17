@@ -22,14 +22,16 @@ def test_domain_queue_routing_defaults():
     assert queue_for_task("settlement_sync") == "settlement"
     assert queue_for_task("listing_publish") == "dangerous"
     assert queue_for_task("order_sync", "custom") == "custom"
+    assert queue_for_task("marketplace_command", "pricing") == "dangerous"
+    assert queue_for_task("supplier_order", "procurement") == "dangerous"
 
 
 def test_command_routes_keep_dangerous_actions_isolated():
     assert command_route("marketplace.listing.publish") == ("listing_publish", "dangerous")
     assert command_route("supplier.order.create") == ("supplier_order", "dangerous")
-    assert command_route("marketplace.price.update") == ("marketplace_command", "pricing")
-    assert command_route("marketplace.stock.update") == ("marketplace_command", "inventory")
-    assert command_route("marketplace.tracking.register") == ("marketplace_command", "fulfillment")
+    assert command_route("marketplace.price.update") == ("marketplace_command", "dangerous")
+    assert command_route("marketplace.stock.update") == ("marketplace_command", "dangerous")
+    assert command_route("marketplace.tracking.register") == ("marketplace_command", "dangerous")
     assert command_route("automation.event.evaluate") == ("automation_event", "automation")
 
 
@@ -69,6 +71,7 @@ def test_dispatch_once_delivers_outbox_to_task_queue(monkeypatch):
         aggregate_id="456",
         payload={"approval_id": 456},
         event_key=key,
+        correlation_id="corr-pytest-dispatch",
     )
     calls: list[dict] = []
 
@@ -91,6 +94,7 @@ def test_dispatch_once_delivers_outbox_to_task_queue(monkeypatch):
     assert call["payload"]["_command_event_type"] == "marketplace.listing.publish"
     assert call["payload"]["_outbox_event_id"] == staged["outbox_event_id"]
     assert call["payload"]["_tenant_id"] == 1
+    assert call["payload"]["_correlation_id"] == "corr-pytest-dispatch"
 
     with get_db() as db:
         row = db.get(OSOutboxEvent, staged["outbox_event_id"])

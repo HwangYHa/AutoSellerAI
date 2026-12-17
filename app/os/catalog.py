@@ -144,6 +144,19 @@ def _upsert_offer_verification(
     row.variant_identity_verified = variant_identity_verified
     row.online_sale_allowed = item.online_sale_allowed is True
     row.authenticity_evidence_available = item.authenticity_evidence_available is True
+    row.verification_status = (
+        "verified"
+        if all((
+            row.price_known,
+            row.shipping_fee_known,
+            row.stock_known,
+            row.moq_known,
+            row.variant_identity_verified,
+            row.online_sale_allowed,
+            row.authenticity_evidence_available,
+        ))
+        else "needs_review"
+    )
     row.verification_source = str(item.verification_source or "")[:80]
     row.note = str(item.verification_note or "")
     row.verified_at = datetime.utcnow()
@@ -223,12 +236,28 @@ def ingest_supplier_catalog_item(
             offer.product_id = product.id
             offer.variant_id = internal_variant.id
             offer.source_url = item.source_url
-            # Numeric fallback is for schema compatibility only; verification keeps
-            # unknown separate from a genuine 0/free value and blocks unsafe orders.
-            offer.supply_price_krw = int(variant.supply_price_krw or 0)
-            offer.shipping_fee_krw = int(item.shipping_fee_krw or 0)
-            offer.stock_qty = None if variant.stock_qty is None else int(variant.stock_qty)
-            offer.moq = max(1, int(item.moq or 1))
+            # Canonical commercial facts preserve unknown as NULL. Zero is valid
+            # only for facts where zero has business meaning, e.g. free shipping.
+            offer.supply_price_krw = (
+                int(variant.supply_price_krw)
+                if variant.supply_price_krw is not None and int(variant.supply_price_krw) > 0
+                else None
+            )
+            offer.shipping_fee_krw = (
+                int(item.shipping_fee_krw)
+                if item.shipping_fee_krw is not None
+                else None
+            )
+            offer.stock_qty = (
+                int(variant.stock_qty)
+                if variant.stock_qty is not None
+                else None
+            )
+            offer.moq = (
+                max(1, int(item.moq))
+                if item.moq is not None
+                else None
+            )
             offer.lead_time_days = max(0, int(item.lead_time_days or 0))
             offer.status = variant.status or "active"
             offer.raw_json = _json({"item": item.raw, "variant": variant.raw})

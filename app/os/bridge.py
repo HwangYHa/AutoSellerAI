@@ -150,8 +150,18 @@ def _sync_offers(db, product_map: dict[int, OSProduct], variant_map: dict[int, O
             supplier_variant_id="",
         ).first()
         raw_json = raw.raw_json if raw else "{}"
-        stock = raw.raw_stock if raw else None
-        moq = max(1, int(raw.raw_moq_value or 1)) if raw else 1
+        stock = (
+            int(raw.raw_stock)
+            if raw is not None and raw.raw_stock is not None and int(raw.raw_stock) >= 0
+            else None
+        )
+        moq = (
+            max(1, int(raw.raw_moq_value))
+            if raw is not None and raw.raw_moq_value is not None
+            else None
+        )
+        legacy_supply = int(round(float(legacy.supply_price or 0)))
+        supply_price = legacy_supply if legacy_supply > 0 else None
         if not offer:
             offer = OSSupplierOffer(
                 supplier_id=supplier.id,
@@ -160,8 +170,8 @@ def _sync_offers(db, product_map: dict[int, OSProduct], variant_map: dict[int, O
                 supplier_product_id=str(legacy.source_id or ""),
                 supplier_variant_id="",
                 source_url=legacy.source_url or "",
-                supply_price_krw=int(round(float(legacy.supply_price or 0))),
-                shipping_fee_krw=0,
+                supply_price_krw=supply_price,
+                shipping_fee_krw=None,
                 stock_qty=stock,
                 moq=moq,
                 status="active",
@@ -173,7 +183,8 @@ def _sync_offers(db, product_map: dict[int, OSProduct], variant_map: dict[int, O
         else:
             offer.product_id = os_product.id
             offer.variant_id = variant.id if variant else None
-            offer.supply_price_krw = int(round(float(legacy.supply_price or 0)))
+            offer.supply_price_krw = supply_price
+            offer.shipping_fee_krw = None
             offer.stock_qty = stock
             offer.moq = moq
             offer.raw_json = raw_json
@@ -351,6 +362,18 @@ def _sync_orders(db, product_map: dict[int, OSProduct], variant_map: dict[int, O
         external_item_id = str(
             legacy.platform_item_id or legacy.vendor_item_id or legacy.origin_product_no or legacy.id
         )
+        listing_variant = None
+        if listing:
+            listing_variant = db.query(OSListingVariant).filter_by(
+                listing_id=listing.id,
+                external_item_id=external_item_id,
+            ).first()
+            if listing_variant is None:
+                candidates = db.query(OSListingVariant).filter_by(
+                    listing_id=listing.id,
+                ).all()
+                if len(candidates) == 1:
+                    listing_variant = candidates[0]
 
         if observed_order_status == "cancelled":
             desired_item_status = "cancelled"
@@ -376,9 +399,14 @@ def _sync_orders(db, product_map: dict[int, OSProduct], variant_map: dict[int, O
                 product_id=os_product.id if os_product else None,
                 variant_id=variant.id if variant else None,
                 listing_id=listing.id if listing else None,
+                listing_variant_id=listing_variant.id if listing_variant else None,
                 product_name=legacy.product_name or (os_product.name if os_product else ""),
                 quantity=max(1, int(legacy.quantity or 1)),
                 unit_sale_price_krw=int(round(float(legacy.unit_price or 0))),
+                line_gross_krw=(
+                    int(round(float(legacy.unit_price or 0)))
+                    * max(1, int(legacy.quantity or 1))
+                ),
                 status=desired_item_status,
                 exception_code="UNLINKED_PRODUCT" if not os_product else "",
             )
@@ -409,9 +437,11 @@ def _sync_orders(db, product_map: dict[int, OSProduct], variant_map: dict[int, O
             item.product_id = os_product.id if os_product else None
             item.variant_id = variant.id if variant else None
             item.listing_id = listing.id if listing else None
+            item.listing_variant_id = listing_variant.id if listing_variant else None
             item.product_name = legacy.product_name or item.product_name
             item.quantity = max(1, int(legacy.quantity or item.quantity or 1))
             item.unit_sale_price_krw = int(round(float(legacy.unit_price or item.unit_sale_price_krw or 0)))
+            item.line_gross_krw = int(item.unit_sale_price_krw or 0) * int(item.quantity or 0)
             if os_product and item.exception_code == "UNLINKED_PRODUCT":
                 item.exception_code = ""
             reconcile_state(
@@ -437,6 +467,8 @@ def _sync_orders(db, product_map: dict[int, OSProduct], variant_map: dict[int, O
                 ).first()
                 if offer:
                     item.supplier_offer_id = offer.id
+                    if listing_variant:
+                        listing_variant.active_supplier_offer_id = offer.id
             if legacy.supplier_order_id or legacy.tracking_number:
                 desired_fulfillment_status = "shipped" if legacy.tracking_number else "ordered"
                 fulfillment = db.query(OSFulfillment).filter_by(order_item_id=item.id).first()

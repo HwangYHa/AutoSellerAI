@@ -16,7 +16,7 @@ from rq import Queue, get_current_job
 
 from app.config import get_settings
 from app.db import get_db
-from app.observability import capture_exception
+from app.observability import capture_exception, current_request_id
 from app.os.models import OSBackgroundTask
 from app.os.schema import ensure_os_schema
 from app.sqlite_runtime import retry_sqlite_write
@@ -68,6 +68,12 @@ COMMERCE_QUEUE_NAMES = (
     "automation",
 )
 
+DANGEROUS_TASK_TYPES = frozenset({
+    "listing_publish",
+    "supplier_order",
+    "marketplace_command",
+})
+
 TASK_DEFAULT_QUEUES: dict[str, str] = {
     "legacy_bridge": QUEUE_MARKETPLACE_SYNC,
     "catalog_sync": QUEUE_MARKETPLACE_SYNC,
@@ -90,10 +96,13 @@ TASK_DEFAULT_QUEUES: dict[str, str] = {
 
 
 def queue_for_task(task_type: str, requested: str = "auto") -> str:
+    task_type = str(task_type)
+    if task_type in DANGEROUS_TASK_TYPES:
+        return QUEUE_DANGEROUS
     requested = str(requested or "auto").strip()
     if requested and requested != "auto":
         return requested
-    return TASK_DEFAULT_QUEUES.get(str(task_type), "automation")
+    return TASK_DEFAULT_QUEUES.get(task_type, "automation")
 
 
 
@@ -290,6 +299,7 @@ def _task_callable(task_type: str) -> Callable[[dict[str, Any]], Any]:
                     "_tenant_id",
                     "_command_event_type",
                     "_outbox_event_id",
+                    "_correlation_id",
                 }
             }
             platform = str(command_payload.get("platform") or "").lower()
@@ -344,6 +354,7 @@ def _task_callable(task_type: str) -> Callable[[dict[str, Any]], Any]:
                 approval_id=approval_id,
                 require_approval=True,
                 actor="worker",
+                correlation_id=str(payload.get("_correlation_id") or ""),
             )
             if not execution.get("ok"):
                 raise RuntimeError(execution.get("error") or f"{event_type} 승인 실행 실패")
@@ -480,6 +491,11 @@ def run_task(task_id: int) -> dict[str, Any]:
 def enqueue_task(task_type: str, payload: dict[str, Any] | None = None, *, queue_name: str = "auto", dedupe_key: str = "") -> dict[str, Any]:
     ensure_os_schema(); payload = payload or {}
     queue_name = queue_for_task(task_type, queue_name)
+    correlation_id = str(
+        payload.get("_correlation_id")
+        or current_request_id()
+        or ""
+    )
 
     def create_journal_row() -> dict[str, Any]:
         with get_db() as db:
@@ -487,11 +503,11 @@ def enqueue_task(task_type: str, payload: dict[str, Any] | None = None, *, queue
                 existing = db.query(OSBackgroundTask).filter(
                     OSBackgroundTask.task_type == task_type,
                     OSBackgroundTask.dedupe_key == dedupe_key,
-                    OSBackgroundTask.status.in_(["queued", "running"]),
+                    OSBackgroundTask.status.in_(["queued", "running", "succeeded"]),
                 ).order_by(OSBackgroundTask.id.desc()).first()
                 if existing:
                     return {"reused": True, "task_id": existing.id, "status": existing.status}
-            row = OSBackgroundTask(task_key=uuid4().hex, task_type=task_type, queue_name=queue_name, dedupe_key=dedupe_key, status="queued", payload_json=_dumps(payload), result_json="{}")
+            row = OSBackgroundTask(task_key=uuid4().hex, task_type=task_type, correlation_id=correlation_id, queue_name=queue_name, dedupe_key=dedupe_key, status="queued", payload_json=_dumps(payload), result_json="{}")
             db.add(row); db.commit(); db.refresh(row)
             return {"reused": False, "task_id": row.id, "status": row.status}
 

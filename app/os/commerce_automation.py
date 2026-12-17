@@ -33,6 +33,11 @@ from app.os.models import (
     OSSupplierOffer,
 )
 from app.os.schema import ensure_os_schema
+from app.os.settlement_truth import (
+    recompute_settlement_summary,
+    sync_settlement_total,
+    try_finalize_settlement,
+)
 from app.os.state import LISTING_STATES, transition_status
 from app.platforms.commerce_ops_api import (
     answer_coupang_inquiry,
@@ -293,7 +298,11 @@ def _upsert_settlement(row: dict[str, Any]) -> bool:
 
 
 def reconcile_channel_settlements() -> dict[str, int]:
-    """Promote marketplace settlement facts into the canonical order-item P&L ledger."""
+    """Promote marketplace settlement facts into the canonical item ledger.
+
+    The mutable summary is derived from append-only delta entries so repeated
+    collection and source corrections cannot double-count a settled order item.
+    """
     ensure_os_schema()
     stats = {"matched": 0, "created": 0, "updated": 0, "unmatched": 0}
     with get_db() as db:
@@ -309,58 +318,137 @@ def reconcile_channel_settlements() -> dict[str, int]:
             if not order:
                 stats["unmatched"] += 1
                 continue
+
             item_q = db.query(OSSalesOrderItem).filter_by(order_id=order.id)
-            item = item_q.filter_by(external_item_id=ch.external_item_id).first() if ch.external_item_id else None
+            item = (
+                item_q.filter_by(external_item_id=ch.external_item_id).first()
+                if ch.external_item_id
+                else None
+            )
             if not item and item_q.count() == 1:
                 item = item_q.first()
             if not item:
                 stats["unmatched"] += 1
                 continue
+
             tenant_id = int(getattr(order, "tenant_id", 1) or 1)
             line = db.query(OSSettlementLine).filter_by(
                 tenant_id=tenant_id,
                 order_item_id=item.id,
             ).first()
             created = line is None
-            before = None
-            if not line:
+            if line is None:
                 line = OSSettlementLine(
                     tenant_id=tenant_id,
                     order_item_id=item.id,
                     platform=ch.platform,
+                    settlement_stage="estimated",
+                    ad_cost_attribution_status="unattributed",
+                    is_finalized=False,
                 )
                 db.add(line)
-            else:
-                before = (
-                    int(line.gross_revenue_krw or 0),
-                    int(line.supply_cost_krw or 0),
-                    int(line.platform_fee_krw or 0),
-                    int(line.shipping_cost_krw or 0),
-                    int(line.ad_cost_krw or 0),
-                    int(line.return_cost_krw or 0),
-                    int(line.tax_cost_krw or 0),
-                    int(line.net_profit_krw or 0),
-                    str(line.status or ""),
-                )
-            fulfillment = db.query(OSFulfillment).filter_by(order_item_id=item.id).first()
-            line.gross_revenue_krw = int(ch.gross_revenue_krw or line.gross_revenue_krw or 0)
-            line.platform_fee_krw = int(ch.platform_fee_krw or 0)
-            if fulfillment:
-                line.supply_cost_krw = int(fulfillment.supply_cost_krw or line.supply_cost_krw or 0)
-                line.shipping_cost_krw = int(fulfillment.shipping_cost_krw or line.shipping_cost_krw or 0)
-            revenue = int(line.gross_revenue_krw or 0)
-            costs = (
-                int(line.supply_cost_krw or 0) + int(line.platform_fee_krw or 0)
-                + int(line.shipping_cost_krw or 0) + int(line.ad_cost_krw or 0)
-                + int(line.return_cost_krw or 0) + int(line.tax_cost_krw or 0)
+                db.flush()
+
+            before = (
+                int(line.gross_revenue_krw or 0),
+                int(line.supply_cost_krw or 0),
+                int(line.platform_fee_krw or 0),
+                int(line.shipping_cost_krw or 0),
+                int(line.ad_cost_krw or 0),
+                int(line.return_cost_krw or 0),
+                int(line.tax_cost_krw or 0),
+                int(line.other_cost_krw or 0),
+                int(line.net_profit_krw or 0),
+                str(line.status or ""),
+                str(line.settlement_stage or ""),
+                str(line.ad_cost_attribution_status or ""),
+                bool(line.is_finalized),
             )
-            line.net_profit_krw = revenue - costs
-            line.status = "settled" if ch.settlement_date else "provisional"
-            if ch.settlement_date:
+
+            fulfillment = db.query(OSFulfillment).filter_by(
+                order_item_id=item.id
+            ).first()
+            if fulfillment:
+                line.fulfillment_id = int(fulfillment.id)
+
+            channel_ref = str(ch.external_key or f"channel-settlement:{ch.id}")
+            channel_confirmed = bool(str(ch.settlement_date or ""))
+            observed_at = getattr(ch, "updated_at", None) or datetime.utcnow()
+
+            sync_settlement_total(
+                db,
+                tenant_id=tenant_id,
+                order_item_id=int(item.id),
+                settlement_line_id=int(line.id),
+                fulfillment_id=int(fulfillment.id) if fulfillment else None,
+                entry_type="sale",
+                target_amount_krw=max(0, int(ch.gross_revenue_krw or 0)),
+                source_type="channel_settlement",
+                source_ref=channel_ref,
+                is_confirmed=channel_confirmed,
+                observed_at=observed_at,
+                metadata={"platform": str(ch.platform or "")},
+            )
+            sync_settlement_total(
+                db,
+                tenant_id=tenant_id,
+                order_item_id=int(item.id),
+                settlement_line_id=int(line.id),
+                fulfillment_id=int(fulfillment.id) if fulfillment else None,
+                entry_type="platform_fee",
+                target_amount_krw=-max(0, int(ch.platform_fee_krw or 0)),
+                source_type="channel_settlement",
+                source_ref=channel_ref,
+                is_confirmed=channel_confirmed,
+                observed_at=observed_at,
+                metadata={"platform": str(ch.platform or "")},
+            )
+
+            if fulfillment:
+                fulfillment_ref = f"fulfillment:{fulfillment.id}"
+                fulfillment_confirmed = str(fulfillment.status or "") in {
+                    "ordered", "shipping", "shipped", "completed"
+                }
+                sync_settlement_total(
+                    db,
+                    tenant_id=tenant_id,
+                    order_item_id=int(item.id),
+                    settlement_line_id=int(line.id),
+                    fulfillment_id=int(fulfillment.id),
+                    entry_type="supply_cost",
+                    target_amount_krw=-max(0, int(fulfillment.supply_cost_krw or 0)),
+                    source_type="fulfillment",
+                    source_ref=fulfillment_ref,
+                    is_confirmed=fulfillment_confirmed,
+                    observed_at=getattr(fulfillment, "updated_at", None) or datetime.utcnow(),
+                )
+                sync_settlement_total(
+                    db,
+                    tenant_id=tenant_id,
+                    order_item_id=int(item.id),
+                    settlement_line_id=int(line.id),
+                    fulfillment_id=int(fulfillment.id),
+                    entry_type="supplier_shipping",
+                    target_amount_krw=-max(0, int(fulfillment.shipping_cost_krw or 0)),
+                    source_type="fulfillment",
+                    source_ref=fulfillment_ref,
+                    is_confirmed=fulfillment_confirmed,
+                    observed_at=getattr(fulfillment, "updated_at", None) or datetime.utcnow(),
+                )
+
+            recompute_settlement_summary(db, line)
+            line.status = "settled" if channel_confirmed else "provisional"
+            if channel_confirmed:
                 try:
-                    line.settled_at = datetime.fromisoformat(ch.settlement_date[:10])
+                    line.settled_at = datetime.fromisoformat(str(ch.settlement_date)[:10])
                 except Exception:
                     line.settled_at = line.settled_at or datetime.utcnow()
+
+            # Deliberately conservative: zero ad spend stays unattributed unless
+            # an explicit ad importer later proves not_run.
+            if int(line.ad_cost_krw or 0) > 0:
+                line.ad_cost_attribution_status = "attributed"
+            try_finalize_settlement(db, line)
 
             after = (
                 int(line.gross_revenue_krw or 0),
@@ -370,9 +458,14 @@ def reconcile_channel_settlements() -> dict[str, int]:
                 int(line.ad_cost_krw or 0),
                 int(line.return_cost_krw or 0),
                 int(line.tax_cost_krw or 0),
+                int(line.other_cost_krw or 0),
                 int(line.net_profit_krw or 0),
                 str(line.status or ""),
+                str(line.settlement_stage or ""),
+                str(line.ad_cost_attribution_status or ""),
+                bool(line.is_finalized),
             )
+
             if created or before != after:
                 stage_workflow_event(
                     db,
@@ -392,15 +485,20 @@ def reconcile_channel_settlements() -> dict[str, int]:
                         "ad_cost_krw": after[4],
                         "return_cost_krw": after[5],
                         "tax_cost_krw": after[6],
-                        "net_profit_krw": after[7],
-                        "status": after[8],
+                        "other_cost_krw": after[7],
+                        "net_profit_krw": after[8],
+                        "status": after[9],
+                        "settlement_stage": after[10],
+                        "ad_cost_attribution_status": after[11],
+                        "is_finalized": after[12],
                     },
                 )
+
             stats["matched"] += 1
             stats["created" if created else "updated"] += 1
+
         db.commit()
     return stats
-
 
 def sync_settlements(days: int = 7) -> dict[str, Any]:
     ensure_os_schema()

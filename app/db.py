@@ -2,14 +2,49 @@
 inventory, purchase_orders, purchase_order_items, stock_movements, seo_revisions."""
 from __future__ import annotations
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Generator
 
 from sqlalchemy import create_engine, DateTime, Float, Integer, String, Text, Index
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
+from sqlalchemy.types import TypeDecorator
 
 from app.config import get_settings
 from app.security.data_protection import EncryptedText
+
+
+class UTCDateTime(TypeDecorator):
+    """Store PostgreSQL timestamps as TIMESTAMPTZ while exposing naive UTC.
+
+    Legacy application services currently compare timestamps with datetime.utcnow().
+    Returning normalized naive UTC keeps those comparisons safe during the
+    migration while PostgreSQL gains timezone-aware storage semantics.
+    """
+
+    impl = DateTime
+    cache_ok = True
+
+    def load_dialect_impl(self, dialect):
+        return dialect.type_descriptor(
+            DateTime(timezone=dialect.name == "postgresql")
+        )
+
+    def process_bind_param(self, value, dialect):
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            if dialect.name == "postgresql":
+                return value.replace(tzinfo=timezone.utc)
+            return value
+        value = value.astimezone(timezone.utc)
+        return value if dialect.name == "postgresql" else value.replace(tzinfo=None)
+
+    def process_result_value(self, value, dialect):
+        if value is None:
+            return None
+        if value.tzinfo is not None:
+            value = value.astimezone(timezone.utc).replace(tzinfo=None)
+        return value
 
 
 class Base(DeclarativeBase):

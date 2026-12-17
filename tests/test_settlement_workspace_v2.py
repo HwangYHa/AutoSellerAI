@@ -16,6 +16,13 @@ from app.os.models import (
 )
 from app.os.quality_models import OSOfferVerification
 from app.os.schema import ensure_os_schema
+from app.os.settlement_truth import (
+    append_settlement_entry,
+    apply_ad_cost_attribution,
+    recompute_settlement_summary,
+    sync_settlement_total,
+    try_finalize_settlement,
+)
 
 
 def _seed_settlement(
@@ -81,8 +88,11 @@ def _seed_settlement(
             stock_known=True,
             moq_known=True,
             variant_identity_verified=True,
-            online_sale_allowed=False,
-            authenticity_evidence_available=False,
+            online_sale_allowed=True,
+            authenticity_evidence_available=True,
+            verification_status=(
+                "verified" if price_known and shipping_known else "needs_review"
+            ),
             verification_source="pytest",
             note="",
         )
@@ -138,6 +148,9 @@ def _seed_settlement(
             tax_cost_krw=tax,
             net_profit_krw=gross - total_cost,
             status=line_status,
+            settlement_stage="estimated",
+            ad_cost_attribution_status="attributed" if ad > 0 else "unattributed",
+            is_finalized=False,
         )
         db.add(line)
         db.flush()
@@ -225,14 +238,15 @@ def test_settlement_board_marks_verified_zero_shipping_as_core_complete():
         assert row["platform_fee_known"] is True
         assert row["channel_settlement_linked"] is True
         assert row["ad_cost_attributed"] is False
-        assert row["ad_cost_status"] == "ZERO_OR_UNATTRIBUTED"
-        assert row["risk"] == "OK"
+        assert row["ad_cost_status"] == "UNATTRIBUTED"
+        assert row["risk"] == "PROVISIONAL"
         assert row["profit_confidence"] == "CORE_COMPLETE"
         assert row["missing_costs"] == []
         assert board["metrics"]["core_complete_lines"] == 1
         assert board["metrics"]["cost_incomplete_lines"] == 0
-        assert board["policy"]["ad_zero_is_ambiguous"] is True
+        assert board["policy"]["ad_zero_is_ambiguous"] is False
         assert board["policy"]["final_profit_claimed"] is False
+        assert board["metrics"]["finalized_lines"] == 0
     finally:
         _cleanup(ids)
 
@@ -372,3 +386,140 @@ def test_missing_settlement_metric_detects_non_cancelled_order_item():
                 if row:
                     db.delete(row)
             db.commit()
+
+
+
+def test_settlement_cannot_finalize_while_ad_cost_is_unattributed():
+    ids = _seed_settlement(shipping=0, shipping_known=True, channel_linked=True)
+    try:
+        with get_db() as db:
+            line = db.get(OSSettlementLine, ids["line_id"])
+            assert line is not None
+            assert line.ad_cost_attribution_status == "unattributed"
+            assert try_finalize_settlement(db, line) is False
+            assert line.settlement_stage == "estimated"
+            assert line.is_finalized is False
+            db.rollback()
+    finally:
+        _cleanup(ids)
+
+
+def test_settlement_finalizes_only_after_explicit_not_run_ad_fact():
+    ids = _seed_settlement(shipping=0, shipping_known=True, channel_linked=True)
+    try:
+        with get_db() as db:
+            line = db.get(OSSettlementLine, ids["line_id"])
+            assert line is not None
+            apply_ad_cost_attribution(
+                db,
+                line,
+                status="not_run",
+                ad_cost_krw=0,
+                source_ref=f"pytest:no-ad:{ids['token']}",
+            )
+            assert line.is_finalized is True
+            db.commit()
+
+        board = settlement_board(1, keyword=ids["sku"], limit=100)
+        row = board["items"][0]
+        assert row["settlement_stage"] == "confirmed"
+        assert row["is_finalized"] is True
+        assert row["ad_cost_status"] == "NOT_RUN"
+        assert row["profit_confidence"] == "FINAL"
+        assert board["metrics"]["finalized_lines"] == 1
+        assert board["metrics"]["confirmed_net_profit_krw"] == row["net_profit_krw"]
+    finally:
+        _cleanup(ids)
+
+
+def test_append_only_delta_reconciliation_is_idempotent():
+    ids = _seed_settlement(shipping=0, shipping_known=True, channel_linked=True)
+    try:
+        with get_db() as db:
+            line = db.get(OSSettlementLine, ids["line_id"])
+            assert line is not None
+            append_settlement_entry(
+                db,
+                tenant_id=1,
+                order_item_id=ids["item_id"],
+                settlement_line_id=ids["line_id"],
+                fulfillment_id=ids["fulfillment_id"],
+                entry_key=f"pytest:{ids['token']}:legacy-sale",
+                entry_type="sale",
+                amount_krw=30000,
+                source_type="pytest",
+                source_ref="legacy",
+            )
+            first = sync_settlement_total(
+                db,
+                tenant_id=1,
+                order_item_id=ids["item_id"],
+                settlement_line_id=ids["line_id"],
+                fulfillment_id=ids["fulfillment_id"],
+                entry_type="sale",
+                target_amount_krw=31000,
+                source_type="channel_settlement",
+                source_ref=f"pytest:{ids['token']}",
+            )
+            assert first is not None
+            second = sync_settlement_total(
+                db,
+                tenant_id=1,
+                order_item_id=ids["item_id"],
+                settlement_line_id=ids["line_id"],
+                fulfillment_id=ids["fulfillment_id"],
+                entry_type="sale",
+                target_amount_krw=31000,
+                source_type="channel_settlement",
+                source_ref=f"pytest:{ids['token']}",
+            )
+            assert second is None
+            recompute_settlement_summary(db, line)
+            assert line.gross_revenue_krw == 31000
+            db.commit()
+    finally:
+        _cleanup(ids)
+
+
+
+def test_explicit_ad_attribution_updates_ledger_and_profit():
+    ids = _seed_settlement(shipping=0, shipping_known=True, channel_linked=True)
+    try:
+        with get_db() as db:
+            line = db.get(OSSettlementLine, ids["line_id"])
+            assert line is not None
+            initial_profit = int(line.net_profit_krw)
+            apply_ad_cost_attribution(
+                db,
+                line,
+                status="attributed",
+                ad_cost_krw=2500,
+                source_ref=f"pytest:ad-report:{ids['token']}",
+            )
+            db.commit()
+            assert line.ad_cost_krw == 2500
+            assert line.net_profit_krw == initial_profit - 2500
+            assert line.ad_cost_attribution_status == "attributed"
+            assert line.is_finalized is True
+    finally:
+        _cleanup(ids)
+
+
+
+def test_supplier_amount_mismatch_blocks_confirmed_profit():
+    ids = _seed_settlement(shipping=0, shipping_known=True, channel_linked=True)
+    try:
+        with get_db() as db:
+            line = db.get(OSSettlementLine, ids["line_id"])
+            fulfillment = db.get(OSFulfillment, ids["fulfillment_id"])
+            assert line is not None
+            assert fulfillment is not None
+            fulfillment.failure_code = "SUPPLIER_AMOUNT_MISMATCH"
+            fulfillment.failure_message = "actual total differs from approved cost split"
+            line.ad_cost_attribution_status = "not_run"
+            assert try_finalize_settlement(db, line) is False
+            assert line.is_finalized is False
+            assert line.settlement_stage == "estimated"
+            db.rollback()
+    finally:
+        _cleanup(ids)

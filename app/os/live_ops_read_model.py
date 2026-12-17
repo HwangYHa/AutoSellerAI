@@ -23,12 +23,12 @@ from app.os.quality_models import OSOfferVerification
 from app.os.schema import ensure_os_schema
 
 
-_FALLBACK_FEE_RATE = {
-    "coupang": 0.105,
-    "smartstore": 0.06,
+_FALLBACK_FEE_BPS = {
+    "coupang": 1050,
+    "smartstore": 600,
 }
-_TARGET_MARGIN_RATE = 0.36
-_MAX_PRICE_INCREASE_RATE = 0.05
+_TARGET_MARGIN_BPS = 3600
+_MAX_PRICE_INCREASE_BPS = 500
 
 
 def fulfillment_board(tenant_id: int, *, limit: int = 300) -> dict[str, Any]:
@@ -249,23 +249,27 @@ def pricing_board(
             cost_verified = offer is not None
             supply_price = int(offer.supply_price_krw or 0) if offer else 0
             supplier_shipping = int(offer.shipping_fee_krw or 0) if offer else 0
-            fee_rate = float(
-                _FALLBACK_FEE_RATE.get(
+            fee_rate_bps = int(
+                _FALLBACK_FEE_BPS.get(
                     str(listing.platform or "").lower(),
-                    0.10,
+                    1000,
                 )
             )
-            fee_amount = int(round(sale_price * fee_rate)) if sale_price > 0 else 0
+            fee_amount = (
+                (sale_price * fee_rate_bps + 5_000) // 10_000
+                if sale_price > 0 else 0
+            )
             contribution = (
                 sale_price - supply_price - supplier_shipping - fee_amount
                 if cost_verified
                 else 0
             )
-            margin_rate = (
-                contribution / sale_price
+            margin_bps = (
+                (contribution * 10_000) // sale_price
                 if cost_verified and sale_price > 0
-                else 0.0
+                else 0
             )
+            margin_rate = margin_bps / 10_000
 
             real_count = int(real_offer_counts.get(pid, 0))
             if not cost_verified:
@@ -283,7 +287,7 @@ def pricing_board(
                 if contribution < 0:
                     risk_code = "NEGATIVE"
                     metrics["negative_margin"] += 1
-                elif margin_rate < _TARGET_MARGIN_RATE:
+                elif margin_bps < _TARGET_MARGIN_BPS:
                     risk_code = "BELOW_TARGET"
                     metrics["below_target"] += 1
                 else:
@@ -293,15 +297,18 @@ def pricing_board(
             uncapped_target_price = 0
             recommended_price = 0
             recommendation_capped = False
-            denominator = 1.0 - fee_rate - _TARGET_MARGIN_RATE
-            if cost_verified and sale_price > 0 and denominator > 0.01:
-                uncapped_target_price = int(
-                    ((supply_price + supplier_shipping) / denominator + 9) // 10 * 10
-                )
+            denominator_bps = 10_000 - fee_rate_bps - _TARGET_MARGIN_BPS
+            if cost_verified and sale_price > 0 and denominator_bps > 100:
+                base_cost = supply_price + supplier_shipping
+                raw_target = (
+                    base_cost * 10_000 + denominator_bps - 1
+                ) // denominator_bps
+                uncapped_target_price = ((raw_target + 9) // 10) * 10
                 if uncapped_target_price > sale_price:
-                    max_safe_price = int(
-                        (sale_price * (1.0 + _MAX_PRICE_INCREASE_RATE)) // 10 * 10
-                    )
+                    max_safe_price = (
+                        sale_price * (10_000 + _MAX_PRICE_INCREASE_BPS)
+                    ) // 10_000
+                    max_safe_price = (max_safe_price // 10) * 10
                     max_safe_price = max(sale_price, max_safe_price)
                     recommended_price = min(uncapped_target_price, max_safe_price)
                     recommendation_capped = recommended_price < uncapped_target_price
@@ -338,15 +345,15 @@ def pricing_board(
                 "verified_cost_offer_count": int(verified_cost_counts.get(pid, 0)),
                 "supply_price_krw": supply_price,
                 "supplier_shipping_krw": supplier_shipping,
-                "estimated_fee_rate": fee_rate,
+                "estimated_fee_rate": fee_rate_bps / 10_000,
                 "estimated_fee_krw": fee_amount,
                 "estimated_contribution_krw": contribution,
                 "estimated_margin_rate": margin_rate,
-                "target_margin_rate": _TARGET_MARGIN_RATE,
+                "target_margin_rate": _TARGET_MARGIN_BPS / 10_000,
                 "uncapped_target_price_krw": uncapped_target_price,
                 "recommended_price_krw": recommended_price,
                 "recommendation_capped": recommendation_capped,
-                "max_price_increase_rate": _MAX_PRICE_INCREASE_RATE,
+                "max_price_increase_rate": _MAX_PRICE_INCREASE_BPS / 10_000,
                 "proposal_eligible": proposal_eligible,
                 "risk": risk_code,
                 "supplier_stock_qty": (
@@ -383,9 +390,14 @@ def pricing_board(
         return {
             "metrics": metrics,
             "policy": {
-                "target_margin_rate": _TARGET_MARGIN_RATE,
-                "max_price_increase_rate": _MAX_PRICE_INCREASE_RATE,
-                "fallback_fee_rate": dict(_FALLBACK_FEE_RATE),
+                "target_margin_rate": _TARGET_MARGIN_BPS / 10_000,
+                "max_price_increase_rate": _MAX_PRICE_INCREASE_BPS / 10_000,
+                "fallback_fee_rate": {
+                    key: value / 10_000 for key, value in _FALLBACK_FEE_BPS.items()
+                },
+                "target_margin_bps": _TARGET_MARGIN_BPS,
+                "max_price_increase_bps": _MAX_PRICE_INCREASE_BPS,
+                "fallback_fee_bps": dict(_FALLBACK_FEE_BPS),
                 "fee_estimated": True,
                 "supplier_cost_requires_verification": True,
             },
@@ -840,8 +852,11 @@ def settlement_board(
             "ad_cost_krw": 0,
             "return_cost_krw": 0,
             "tax_cost_krw": 0,
+            "other_cost_krw": 0,
             "net_profit_krw": 0,
+            "confirmed_net_profit_krw": 0,
             "settled_lines": 0,
+            "finalized_lines": 0,
             "provisional_lines": 0,
             "core_complete_lines": 0,
             "cost_incomplete_lines": 0,
@@ -859,9 +874,13 @@ def settlement_board(
             ad = int(line.ad_cost_krw or 0)
             returns = int(line.return_cost_krw or 0)
             tax = int(line.tax_cost_krw or 0)
+            other = int(line.other_cost_krw or 0)
             profit = int(line.net_profit_krw or 0)
             margin_rate = (profit / gross) if gross > 0 else 0.0
             line_status = str(line.status or "").lower()
+            settlement_stage = str(line.settlement_stage or "estimated").lower()
+            ad_status = str(line.ad_cost_attribution_status or "unattributed").lower()
+            is_finalized = bool(line.is_finalized and settlement_stage == "confirmed")
             settled_like = line_status in {"settled", "adjusted"}
 
             platform_name = str(line.platform or order.platform or "").lower()
@@ -912,7 +931,7 @@ def settlement_board(
                 missing_costs.append("platform_fee")
 
             core_complete = not missing_costs
-            ad_attributed = ad > 0
+            ad_attributed = ad_status == "attributed"
             if core_complete:
                 metrics["core_complete_lines"] += 1
             else:
@@ -926,13 +945,15 @@ def settlement_board(
                 risk_code = "COST_GAP"
             elif profit < 0:
                 risk_code = "NEGATIVE"
-            elif not settled_like:
+            elif not is_finalized:
                 risk_code = "PROVISIONAL"
             else:
                 risk_code = "OK"
 
             if not core_complete:
                 confidence = "LOW"
+            elif is_finalized:
+                confidence = "FINAL"
             elif settled_like:
                 confidence = "CORE_COMPLETE"
             else:
@@ -945,9 +966,13 @@ def settlement_board(
             metrics["ad_cost_krw"] += ad
             metrics["return_cost_krw"] += returns
             metrics["tax_cost_krw"] += tax
+            metrics["other_cost_krw"] += other
             metrics["net_profit_krw"] += profit
             if settled_like:
                 metrics["settled_lines"] += 1
+            if is_finalized:
+                metrics["finalized_lines"] += 1
+                metrics["confirmed_net_profit_krw"] += profit
             else:
                 metrics["provisional_lines"] += 1
 
@@ -971,7 +996,8 @@ def settlement_board(
                 "ad_cost_krw": ad,
                 "return_cost_krw": returns,
                 "tax_cost_krw": tax,
-                "total_cost_krw": supply + fee + shipping + ad + returns + tax,
+                "other_cost_krw": other,
+                "total_cost_krw": supply + fee + shipping + ad + returns + tax + other,
                 "net_profit_krw": profit,
                 "margin_rate": margin_rate,
                 "revenue_known": revenue_known,
@@ -981,9 +1007,9 @@ def settlement_board(
                 "core_cost_complete": core_complete,
                 "missing_costs": missing_costs,
                 "ad_cost_attributed": ad_attributed,
-                "ad_cost_status": (
-                    "ATTRIBUTED" if ad_attributed else "ZERO_OR_UNATTRIBUTED"
-                ),
+                "ad_cost_status": ad_status.upper(),
+                "settlement_stage": settlement_stage,
+                "is_finalized": is_finalized,
                 "channel_settlement_linked": channel is not None,
                 "supplier_offer_id": offer_id or None,
                 "supplier_code": (
@@ -997,11 +1023,13 @@ def settlement_board(
                 "profit_confidence": confidence,
                 "risk": risk_code,
                 "settled_at": line.settled_at,
+                "finalized_at": line.finalized_at,
                 "ordered_at": order.ordered_at,
                 "updated_at": line.updated_at,
                 "profit_scope_note": (
                     "순이익은 현재 원장에 기록된 비용 기준입니다. "
-                    "광고비 0원은 광고 미집행과 미귀속을 구분하지 못하므로 별도 상태로 표시합니다."
+                    "광고비는 not_run / unattributed / attributed 상태를 분리하며, "
+                    "confirmed는 모든 Truth Gate가 충족된 경우에만 표시합니다."
                 ),
             })
 
@@ -1037,6 +1065,7 @@ def settlement_board(
             + int(metrics["ad_cost_krw"])
             + int(metrics["return_cost_krw"])
             + int(metrics["tax_cost_krw"])
+            + int(metrics["other_cost_krw"])
         )
         metrics["core_complete_rate"] = (
             int(metrics["core_complete_lines"]) / int(metrics["lines"])
@@ -1099,8 +1128,10 @@ def settlement_board(
                     "shipping_cost",
                     "platform_fee",
                 ],
-                "ad_zero_is_ambiguous": True,
-                "final_profit_claimed": False,
+                "ad_zero_is_ambiguous": False,
+                "ad_attribution_states": ["not_run", "unattributed", "attributed"],
+                "final_profit_supported": True,
+                "final_profit_claimed": int(metrics["finalized_lines"]) > 0,
             },
             "platforms": platforms,
             "items": page,

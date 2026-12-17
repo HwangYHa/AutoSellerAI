@@ -38,6 +38,10 @@ def test_sentry_scrubber_filters_credentials_and_user_pii():
             "data": {
                 "email": "operator@example.com",
                 "password": "plain-password",
+                "receiver_name": "홍길동",
+                "receiver_phone": "010-1234-5678",
+                "shipping_address": "부산광역시 테스트로 1",
+                "tracking_number": "1234567890",
                 "nested": {
                     "access_token": "token-value",
                     "safe": "ok",
@@ -59,6 +63,10 @@ def test_sentry_scrubber_filters_credentials_and_user_pii():
     assert request["headers"]["User-Agent"] == "pytest"
     assert request["cookies"] == "[Filtered]"
     assert request["data"]["password"] == "[Filtered]"
+    assert request["data"]["receiver_name"] == "[Filtered]"
+    assert request["data"]["receiver_phone"] == "[Filtered]"
+    assert request["data"]["shipping_address"] == "[Filtered]"
+    assert request["data"]["tracking_number"] == "[Filtered]"
     assert request["data"]["nested"]["access_token"] == "[Filtered]"
     assert request["data"]["nested"]["safe"] == "ok"
     assert "user" not in cleaned

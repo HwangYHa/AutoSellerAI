@@ -58,10 +58,10 @@ def supplier_offer_verification_board(
                 "supplier_product_id": str(offer.supplier_product_id or ""),
                 "supplier_variant_id": str(offer.supplier_variant_id or ""),
                 "source_url": str(offer.source_url or ""),
-                "supply_price_krw": int(offer.supply_price_krw or 0),
-                "shipping_fee_krw": int(offer.shipping_fee_krw or 0),
+                "supply_price_krw": int(offer.supply_price_krw) if offer.supply_price_krw is not None else None,
+                "shipping_fee_krw": int(offer.shipping_fee_krw) if offer.shipping_fee_krw is not None else None,
                 "stock_qty": int(offer.stock_qty) if offer.stock_qty is not None else None,
-                "moq": int(offer.moq or 1),
+                "moq": int(offer.moq) if offer.moq is not None else None,
                 "lead_time_days": int(offer.lead_time_days or 0),
                 "verification": {
                     "price_known": bool(verification.price_known) if verification else False,
@@ -71,6 +71,7 @@ def supplier_offer_verification_board(
                     "variant_identity_verified": bool(verification.variant_identity_verified) if verification else False,
                     "online_sale_allowed": bool(verification.online_sale_allowed) if verification else False,
                     "authenticity_evidence_available": bool(verification.authenticity_evidence_available) if verification else False,
+                    "verification_status": str(verification.verification_status or "unverified") if verification else "unverified",
                     "verification_source": str(verification.verification_source or "") if verification else "",
                     "note": str(verification.note or "") if verification else "",
                     "verified_at": verification.verified_at if verification else None,
@@ -188,10 +189,10 @@ def update_supplier_offer_verification(
             db.flush()
 
         before = {
-            "supply_price_krw": int(offer.supply_price_krw or 0),
-            "shipping_fee_krw": int(offer.shipping_fee_krw or 0),
+            "supply_price_krw": int(offer.supply_price_krw) if offer.supply_price_krw is not None else None,
+            "shipping_fee_krw": int(offer.shipping_fee_krw) if offer.shipping_fee_krw is not None else None,
             "stock_qty": int(offer.stock_qty) if offer.stock_qty is not None else None,
-            "moq": int(offer.moq or 1),
+            "moq": int(offer.moq) if offer.moq is not None else None,
             "price_known": bool(verification.price_known),
             "shipping_fee_known": bool(verification.shipping_fee_known),
             "stock_known": bool(verification.stock_known),
@@ -199,6 +200,7 @@ def update_supplier_offer_verification(
             "variant_identity_verified": bool(verification.variant_identity_verified),
             "online_sale_allowed": bool(verification.online_sale_allowed),
             "authenticity_evidence_available": bool(verification.authenticity_evidence_available),
+            "verification_status": str(verification.verification_status or "unverified"),
             "verification_source": str(verification.verification_source or ""),
             "note": str(verification.note or ""),
         }
@@ -206,14 +208,26 @@ def update_supplier_offer_verification(
         # Only explicitly verified commercial facts are promoted into Canonical
         # offer values. Inputs paired with known=False are ignored so an
         # unverified number cannot leak into pricing/inventory automation.
-        if price_known and supply_price_krw is not None:
-            offer.supply_price_krw = max(0, int(supply_price_krw))
-        if shipping_fee_known and shipping_fee_krw is not None:
-            offer.shipping_fee_krw = max(0, int(shipping_fee_krw))
-        if stock_known and stock_qty is not None:
-            offer.stock_qty = max(0, int(stock_qty))
-        if moq_known and moq is not None:
-            offer.moq = max(1, int(moq))
+        offer.supply_price_krw = (
+            int(supply_price_krw)
+            if price_known and supply_price_krw is not None
+            else None
+        )
+        offer.shipping_fee_krw = (
+            int(shipping_fee_krw)
+            if shipping_fee_known and shipping_fee_krw is not None
+            else None
+        )
+        offer.stock_qty = (
+            int(stock_qty)
+            if stock_known and stock_qty is not None
+            else None
+        )
+        offer.moq = (
+            int(moq)
+            if moq_known and moq is not None
+            else None
+        )
 
         verification.price_known = bool(price_known)
         verification.shipping_fee_known = bool(shipping_fee_known)
@@ -222,6 +236,19 @@ def update_supplier_offer_verification(
         verification.variant_identity_verified = bool(variant_identity_verified)
         verification.online_sale_allowed = bool(online_sale_allowed)
         verification.authenticity_evidence_available = bool(authenticity_evidence_available)
+        verification.verification_status = (
+            "verified"
+            if all((
+                verification.price_known,
+                verification.shipping_fee_known,
+                verification.stock_known,
+                verification.moq_known,
+                verification.variant_identity_verified,
+                verification.online_sale_allowed,
+                verification.authenticity_evidence_available,
+            ))
+            else "needs_review"
+        )
         verification.verification_source = source
         verification.note = note_text
         verification.verified_at = datetime.utcnow()

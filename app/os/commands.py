@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.db import get_db
+from app.observability import current_request_id
 from app.os.outbox import stage_outbox_event
 from app.os.saas_models import DEFAULT_TENANT_ID
 from app.os.schema import ensure_os_schema
@@ -12,9 +13,9 @@ from app.os.schema import ensure_os_schema
 COMMAND_ROUTES: dict[str, tuple[str, str]] = {
     "marketplace.listing.publish": ("listing_publish", "dangerous"),
     "supplier.order.create": ("supplier_order", "dangerous"),
-    "marketplace.price.update": ("marketplace_command", "pricing"),
-    "marketplace.stock.update": ("marketplace_command", "inventory"),
-    "marketplace.tracking.register": ("marketplace_command", "fulfillment"),
+    "marketplace.price.update": ("marketplace_command", "dangerous"),
+    "marketplace.stock.update": ("marketplace_command", "dangerous"),
+    "marketplace.tracking.register": ("marketplace_command", "dangerous"),
     "automation.event.evaluate": ("automation_event", "automation"),
 }
 
@@ -34,6 +35,7 @@ def stage_command(
     payload: dict[str, Any],
     event_key: str,
     tenant_id: int = DEFAULT_TENANT_ID,
+    correlation_id: str = "",
 ) -> dict[str, Any]:
     """Persist a command in PostgreSQL before any broker interaction."""
     ensure_os_schema()
@@ -47,6 +49,7 @@ def stage_command(
             aggregate_id=aggregate_id,
             payload=payload,
             event_key=event_key,
+            correlation_id=str(correlation_id or current_request_id() or ""),
         )
         db.commit()
         return {
@@ -55,4 +58,5 @@ def stage_command(
             "event_key": str(row.event_key),
             "event_type": str(row.event_type),
             "status": str(row.status),
+            "correlation_id": str(row.correlation_id or ""),
         }

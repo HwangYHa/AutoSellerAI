@@ -96,10 +96,19 @@ def test_offer_verification_requires_all_order_critical_facts():
         stock_known=True,
         moq_known=True,
         variant_identity_verified=False,
+        online_sale_allowed=True,
+        authenticity_evidence_available=True,
+        verification_status="needs_review",
     )
     assert row.dropship_order_ready() is False
     row.variant_identity_verified = True
+    row.verification_status = "verified"
     assert row.dropship_order_ready() is True
+    row.authenticity_evidence_available = False
+    assert row.dropship_order_ready() is False
+    row.authenticity_evidence_available = True
+    row.online_sale_allowed = False
+    assert row.dropship_order_ready() is False
 
 
 def test_pending_listing_external_ids_are_unique_before_marketplace_publish():

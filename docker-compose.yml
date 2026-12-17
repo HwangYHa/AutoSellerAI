@@ -34,6 +34,8 @@ services:
     restart: "no"
 
   autoseller:
+    # Legacy Streamlit UI is opt-in only. Next.js :3000 is the default console.
+    profiles: ["legacy-ui"]
     build:
       context: .
       dockerfile: Dockerfile
