@@ -12,6 +12,7 @@ from datetime import datetime
 
 from app.db import get_db
 from app.os.approvals import execute_idempotent, make_idempotency_key
+from app.os.cost_integrity import preserve_approved_cost_split
 from app.os.commerce_ops_models import OSOrderOpsState
 from app.os.drivers import get_supplier_order_driver
 from app.os.models import OSApprovalRequest, OSFulfillment, OSSalesOrder, OSSalesOrderItem, OSSupplierOffer
@@ -246,8 +247,13 @@ def execute_supplier_order(approval_id: int, *, actor: str = "worker") -> dict:
                     fulfillment.delivery_company = str(response.get("delivery_company") or "")
                     fulfillment.tracking_number = str(response.get("tracking_number") or "")
                     actual = int(response.get("amount_krw") or 0)
-                    if actual > 0:
-                        fulfillment.supply_cost_krw = actual
+                    preserve_approved_cost_split(
+                        fulfillment,
+                        expected_supply_krw=expected_supply,
+                        expected_shipping_krw=expected_shipping,
+                        actual_total_krw=actual,
+                        source="supplier order",
+                    )
                     if item and item.status == "approved":
                         transition_status(
                             db,
