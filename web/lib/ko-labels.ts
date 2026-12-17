@@ -83,6 +83,7 @@ export function koTask(value: string | null | undefined) {
     order_sync: "신규 주문 수집",
     payment_sync: "결제 상태 확인",
     pricing_watch: "가격·마진 감시",
+    supplier_offer_sync: "공급처 실데이터 동기화",
     settlement_sync: "판매채널 정산 수집",
   };
   return map[key] ?? (key || "—");
@@ -108,6 +109,7 @@ export function koAction(value: string | null | undefined) {
     "marketplace.tracking.register": "송장 등록",
     "marketplace.publish": "상품 등록",
     "supplier.order": "공급처 발주",
+    "supplier.offer.switch": "공급처 전환",
   };
   return map[key] ?? (key || "—");
 }
