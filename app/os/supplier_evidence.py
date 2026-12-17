@@ -144,6 +144,75 @@ def candidate_evidence(product: NormalizedProduct) -> dict[str, Any]:
     return evidence
 
 
+def commercial_evidence_for_offer(
+    product: NormalizedProduct,
+    supplier_variant_id: str = "",
+) -> dict[str, Any]:
+    """Return product or exact supplier-variant commercial evidence."""
+    evidence = dict(candidate_evidence(product))
+    variant_id = str(supplier_variant_id or "").strip()
+    supplier = str(product.supplier_id or "").strip().lower()
+    evidence["variant_match_found"] = not bool(variant_id)
+
+    if supplier != "ownerclan" or not variant_id or variant_id == "__default__":
+        return evidence
+
+    raw = product.raw_data if isinstance(product.raw_data, dict) else {}
+    options = raw.get("options")
+    if not isinstance(options, list):
+        evidence.update({
+            "price_known": False,
+            "supply_price_krw": None,
+            "stock_known": False,
+            "stock_qty": None,
+            "variant_identity_verified": False,
+            "variant_match_found": False,
+        })
+        return evidence
+
+    match = next(
+        (
+            option for option in options
+            if isinstance(option, dict)
+            and str(option.get("key") or "").strip() == variant_id
+        ),
+        None,
+    )
+    if match is None:
+        evidence.update({
+            "price_known": False,
+            "supply_price_krw": None,
+            "stock_known": False,
+            "stock_qty": None,
+            "variant_identity_verified": False,
+            "variant_match_found": False,
+        })
+        return evidence
+
+    try:
+        price = int(
+            Decimal(str(match.get("price"))).quantize(
+                Decimal("1"), rounding=ROUND_HALF_UP
+            )
+        )
+    except (TypeError, ValueError, ArithmeticError):
+        price = 0
+    try:
+        stock = int(match.get("quantity"))
+    except (TypeError, ValueError):
+        stock = -1
+
+    evidence.update({
+        "price_known": price > 0,
+        "supply_price_krw": price if price > 0 else None,
+        "stock_known": stock >= 0,
+        "stock_qty": stock if stock >= 0 else None,
+        "variant_identity_verified": True,
+        "variant_match_found": True,
+    })
+    return evidence
+
+
 def catalog_item_from_candidate(product: NormalizedProduct) -> SupplierCatalogItem:
     evidence = candidate_evidence(product)
     variants: tuple[SupplierCatalogVariant, ...] = ()
