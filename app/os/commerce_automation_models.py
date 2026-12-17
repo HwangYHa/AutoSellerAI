@@ -37,10 +37,10 @@ class OSMarketplaceInquiry(Base):
     template_key: Mapped[str] = mapped_column(String(120), default="")
     requires_human: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
     raw_json: Mapped[str] = mapped_column(Text, default="{}")
-    asked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
-    answered_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    asked_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True, index=True)
+    answered_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, onupdate=_utcnow)
 
     __table_args__ = (
         UniqueConstraint("platform", "inquiry_type", "external_inquiry_id", name="uq_os_inquiry_external"),
@@ -58,8 +58,8 @@ class OSInquiryTemplate(Base):
     category: Mapped[str] = mapped_column(String(80), default="")
     body: Mapped[str] = mapped_column(Text, default="")
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, onupdate=_utcnow)
 
     __table_args__ = (UniqueConstraint("platform", "key", name="uq_os_inquiry_template_platform_key"),)
 
@@ -81,8 +81,8 @@ class OSChannelSettlement(Base):
     settlement_amount_krw: Mapped[int] = mapped_column(BigInteger, default=0)
     quantity: Mapped[int] = mapped_column(Integer, default=0)
     raw_json: Mapped[str] = mapped_column(Text, default="{}")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, onupdate=_utcnow)
 
     __table_args__ = (UniqueConstraint("platform", "external_key", name="uq_os_channel_settlement_external"),)
 
@@ -97,9 +97,9 @@ class OSSchedulerRule(Base):
     queue_name: Mapped[str] = mapped_column(String(40), default="sync")
     payload_json: Mapped[str] = mapped_column(Text, default="{}")
     description: Mapped[str] = mapped_column(String(400), default="")
-    last_enqueued_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    last_enqueued_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, onupdate=_utcnow)
 
 
 class OSPaymentSession(Base):
@@ -119,10 +119,10 @@ class OSPaymentSession(Base):
     user_action_required: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     last_error: Mapped[str] = mapped_column(Text, default="")
     metadata_json: Mapped[str] = mapped_column(Text, default="{}")
-    expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    paid_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    paid_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, onupdate=_utcnow)
 
 
 class OSInventoryAutomationState(Base):
@@ -143,7 +143,7 @@ class OSInventoryAutomationState(Base):
     last_observed_stock: Mapped[int | None] = mapped_column(Integer, nullable=True)
     last_action: Mapped[str] = mapped_column(String(40), default="", index=True)
     last_error: Mapped[str] = mapped_column(Text, default="")
-    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    last_action_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    last_checked_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    last_action_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, onupdate=_utcnow)
