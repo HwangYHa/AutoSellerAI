@@ -68,7 +68,7 @@ COMMERCE_QUEUE_NAMES = (
     "automation",
 )
 
-TASK_DEFAULT_QUEUES: dict[str, str] = {
+DANGEROUS_TASK_TYPES = frozenset({"listing_publish", "supplier_order", "marketplace_command"})\n\nTASK_DEFAULT_QUEUES: dict[str, str] = {
     "legacy_bridge": QUEUE_MARKETPLACE_SYNC,
     "catalog_sync": QUEUE_MARKETPLACE_SYNC,
     "seo_audit": QUEUE_MARKETPLACE_SYNC,
@@ -90,10 +90,13 @@ TASK_DEFAULT_QUEUES: dict[str, str] = {
 
 
 def queue_for_task(task_type: str, requested: str = "auto") -> str:
+    task_type = str(task_type)
+    if task_type in DANGEROUS_TASK_TYPES:
+        return QUEUE_DANGEROUS
     requested = str(requested or "auto").strip()
     if requested and requested != "auto":
         return requested
-    return TASK_DEFAULT_QUEUES.get(str(task_type), "automation")
+    return TASK_DEFAULT_QUEUES.get(task_type, "automation")
 
 
 
