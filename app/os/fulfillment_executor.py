@@ -18,6 +18,7 @@ from app.os.models import OSApprovalRequest, OSFulfillment, OSSalesOrder, OSSale
 from app.os.ports import SupplierOrderCommand, SupplierPaymentPort
 from app.os.quality_models import OSOfferVerification
 from app.os.schema import ensure_os_schema
+from app.os.time_utils import utcnow
 from app.os.state import FULFILLMENT_STATES, ORDER_ITEM_STATES, transition_status
 
 
@@ -248,7 +249,7 @@ def execute_supplier_order(approval_id: int, *, actor: str = "worker") -> dict:
                             metadata={"approval_id": int(approval_id)},
                         )
                     fulfillment.supplier_order_id = str(response.get("supplier_order_id") or "")
-                    fulfillment.ordered_at = datetime.utcnow()
+                    fulfillment.ordered_at = utcnow()
                     fulfillment.delivery_company = str(response.get("delivery_company") or "")
                     fulfillment.tracking_number = str(response.get("tracking_number") or "")
                     actual = int(response.get("amount_krw") or 0)
