@@ -16,7 +16,9 @@ from __future__ import annotations
 from datetime import datetime
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     Index,
@@ -114,10 +116,11 @@ class OSSupplierOffer(Base):
     supplier_product_id: Mapped[str] = mapped_column(String(220), index=True)
     supplier_variant_id: Mapped[str] = mapped_column(String(220), default="", index=True)
     source_url: Mapped[str] = mapped_column(Text, default="")
-    supply_price_krw: Mapped[int] = mapped_column(Integer, default=0)
-    shipping_fee_krw: Mapped[int] = mapped_column(Integer, default=0)
+    # Unknown commercial facts are NULL. Zero is reserved for a verified zero value.
+    supply_price_krw: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    shipping_fee_krw: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     stock_qty: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    moq: Mapped[int] = mapped_column(Integer, default=1)
+    moq: Mapped[int | None] = mapped_column(Integer, nullable=True)
     lead_time_days: Mapped[int] = mapped_column(Integer, default=0)
     status: Mapped[str] = mapped_column(String(30), default="active", index=True)
     raw_json: Mapped[str] = mapped_column(Text, default="{}")
@@ -131,6 +134,10 @@ class OSSupplierOffer(Base):
             name="uq_os_supplier_offer_identity",
         ),
         Index("ix_os_offer_product_status", "product_id", "status"),
+        CheckConstraint("supply_price_krw IS NULL OR supply_price_krw > 0", name="ck_os_supplier_offer_supply_price_positive"),
+        CheckConstraint("shipping_fee_krw IS NULL OR shipping_fee_krw >= 0", name="ck_os_supplier_offer_shipping_fee_nonnegative"),
+        CheckConstraint("stock_qty IS NULL OR stock_qty >= 0", name="ck_os_supplier_offer_stock_nonnegative"),
+        CheckConstraint("moq IS NULL OR moq >= 1", name="ck_os_supplier_offer_moq_positive"),
     )
 
 
@@ -174,6 +181,9 @@ class OSListingVariant(Base):
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     listing_id: Mapped[int] = mapped_column(ForeignKey("os_listings.id", ondelete="CASCADE"), index=True)
     variant_id: Mapped[int | None] = mapped_column(ForeignKey("os_product_variants.id", ondelete="SET NULL"), nullable=True, index=True)
+    active_supplier_offer_id: Mapped[int | None] = mapped_column(
+        ForeignKey("os_supplier_offers.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     external_item_id: Mapped[str] = mapped_column(String(220), index=True)
     external_parent_item_id: Mapped[str] = mapped_column(String(220), default="", index=True)
     sale_price_krw: Mapped[int] = mapped_column(Integer, default=0)
@@ -229,10 +239,14 @@ class OSSalesOrderItem(Base):
     product_id: Mapped[int | None] = mapped_column(ForeignKey("os_products.id", ondelete="SET NULL"), nullable=True, index=True)
     variant_id: Mapped[int | None] = mapped_column(ForeignKey("os_product_variants.id", ondelete="SET NULL"), nullable=True, index=True)
     listing_id: Mapped[int | None] = mapped_column(ForeignKey("os_listings.id", ondelete="SET NULL"), nullable=True, index=True)
+    listing_variant_id: Mapped[int | None] = mapped_column(
+        ForeignKey("os_listing_variants.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     supplier_offer_id: Mapped[int | None] = mapped_column(ForeignKey("os_supplier_offers.id", ondelete="SET NULL"), nullable=True, index=True)
     product_name: Mapped[str] = mapped_column(String(400), default="")
     quantity: Mapped[int] = mapped_column(Integer, default=1)
-    unit_sale_price_krw: Mapped[int] = mapped_column(Integer, default=0)
+    unit_sale_price_krw: Mapped[int] = mapped_column(BigInteger, default=0)
+    line_gross_krw: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     status: Mapped[str] = mapped_column(String(30), default="new", index=True)
     # new | exception | ready | approved | ordered | shipped | completed | cancelled
     exception_code: Mapped[str] = mapped_column(String(80), default="", index=True)
@@ -241,6 +255,9 @@ class OSSalesOrderItem(Base):
 
     __table_args__ = (
         UniqueConstraint("order_id", "external_item_id", name="uq_os_order_item_external"),
+        CheckConstraint("quantity > 0", name="ck_os_order_item_quantity_positive"),
+        CheckConstraint("unit_sale_price_krw >= 0", name="ck_os_order_item_unit_price_nonnegative"),
+        CheckConstraint("line_gross_krw IS NULL OR line_gross_krw >= 0", name="ck_os_order_item_line_gross_nonnegative"),
     )
 
 
@@ -288,6 +305,7 @@ class OSOperationExecution(Base):
     entity_type: Mapped[str] = mapped_column(String(80), index=True)
     entity_id: Mapped[str] = mapped_column(String(120), index=True)
     idempotency_key: Mapped[str] = mapped_column(String(160), unique=True, index=True)
+    correlation_id: Mapped[str] = mapped_column(String(160), default="", index=True)
     approval_id: Mapped[int | None] = mapped_column(ForeignKey("os_approval_requests.id", ondelete="SET NULL"), nullable=True, index=True)
     status: Mapped[str] = mapped_column(String(30), default="pending", index=True)
     # pending | running | succeeded | failed | cancelled
@@ -310,13 +328,16 @@ class OSFulfillment(Base):
     )
     order_item_id: Mapped[int] = mapped_column(ForeignKey("os_sales_order_items.id", ondelete="CASCADE"), unique=True, index=True)
     supplier_offer_id: Mapped[int | None] = mapped_column(ForeignKey("os_supplier_offers.id", ondelete="SET NULL"), nullable=True, index=True)
+    approval_id: Mapped[int | None] = mapped_column(
+        ForeignKey("os_approval_requests.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     supplier_code: Mapped[str] = mapped_column(String(50), default="", index=True)
     supplier_order_id: Mapped[str] = mapped_column(String(220), default="", index=True)
     status: Mapped[str] = mapped_column(String(30), default="pending_approval", index=True)
     # pending_approval | approved | ordering | ordered | shipping | shipped | completed | failed | cancelled
     quantity: Mapped[int] = mapped_column(Integer, default=1)
-    supply_cost_krw: Mapped[int] = mapped_column(Integer, default=0)
-    shipping_cost_krw: Mapped[int] = mapped_column(Integer, default=0)
+    supply_cost_krw: Mapped[int] = mapped_column(BigInteger, default=0)
+    shipping_cost_krw: Mapped[int] = mapped_column(BigInteger, default=0)
     delivery_company: Mapped[str] = mapped_column(String(80), default="")
     tracking_number: Mapped[str] = mapped_column(String(140), default="", index=True)
     invoice_registered: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
@@ -330,6 +351,12 @@ class OSFulfillment(Base):
 
 
 class OSSettlementLine(Base):
+    """Order-item P&L summary.
+
+    This row is mutable operational state. Immutable accounting facts are stored
+    separately in OSSettlementEntry.
+    """
+
     __tablename__ = "os_settlement_lines"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
@@ -340,20 +367,83 @@ class OSSettlementLine(Base):
         index=True,
     )
     order_item_id: Mapped[int] = mapped_column(ForeignKey("os_sales_order_items.id", ondelete="CASCADE"), unique=True, index=True)
+    fulfillment_id: Mapped[int | None] = mapped_column(
+        ForeignKey("os_fulfillments.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     platform: Mapped[str] = mapped_column(String(40), index=True)
-    gross_revenue_krw: Mapped[int] = mapped_column(Integer, default=0)
-    supply_cost_krw: Mapped[int] = mapped_column(Integer, default=0)
-    platform_fee_krw: Mapped[int] = mapped_column(Integer, default=0)
-    shipping_cost_krw: Mapped[int] = mapped_column(Integer, default=0)
-    ad_cost_krw: Mapped[int] = mapped_column(Integer, default=0)
-    return_cost_krw: Mapped[int] = mapped_column(Integer, default=0)
-    tax_cost_krw: Mapped[int] = mapped_column(Integer, default=0)
-    net_profit_krw: Mapped[int] = mapped_column(Integer, default=0, index=True)
+    gross_revenue_krw: Mapped[int] = mapped_column(BigInteger, default=0)
+    supply_cost_krw: Mapped[int] = mapped_column(BigInteger, default=0)
+    platform_fee_krw: Mapped[int] = mapped_column(BigInteger, default=0)
+    shipping_cost_krw: Mapped[int] = mapped_column(BigInteger, default=0)
+    ad_cost_krw: Mapped[int] = mapped_column(BigInteger, default=0)
+    return_cost_krw: Mapped[int] = mapped_column(BigInteger, default=0)
+    tax_cost_krw: Mapped[int] = mapped_column(BigInteger, default=0)
+    other_cost_krw: Mapped[int] = mapped_column(BigInteger, default=0)
+    net_profit_krw: Mapped[int] = mapped_column(BigInteger, default=0, index=True)
+
+    # Legacy collection lifecycle retained for compatibility.
     status: Mapped[str] = mapped_column(String(30), default="estimated", index=True)
-    # estimated | provisional | settled | adjusted
+    # Truth lifecycle: estimated -> confirmed.
+    settlement_stage: Mapped[str] = mapped_column(String(20), default="estimated", index=True)
+    ad_cost_attribution_status: Mapped[str] = mapped_column(String(20), default="unattributed", index=True)
+    is_finalized: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+
     settled_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
+    finalized_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+
+    __table_args__ = (
+        CheckConstraint("settlement_stage IN ('estimated', 'confirmed')", name="ck_os_settlement_stage"),
+        CheckConstraint(
+            "ad_cost_attribution_status IN ('not_run', 'unattributed', 'attributed')",
+            name="ck_os_settlement_ad_attribution",
+        ),
+        CheckConstraint(
+            "(is_finalized = FALSE) OR (settlement_stage = 'confirmed' AND finalized_at IS NOT NULL)",
+            name="ck_os_settlement_finalized_consistency",
+        ),
+    )
+
+
+class OSSettlementEntry(Base):
+    """Append-only accounting fact for one order item.
+
+    amount_krw uses signed KRW: revenue/credits are positive, costs/debits are
+    negative. entry_key provides source-level idempotency.
+    """
+
+    __tablename__ = "os_settlement_entries"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    tenant_id: Mapped[int] = mapped_column(
+        ForeignKey("os_tenants.id", ondelete="CASCADE"),
+        default=DEFAULT_TENANT_ID,
+        server_default=str(DEFAULT_TENANT_ID),
+        index=True,
+    )
+    order_item_id: Mapped[int] = mapped_column(
+        ForeignKey("os_sales_order_items.id", ondelete="CASCADE"), index=True
+    )
+    settlement_line_id: Mapped[int | None] = mapped_column(
+        ForeignKey("os_settlement_lines.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    fulfillment_id: Mapped[int | None] = mapped_column(
+        ForeignKey("os_fulfillments.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    entry_key: Mapped[str] = mapped_column(String(200), unique=True, index=True)
+    entry_type: Mapped[str] = mapped_column(String(40), index=True)
+    amount_krw: Mapped[int] = mapped_column(BigInteger)
+    source_type: Mapped[str] = mapped_column(String(60), default="", index=True)
+    source_ref: Mapped[str] = mapped_column(String(240), default="", index=True)
+    is_confirmed: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    metadata_json: Mapped[str] = mapped_column(Text, default="{}")
+    observed_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
+
+    __table_args__ = (
+        Index("ix_os_settlement_entry_item_time", "order_item_id", "observed_at", "id"),
+    )
 
 
 class OSLearningSignal(Base):
@@ -387,6 +477,7 @@ class OSBackgroundTask(Base):
     )
     task_key: Mapped[str] = mapped_column(String(160), unique=True, index=True)
     task_type: Mapped[str] = mapped_column(String(80), index=True)
+    correlation_id: Mapped[str] = mapped_column(String(160), default="", index=True)
     queue_name: Mapped[str] = mapped_column(String(40), default="default", index=True)
     dedupe_key: Mapped[str] = mapped_column(String(180), default="", index=True)
     status: Mapped[str] = mapped_column(String(30), default="queued", index=True)
