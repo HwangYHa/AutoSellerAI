@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from datetime import datetime
+import json
+from datetime import datetime, timedelta
 from uuid import uuid4
 
 from app.db import get_db
@@ -10,6 +11,7 @@ from app.os.models import (
     OSLearningSignal,
     OSListing,
     OSListingVariant,
+    OSOperationExecution,
     OSProduct,
     OSProductVariant,
     OSSalesOrder,
@@ -92,6 +94,96 @@ def test_price_guardrail_blocks_change_above_twenty_percent(monkeypatch):
             row = db.get(OSProduct, product_id)
             if row:
                 db.delete(row)
+            db.commit()
+
+
+def test_daily_price_guardrail_blocks_cumulative_twenty_four_hour_drift(monkeypatch):
+    ensure_os_schema()
+    token = uuid4().hex
+    monkeypatch.setenv("DANGEROUS_MAX_PRICE_CHANGE_BPS", "2000")
+    monkeypatch.setenv("DANGEROUS_MAX_DAILY_PRICE_CHANGE_BPS", "2000")
+    monkeypatch.setenv("DANGEROUS_MAX_MUTATIONS_PER_HOUR", "9999")
+
+    with get_db() as db:
+        product = OSProduct(
+            tenant_id=1,
+            sku=f"GD-{token}",
+            name="daily guardrail",
+            status="active",
+            product_type="dropship",
+            content_json="{}",
+        )
+        db.add(product)
+        db.flush()
+        listing = OSListing(
+            tenant_id=1,
+            product_id=int(product.id),
+            platform="coupang",
+            account_key=f"gd-{token}",
+            external_product_id=f"GDEXT-{token}",
+            status="active",
+            sale_price_krw=11000,
+        )
+        db.add(listing)
+        db.flush()
+        prior = OSOperationExecution(
+            tenant_id=1,
+            action_type="marketplace.price.update",
+            entity_type="marketplace_command",
+            entity_id=str(listing.id),
+            idempotency_key=f"pytest-daily-price-{token}",
+            status="succeeded",
+            request_json=json.dumps({
+                "listing_id": int(listing.id),
+                "platform": "coupang",
+                "account_key": f"gd-{token}",
+                "external_product_id": f"GDEXT-{token}",
+                "current_price_krw": 10000,
+                "price_krw": 11000,
+            }),
+            response_json="{}",
+            created_at=datetime.utcnow() - timedelta(hours=1),
+            started_at=datetime.utcnow() - timedelta(hours=1),
+            finished_at=datetime.utcnow() - timedelta(hours=1),
+        )
+        db.add(prior)
+        db.commit()
+        ids = {
+            "product": int(product.id),
+            "listing": int(listing.id),
+            "operation": int(prior.id),
+        }
+
+    try:
+        decision = evaluate_dangerous_operation(
+            tenant_id=1,
+            action_type="marketplace.price.update",
+            payload={
+                "listing_id": ids["listing"],
+                "platform": "coupang",
+                "account_key": f"gd-{token}",
+                "external_product_id": f"GDEXT-{token}",
+                "current_price_krw": 11000,
+                "price_krw": 12100,
+            },
+        )
+        assert decision["allowed"] is False
+        assert "price_change_limit" not in decision["reasons"]
+        assert "daily_price_change_limit" in decision["reasons"]
+        assert decision["evidence"]["price_change_bps"] == 1000
+        assert decision["evidence"]["daily_origin_price_krw"] == 10000
+        assert decision["evidence"]["daily_price_change_bps"] == 2100
+    finally:
+        with get_db() as db:
+            op = db.get(OSOperationExecution, ids["operation"])
+            if op:
+                db.delete(op)
+            listing = db.get(OSListing, ids["listing"])
+            if listing:
+                db.delete(listing)
+            product = db.get(OSProduct, ids["product"])
+            if product:
+                db.delete(product)
             db.commit()
 
 
