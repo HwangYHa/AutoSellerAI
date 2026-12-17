@@ -173,7 +173,8 @@ export default async function SupplierMappingDetailPage({
                       min="0"
                       name="shipping_fee_krw"
                       defaultValue={
-                        offer.verification.shipping_fee_known
+                        offer.verification.shipping_fee_known &&
+                        offer.shipping_fee_krw !== null
                           ? offer.shipping_fee_krw
                           : ""
                       }
@@ -219,7 +220,9 @@ export default async function SupplierMappingDetailPage({
                       min="1"
                       name="moq"
                       defaultValue={
-                        offer.verification.moq_known ? offer.moq : ""
+                        offer.verification.moq_known && offer.moq !== null
+                          ? offer.moq
+                          : ""
                       }
                       placeholder="최소주문수량"
                     />
