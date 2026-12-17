@@ -118,6 +118,7 @@ def evaluate_supplier_failover(
 
             best = eligible_alts[0] if eligible_alts else None
             trigger = ""
+            advantage_bps = 0
             if best:
                 best_cost = int(best[3] or 0)
                 if not current_ok:
