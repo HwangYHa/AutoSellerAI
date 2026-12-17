@@ -27,8 +27,8 @@ class OSOfferVerification(Base):
     # unverified | verified | needs_review | stale | invalidated
     verification_source: Mapped[str] = mapped_column(String(80), default="")
     note: Mapped[str] = mapped_column(Text, default="")
-    verified_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    verified_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=datetime.utcnow, onupdate=datetime.utcnow)
 
     def dropship_order_ready(self) -> bool:
         return self.verification_status == "verified" and all((
