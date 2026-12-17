@@ -37,3 +37,37 @@ export async function bulkHoldShipment(formData: FormData) {
 export async function bulkReleaseShipment(formData: FormData) {
   await applyShipmentHold(formData, false);
 }
+
+
+export async function prepareFulfillment(formData: FormData) {
+  const orderItemId = Number(formData.get("order_item_id") ?? 0);
+  if (!Number.isFinite(orderItemId) || orderItemId <= 0) return;
+
+  await commerceWrite(
+    `/fulfillment/order-items/${orderItemId}/prepare`,
+    {},
+  );
+  revalidatePath("/fulfillment");
+  revalidatePath("/orders");
+  revalidatePath("/approvals");
+}
+
+export async function registerInternalTracking(formData: FormData) {
+  const fulfillmentId = Number(formData.get("fulfillment_id") ?? 0);
+  const deliveryCompany = String(formData.get("delivery_company") ?? "").trim();
+  const trackingNumber = String(formData.get("tracking_number") ?? "").trim();
+  if (!Number.isFinite(fulfillmentId) || fulfillmentId <= 0) return;
+  if (!deliveryCompany || !trackingNumber) return;
+
+  await commerceWrite(
+    `/fulfillment/${fulfillmentId}/tracking`,
+    {
+      delivery_company: deliveryCompany,
+      tracking_number: trackingNumber,
+    },
+  );
+  revalidatePath("/fulfillment");
+  revalidatePath("/orders");
+  revalidatePath("/approvals");
+  revalidatePath("/operations");
+}
