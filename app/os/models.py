@@ -275,6 +275,7 @@ class OSApprovalRequest(Base):
     entity_type: Mapped[str] = mapped_column(String(80), index=True)
     entity_id: Mapped[str] = mapped_column(String(120), index=True)
     payload_hash: Mapped[str] = mapped_column(String(64), index=True)
+    correlation_id: Mapped[str] = mapped_column(String(160), default="", index=True)
     payload_json: Mapped[str] = mapped_column(Text, default="{}")
     summary: Mapped[str] = mapped_column(String(500), default="")
     risk_level: Mapped[str] = mapped_column(String(20), default="high", index=True)
