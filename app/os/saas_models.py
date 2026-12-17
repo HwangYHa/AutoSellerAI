@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, synonym
 
 from app.db import Base
@@ -184,6 +184,10 @@ class OSOutboxEvent(Base):
         Index(
             "ix_os_outbox_aggregate",
             "tenant_id", "aggregate_type", "aggregate_id", "id",
+        ),
+        CheckConstraint(
+            "NOT is_dangerous OR queue_name = 'dangerous'",
+            name="dangerous_queue_consistent",
         ),
     )
 
