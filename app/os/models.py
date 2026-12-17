@@ -503,8 +503,9 @@ class OSAdCostObservation(Base):
             name="ck_os_ad_cost_observation_status",
         ),
         CheckConstraint(
-            "(observation_type <> 'not_run') OR amount_krw = 0",
-            name="ck_os_ad_cost_not_run_zero",
+            "(observation_type = 'not_run' AND amount_krw = 0) OR "
+            "(observation_type = 'spend' AND amount_krw > 0)",
+            name="ck_os_ad_cost_observation_amount_semantics",
         ),
     )
 
