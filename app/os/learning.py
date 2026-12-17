@@ -26,17 +26,36 @@ def _upsert_signal(db, *, item: OSSalesOrderItem, line: OSSettlementLine, signal
         signal_type=signal_type,
         context_json=context_json,
     ).first()
-    observed_at = line.settled_at or line.updated_at or datetime.utcnow()
+    observed_at = line.finalized_at or line.updated_at or datetime.utcnow()
+    metrics = {
+        "settlement_line_id": int(line.id),
+        "settlement_stage": str(line.settlement_stage or ""),
+        "ad_cost_attribution_status": str(line.ad_cost_attribution_status or ""),
+    }
     if row:
-        changed = row.value_int != int(value_int) or row.observed_at != observed_at
+        changed = (
+            row.value_int != int(value_int)
+            or row.observed_at != observed_at
+            or row.confirmed_net_profit_krw != line.net_profit_krw
+        )
         row.value_int = int(value_int)
+        row.order_item_id = int(item.id)
+        row.confirmed_net_profit_krw = (
+            int(line.net_profit_krw) if line.net_profit_krw is not None else None
+        )
+        row.metrics_json = metrics
         row.observed_at = observed_at
         return changed
     db.add(OSLearningSignal(
         product_id=item.product_id,
         variant_id=item.variant_id,
+        order_item_id=int(item.id),
         listing_id=item.listing_id,
         signal_type=signal_type,
+        confirmed_net_profit_krw=(
+            int(line.net_profit_krw) if line.net_profit_krw is not None else None
+        ),
+        metrics_json=metrics,
         value_int=int(value_int),
         context_json=context_json,
         observed_at=observed_at,
@@ -50,13 +69,21 @@ def refresh_profit_learning_signals() -> dict:
     created_or_updated = 0
     skipped = 0
     with get_db() as db:
-        lines = db.query(OSSettlementLine).all()
+        lines = (
+            db.query(OSSettlementLine)
+            .filter(
+                OSSettlementLine.settlement_stage == "confirmed",
+                OSSettlementLine.is_finalized.is_(True),
+                OSSettlementLine.net_profit_krw.is_not(None),
+            )
+            .all()
+        )
         for line in lines:
             item = db.query(OSSalesOrderItem).filter_by(id=line.order_item_id).first()
             if not item or not item.product_id:
                 skipped += 1
                 continue
-            revenue = int(line.gross_revenue_krw or 0)
+            revenue = int(line.gross_sales_krw or 0)
             profit = int(line.net_profit_krw or 0)
             margin_bps = int(round((profit / revenue) * 10000)) if revenue else 0
             signals = {
