@@ -97,10 +97,10 @@ export function Sidebar() {
   return (
     <aside className="sidebar playautoSidebar">
       <div className="brand compactBrand">
-        <span className="brandMark">A</span>
+        <span className="brandMark">M</span>
         <div>
-          <strong>AutoSellerAI</strong>
-          <small>Commerce OS v4</small>
+          <strong>MercantOS</strong>
+          <small>AI Commerce Operations</small>
         </div>
       </div>
 
