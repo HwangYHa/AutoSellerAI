@@ -36,8 +36,16 @@ def _upsert_signal(db, *, item: OSSalesOrderItem, line: OSSettlementLine, signal
         product_id=item.product_id,
         variant_id=item.variant_id,
         listing_id=item.listing_id,
+        supplier_id=None,
+        order_item_id=item.id,
         signal_type=signal_type,
         value_int=int(value_int),
+        confirmed_net_profit_krw=(
+            int(line.net_profit_krw)
+            if line.is_finalized and line.settlement_stage == "confirmed"
+            else None
+        ),
+        metrics_json="{}",
         context_json=context_json,
         observed_at=observed_at,
     ))
@@ -50,7 +58,10 @@ def refresh_profit_learning_signals() -> dict:
     created_or_updated = 0
     skipped = 0
     with get_db() as db:
-        lines = db.query(OSSettlementLine).all()
+        lines = db.query(OSSettlementLine).filter(
+            OSSettlementLine.settlement_stage == "confirmed",
+            OSSettlementLine.is_finalized.is_(True),
+        ).all()
         for line in lines:
             item = db.query(OSSalesOrderItem).filter_by(id=line.order_item_id).first()
             if not item or not item.product_id:
@@ -77,6 +88,7 @@ def refresh_profit_learning_signals() -> dict:
     return {
         "ok": True,
         "settlement_lines": len(lines),
+        "source_policy": "confirmed_finalized_only",
         "signals_changed": created_or_updated,
         "skipped_unlinked": skipped,
     }
