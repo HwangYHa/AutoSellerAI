@@ -46,6 +46,7 @@ def stage_approved_action(
         if approval.status != "approved":
             raise ValueError(f"approved 상태에서만 실행할 수 있습니다: {approval.status}")
         action_type = str(approval.action_type or "")
+        correlation_id = str(approval.correlation_id or f"approval:{approval.id}")
         payload = _loads(approval.payload_json)
 
     event_type = _ACTION_EVENT.get(action_type)
@@ -68,6 +69,7 @@ def stage_approved_action(
         aggregate_id=int(approval_id),
         payload=command_payload,
         event_key=f"tenant:{tid}:{event_type}:approval:{int(approval_id)}",
+        correlation_id=correlation_id,
     )
     return {
         **result,
