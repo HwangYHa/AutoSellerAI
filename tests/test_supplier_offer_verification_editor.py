@@ -201,9 +201,9 @@ def test_supplier_verification_ignores_unverified_numeric_inputs():
             assert offer is not None
             assert offer.supply_price_krw == 15000
             # Unverified inputs must not leak into canonical commercial facts.
-            assert offer.shipping_fee_krw == 0
+            assert offer.shipping_fee_krw is None
             assert offer.stock_qty is None
-            assert offer.moq == 1
+            assert offer.moq is None
     finally:
         _cleanup(ids)
 
