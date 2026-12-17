@@ -94,6 +94,60 @@ def append_settlement_entry(
 
 
 
+
+def ensure_settlement_ledger_seeded(
+    db: Session,
+    line: OSSettlementLine,
+) -> int:
+    """Seed a pre-ledger summary once when no journal facts exist yet.
+
+    Production migrations already backfill these rows. This guard covers fresh
+    databases, tests, and rolling deployments where an old writer may create a
+    summary immediately before the ledger-aware service handles it.
+    """
+    count = int(
+        db.query(func.count(OSSettlementEntry.id))
+        .filter(
+            OSSettlementEntry.tenant_id == int(line.tenant_id),
+            OSSettlementEntry.order_item_id == int(line.order_item_id),
+        )
+        .scalar()
+        or 0
+    )
+    if count:
+        return 0
+
+    values = (
+        ("sale", int(line.gross_revenue_krw or 0)),
+        ("supply_cost", -int(line.supply_cost_krw or 0)),
+        ("platform_fee", -int(line.platform_fee_krw or 0)),
+        ("supplier_shipping", -int(line.shipping_cost_krw or 0)),
+        ("ad_cost", -int(line.ad_cost_krw or 0)),
+        ("return_cost", -int(line.return_cost_krw or 0)),
+        ("tax_cost", -int(line.tax_cost_krw or 0)),
+        ("other_cost", -int(line.other_cost_krw or 0)),
+    )
+    seeded = 0
+    for entry_type, amount in values:
+        if amount == 0:
+            continue
+        append_settlement_entry(
+            db,
+            tenant_id=int(line.tenant_id),
+            order_item_id=int(line.order_item_id),
+            settlement_line_id=int(line.id),
+            fulfillment_id=int(line.fulfillment_id) if line.fulfillment_id else None,
+            entry_key=f"runtime-bootstrap:{line.id}:{entry_type}",
+            entry_type=entry_type,
+            amount_krw=amount,
+            source_type="summary_bootstrap",
+            source_ref=str(line.id),
+            is_confirmed=False,
+            observed_at=line.updated_at or line.created_at or datetime.utcnow(),
+        )
+        seeded += 1
+    return seeded
+
 def sync_settlement_total(
     db: Session,
     *,
@@ -114,6 +168,10 @@ def sync_settlement_total(
     The current total includes legacy-backfilled entries, so authoritative facts
     replace legacy snapshots without deleting or mutating accounting history.
     """
+    line = db.get(OSSettlementLine, int(settlement_line_id))
+    if line is not None:
+        ensure_settlement_ledger_seeded(db, line)
+
     current = int(
         db.query(func.coalesce(func.sum(OSSettlementEntry.amount_krw), 0))
         .filter(
