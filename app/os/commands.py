@@ -12,9 +12,9 @@ from app.os.schema import ensure_os_schema
 COMMAND_ROUTES: dict[str, tuple[str, str]] = {
     "marketplace.listing.publish": ("listing_publish", "dangerous"),
     "supplier.order.create": ("supplier_order", "dangerous"),
-    "marketplace.price.update": ("marketplace_command", "pricing"),
-    "marketplace.stock.update": ("marketplace_command", "inventory"),
-    "marketplace.tracking.register": ("marketplace_command", "fulfillment"),
+    "marketplace.price.update": ("marketplace_command", "dangerous"),
+    "marketplace.stock.update": ("marketplace_command", "dangerous"),
+    "marketplace.tracking.register": ("marketplace_command", "dangerous"),
     "automation.event.evaluate": ("automation_event", "automation"),
 }
 
