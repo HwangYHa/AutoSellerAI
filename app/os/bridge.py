@@ -150,8 +150,18 @@ def _sync_offers(db, product_map: dict[int, OSProduct], variant_map: dict[int, O
             supplier_variant_id="",
         ).first()
         raw_json = raw.raw_json if raw else "{}"
-        stock = raw.raw_stock if raw else None
-        moq = max(1, int(raw.raw_moq_value or 1)) if raw else 1
+        stock = (
+            int(raw.raw_stock)
+            if raw is not None and raw.raw_stock is not None and int(raw.raw_stock) >= 0
+            else None
+        )
+        moq = (
+            max(1, int(raw.raw_moq_value))
+            if raw is not None and raw.raw_moq_value is not None
+            else None
+        )
+        legacy_supply = int(round(float(legacy.supply_price or 0)))
+        supply_price = legacy_supply if legacy_supply > 0 else None
         if not offer:
             offer = OSSupplierOffer(
                 supplier_id=supplier.id,
@@ -160,8 +170,8 @@ def _sync_offers(db, product_map: dict[int, OSProduct], variant_map: dict[int, O
                 supplier_product_id=str(legacy.source_id or ""),
                 supplier_variant_id="",
                 source_url=legacy.source_url or "",
-                supply_price_krw=int(round(float(legacy.supply_price or 0))),
-                shipping_fee_krw=0,
+                supply_price_krw=supply_price,
+                shipping_fee_krw=None,
                 stock_qty=stock,
                 moq=moq,
                 status="active",
@@ -173,7 +183,8 @@ def _sync_offers(db, product_map: dict[int, OSProduct], variant_map: dict[int, O
         else:
             offer.product_id = os_product.id
             offer.variant_id = variant.id if variant else None
-            offer.supply_price_krw = int(round(float(legacy.supply_price or 0)))
+            offer.supply_price_krw = supply_price
+            offer.shipping_fee_krw = None
             offer.stock_qty = stock
             offer.moq = moq
             offer.raw_json = raw_json
