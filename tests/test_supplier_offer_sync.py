@@ -66,7 +66,10 @@ def test_supplier_refresh_promotes_only_raw_backed_facts(monkeypatch):
             stock_known=True,
             moq_known=True,
             variant_identity_verified=True,
+            online_sale_allowed_known=True,
+
             online_sale_allowed=True,
+            authenticity_evidence_known=True,
             authenticity_evidence_available=True,
             verification_status="verified",
             verification_source="pytest-manual",
@@ -182,7 +185,10 @@ def test_optioned_supplier_refresh_revokes_variant_identity_readiness(monkeypatc
             stock_known=True,
             moq_known=True,
             variant_identity_verified=True,
+            online_sale_allowed_known=True,
+
             online_sale_allowed=True,
+            authenticity_evidence_known=True,
             authenticity_evidence_available=True,
             verification_status="verified",
             verification_source="pytest",
