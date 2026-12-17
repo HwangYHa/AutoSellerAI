@@ -31,3 +31,13 @@ def test_threads_page_uses_social_api_and_returns_oauth_to_nextjs():
     assert '"/api/v1/threads/oauth/start"' in actions
     assert "SOCIAL_API_INTERNAL_URL: http://social-api:8000" in compose
     assert "THREADS_OAUTH_SUCCESS_URL: http://127.0.0.1:3000/threads" in compose
+
+
+def test_growth_hub_connects_campaign_director_and_detail_generation():
+    page = Path("web/app/growth/page.tsx").read_text(encoding="utf-8")
+    actions = Path("web/app/growth/actions.ts").read_text(encoding="utf-8")
+    assert "캠페인 자동 준비" in page
+    assert "AI 상세이미지" in page
+    assert "/director/prepare" in actions
+    assert "/detail-generation" in actions
+    assert "/threads-drafts" in actions
