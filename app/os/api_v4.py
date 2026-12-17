@@ -139,6 +139,12 @@ class SupplierFailoverRequest(BaseModel):
     limit: int = Field(default=200, ge=1, le=1000)
 
 
+class SupplierSyncRequest(BaseModel):
+    supplier_codes: list[str] = Field(default_factory=lambda: ["onchannel", "ownerclan"])
+    limit: int = Field(default=100, ge=1, le=500)
+    create_failover_proposals: bool = True
+
+
 class WorkflowRuleRequest(BaseModel):
     name: str
     trigger_type: str
@@ -1104,6 +1110,33 @@ def shadow_evaluate(
         tenant_id=tid,
         action_type=body.action_type,
         payload=body.payload,
+    )
+
+
+@router.post("/suppliers/sync-linked")
+def sync_linked_suppliers(
+    body: SupplierSyncRequest,
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    _ = actor
+    codes = sorted({
+        str(code or "").strip().lower()
+        for code in body.supplier_codes
+        if str(code or "").strip().lower() in {"onchannel", "ownerclan"}
+    })
+    if not codes:
+        raise HTTPException(status_code=422, detail="동기화할 지원 공급처가 없습니다.")
+    return enqueue_task(
+        "supplier_offer_sync",
+        {
+            "tenant_id": tid,
+            "supplier_codes": codes,
+            "limit": body.limit,
+            "create_failover_proposals": body.create_failover_proposals,
+        },
+        queue_name="auto",
+        dedupe_key=f"supplier_offer_sync:{tid}:{','.join(codes)}",
     )
 
 
