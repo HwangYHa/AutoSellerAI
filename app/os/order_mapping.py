@@ -233,38 +233,42 @@ def reconcile_order_item_mappings(
                 and offer.stock_qty is not None
                 and int(offer.stock_qty) > 0
             )
-            if not offer_ready and listing_variant and listing_variant.active_supplier_offer_id:
-                active_offer, active_verification = _verified_offer(
-                    db, int(listing_variant.active_supplier_offer_id)
-                )
-                if (
-                    active_offer
-                    and active_verification
-                    and active_verification.dropship_order_ready()
-                    and active_verification.stock_known
-                    and active_offer.stock_qty is not None
-                    and int(active_offer.stock_qty) > 0
-                ):
-                    item.supplier_offer_id = int(active_offer.id)
-                    offer, verification = active_offer, active_verification
-                    offer_ready = True
-                    stats["supplier_offer_linked"] += 1
 
-            if not offer_ready and item.product_id:
-                candidates = _candidate_verified_offers(
-                    db,
-                    item=item,
-                    listing_variant=listing_variant,
-                )
-                if len(candidates) == 1:
-                    offer, verification = candidates[0]
-                    item.supplier_offer_id = int(offer.id)
-                    if listing_variant and not listing_variant.active_supplier_offer_id:
-                        listing_variant.active_supplier_offer_id = int(offer.id)
-                    offer_ready = True
-                    stats["supplier_offer_linked"] += 1
-                elif len(candidates) > 1:
-                    stats["ambiguous"] += 1
+            # Never silently replace an already-linked supplier offer. A changed
+            # supplier choice must go through supplier.offer.switch Approval.
+            if not item.supplier_offer_id:
+                if listing_variant and listing_variant.active_supplier_offer_id:
+                    active_offer, active_verification = _verified_offer(
+                        db, int(listing_variant.active_supplier_offer_id)
+                    )
+                    if (
+                        active_offer
+                        and active_verification
+                        and active_verification.dropship_order_ready()
+                        and active_verification.stock_known
+                        and active_offer.stock_qty is not None
+                        and int(active_offer.stock_qty) > 0
+                    ):
+                        item.supplier_offer_id = int(active_offer.id)
+                        offer, verification = active_offer, active_verification
+                        offer_ready = True
+                        stats["supplier_offer_linked"] += 1
+
+                if not item.supplier_offer_id and item.product_id:
+                    candidates = _candidate_verified_offers(
+                        db,
+                        item=item,
+                        listing_variant=listing_variant,
+                    )
+                    if len(candidates) == 1:
+                        offer, verification = candidates[0]
+                        item.supplier_offer_id = int(offer.id)
+                        if listing_variant and not listing_variant.active_supplier_offer_id:
+                            listing_variant.active_supplier_offer_id = int(offer.id)
+                        offer_ready = True
+                        stats["supplier_offer_linked"] += 1
+                    elif len(candidates) > 1:
+                        stats["ambiguous"] += 1
 
             assessment = mapping_assessment(
                 item,
