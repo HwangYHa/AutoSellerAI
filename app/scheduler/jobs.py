@@ -96,10 +96,32 @@ DEFAULT_JOBS: dict[str, dict] = {
 }
 
 
+# Legacy APScheduler jobs below predate the Commerce OS Approval/Outbox boundary.
+# Any job capable of changing marketplace/supplier state is permanently blocked
+# here. Mutations must be proposed through the canonical Seller OS control plane.
+LEGACY_EXTERNAL_MUTATION_JOBS = frozenset({
+    "pipeline_auto",
+    "stock_sync",
+    "price_sync",
+    "onchannel_approval_monitor",
+    "auto_replace",
+    "stockout_scan",
+})
+
+
+def _block_legacy_external_mutation(job_id: str) -> None:
+    raise RuntimeError(
+        "LEGACY_MUTATION_BLOCKED: "
+        f"{job_id} cannot mutate external state outside "
+        "Approval -> Transactional Outbox -> seller-dangerous-worker"
+    )
+
+
 # ── 작업 함수 ─────────────────────────────────────────────────────────────────
 
 def job_pipeline_auto() -> dict:
     """온채널 키워드 수집 → AI 최적화 → 플랫폼 업로드 전자동화."""
+    _block_legacy_external_mutation("pipeline_auto")
     from app.pipeline import (
         list_products, import_product, upload_product, notify_pipeline_done
     )
@@ -240,6 +262,7 @@ def job_order_collect() -> dict:
 
 def job_stock_sync() -> dict:
     """내부 재고 → 플랫폼 재고 동기화 (30분 주기)."""
+    _block_legacy_external_mutation("stock_sync")
     from app.pipeline import sync_platform_inventory
     result = sync_platform_inventory()
     if result["updated"] > 0 or result["failed"] > 0:
@@ -258,6 +281,7 @@ def job_stock_sync() -> dict:
 
 def job_price_sync() -> dict:
     """목표 마진 기준 가격 재계산 → 플랫폼 가격 동기화 (2시간 주기)."""
+    _block_legacy_external_mutation("price_sync")
     from app.pipeline import sync_prices_to_platforms
     result = sync_prices_to_platforms()
     if result["updated"] > 0:
@@ -312,6 +336,7 @@ def job_bulk_collect() -> dict:
 
 def job_onchannel_approval_monitor() -> dict:
     """온채널 판매신청 대기 상품의 승인 결과를 폴링하고 워크플로우를 전이한다 (30분 주기)."""
+    _block_legacy_external_mutation("onchannel_approval_monitor")
     from app.pipeline import monitor_onchannel_approvals, process_onchannel_approvals
     from app.notify.events import notify, NotifyLevel, EventType
 
@@ -383,6 +408,7 @@ def job_survival_analysis() -> dict:
 
 def job_auto_replace() -> dict:
     """성과미달 상품 자동 삭제 + 신규 교체 (주 1회 — survival_analysis 직후)."""
+    _block_legacy_external_mutation("auto_replace")
     from app.pipeline import auto_replace_dead_products
     from app.notify.events import notify, NotifyLevel, EventType
 
@@ -411,6 +437,7 @@ def job_auto_replace() -> dict:
 
 def job_stockout_scan() -> dict:
     """품절 위험 스캔 → CRITICAL 자동 제외 + 텔레그램 경고 (4시간 주기)."""
+    _block_legacy_external_mutation("stockout_scan")
     from app.pipeline import scan_stockout_risks
     return scan_stockout_risks(auto_exclude=True)
 
