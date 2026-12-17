@@ -16,6 +16,7 @@ from app.observability import current_request_id
 from app.os.models import OSAuditEvent, OSApprovalRequest, OSOperationExecution
 from app.os.saas_models import DEFAULT_TENANT_ID
 from app.os.schema import ensure_os_schema
+from app.os.dangerous_guardrails import evaluate_dangerous_operation
 from app.os.state import APPROVAL_STATES
 
 
@@ -261,6 +262,33 @@ def execute_idempotent(
                 return {"ok": False, "error": "승인한 내용과 실행할 내용이 다릅니다."}
             if approval.expires_at and approval.expires_at <= datetime.utcnow():
                 return {"ok": False, "error": "승인 유효시간이 만료되었습니다."}
+
+        guardrail = evaluate_dangerous_operation(
+            tenant_id=int(tenant_id),
+            action_type=str(action_type or ""),
+            payload=payload,
+        )
+        if not guardrail.get("allowed", True):
+            db.add(OSAuditEvent(
+                tenant_id=int(tenant_id),
+                actor=actor,
+                action="operation.blocked.guardrail",
+                entity_type=entity_type,
+                entity_id=entity_id_s,
+                data_json=_json({
+                    "action_type": action_type,
+                    "reasons": guardrail.get("reasons") or [],
+                    "evidence": guardrail.get("evidence") or {},
+                    "policy": guardrail.get("policy") or {},
+                }),
+            ))
+            db.commit()
+            return {
+                "ok": False,
+                "status": "blocked",
+                "error": "위험 작업 Guardrail에 의해 차단되었습니다.",
+                "guardrail": guardrail,
+            }
 
         op = OSOperationExecution(
             tenant_id=int(tenant_id),
