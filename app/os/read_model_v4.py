@@ -22,6 +22,8 @@ from app.os.models import (
     OSSupplier,
     OSSupplierOffer,
 )
+from app.os.order_mapping import mapping_assessment
+from app.os.quality_models import OSOfferVerification
 from app.os.saas_models import OSOutboxEvent, OSStateTransitionEvent, OSTenant
 from app.os.schema import ensure_os_schema
 
@@ -390,6 +392,17 @@ def orders(
                 OSOrderOpsState.order_item_id.in_(item_ids or [-1])
             ).all()
         }
+        offer_ids = sorted({
+            int(item.supplier_offer_id)
+            for item in item_rows
+            if item.supplier_offer_id
+        })
+        verification_by_offer = {
+            int(row.offer_id): row
+            for row in db.query(OSOfferVerification).filter(
+                OSOfferVerification.offer_id.in_(offer_ids or [-1])
+            ).all()
+        }
 
         result: list[dict[str, Any]] = []
         for order in rows:
@@ -421,6 +434,15 @@ def orders(
                 if str(row.status or "") in {"ordered", "shipping"}
                 and not str(row.tracking_number or "")
             )
+            mapping_rows = [
+                mapping_assessment(
+                    item,
+                    offer_verification=verification_by_offer.get(int(item.supplier_offer_id or 0)),
+                )
+                for item in items
+            ]
+            mapping_scores = [int(row["mapping_score"]) for row in mapping_rows]
+            mapping_ready_count = sum(1 for row in mapping_rows if bool(row["mapping_ready"]))
 
             result.append({
                 "id": int(order.id),
@@ -432,9 +454,13 @@ def orders(
                 "item_count": len(items),
                 "order_item_ids": [int(item.id) for item in items],
                 "product_names": product_names[:3],
-                "exception_count": sum(
-                    1 for item in items
-                    if item.status == "exception" and item.exception_code
+                "exception_count": sum(1 for item in items if str(item.exception_code or "")),
+                "mapping_ready_count": mapping_ready_count,
+                "mapping_exception_count": len(mapping_rows) - mapping_ready_count,
+                "mapping_score_min": min(mapping_scores) if mapping_scores else 0,
+                "mapping_score_avg": (
+                    sum(mapping_scores) // len(mapping_scores)
+                    if mapping_scores else 0
                 ),
                 "shipment_hold_count": sum(1 for row in ops_states if bool(row.shipment_hold)),
                 "claim_blocked_count": sum(1 for row in ops_states if bool(row.claim_blocked)),
@@ -486,6 +512,17 @@ def order_detail(tenant_id: int, order_id: int) -> dict[str, Any]:
                 OSSettlementLine.order_item_id.in_(item_ids or [-1]),
             ).all()
         }
+        detail_offer_ids = sorted({
+            int(item.supplier_offer_id)
+            for item in items
+            if item.supplier_offer_id
+        })
+        detail_verification_by_offer = {
+            int(row.offer_id): row
+            for row in db.query(OSOfferVerification).filter(
+                OSOfferVerification.offer_id.in_(detail_offer_ids or [-1])
+            ).all()
+        }
         claims = db.query(OSOrderClaim).filter(
             OSOrderClaim.tenant_id == tid,
             OSOrderClaim.order_id == int(order.id),
@@ -514,12 +551,19 @@ def order_detail(tenant_id: int, order_id: int) -> dict[str, Any]:
             fulfillment = fulfillments.get(int(item.id))
             ops = ops_states.get(int(item.id))
             settlement = settlements.get(int(item.id))
+            mapping = mapping_assessment(
+                item,
+                offer_verification=detail_verification_by_offer.get(
+                    int(item.supplier_offer_id or 0)
+                ),
+            )
             item_rows.append({
                 "id": int(item.id),
                 "external_item_id": item.external_item_id,
                 "product_id": item.product_id,
                 "variant_id": item.variant_id,
                 "listing_id": item.listing_id,
+                "listing_variant_id": item.listing_variant_id,
                 "supplier_offer_id": item.supplier_offer_id,
                 "product_name": item.product_name,
                 "quantity": int(item.quantity or 0),
@@ -527,6 +571,9 @@ def order_detail(tenant_id: int, order_id: int) -> dict[str, Any]:
                 "amount_krw": int(item.unit_sale_price_krw or 0) * int(item.quantity or 0),
                 "status": item.status,
                 "exception_code": item.exception_code,
+                "mapping_score": int(mapping["mapping_score"]),
+                "mapping_ready": bool(mapping["mapping_ready"]),
+                "mapping_issues": list(mapping["mapping_issues"]),
                 "shipment_hold": bool(ops and ops.shipment_hold),
                 "hold_reason": ops.hold_reason if ops else "",
                 "claim_blocked": bool(ops and ops.claim_blocked),
