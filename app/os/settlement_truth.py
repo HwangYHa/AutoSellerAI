@@ -244,23 +244,37 @@ def finalization_blockers(db: Session, line: OSSettlementLine) -> list[str]:
         blockers.append("fulfillment_not_completed")
     if fulfillment and str(fulfillment.failure_code or "") == AMOUNT_MISMATCH_CODE:
         blockers.append("supplier_amount_mismatch")
+    if fulfillment and str(fulfillment.failure_code or "") == "INTERNAL_INVENTORY_COMMIT_MISMATCH":
+        blockers.append("internal_inventory_mismatch")
 
-    offer_id = int(
-        (fulfillment.supplier_offer_id if fulfillment else None)
-        or (item.supplier_offer_id if item else None)
-        or 0
-    )
-    verification = (
-        db.query(OSOfferVerification).filter_by(offer_id=offer_id).first()
-        if offer_id else None
-    )
-    offer = db.get(OSSupplierOffer, offer_id) if offer_id else None
-    if not verification or str(verification.verification_status or "") != "verified":
-        blockers.append("supplier_verification_not_verified")
-    if not verification or not verification.price_known or not offer or offer.supply_price_krw is None:
-        blockers.append("supply_cost_unconfirmed")
-    if not verification or not verification.shipping_fee_known or not offer or offer.shipping_fee_krw is None:
-        blockers.append("supplier_shipping_unconfirmed")
+    fulfillment_mode = str(
+        (fulfillment.fulfillment_mode if fulfillment else None)
+        or (item.fulfillment_mode if item else None)
+        or "dropship"
+    ).lower()
+
+    if fulfillment_mode == "dropship":
+        offer_id = int(
+            (fulfillment.supplier_offer_id if fulfillment else None)
+            or (item.supplier_offer_id if item else None)
+            or 0
+        )
+        verification = (
+            db.query(OSOfferVerification).filter_by(offer_id=offer_id).first()
+            if offer_id else None
+        )
+        offer = db.get(OSSupplierOffer, offer_id) if offer_id else None
+        if not verification or str(verification.verification_status or "") != "verified":
+            blockers.append("supplier_verification_not_verified")
+        if not verification or not verification.price_known or not offer or offer.supply_price_krw is None:
+            blockers.append("supply_cost_unconfirmed")
+        if not verification or not verification.shipping_fee_known or not offer or offer.shipping_fee_krw is None:
+            blockers.append("supplier_shipping_unconfirmed")
+    else:
+        if not fulfillment or not bool(fulfillment.supply_cost_known):
+            blockers.append("supply_cost_unconfirmed")
+        if not fulfillment or not bool(fulfillment.shipping_cost_known):
+            blockers.append("shipping_cost_unconfirmed")
 
     channel = None
     if item:
