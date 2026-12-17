@@ -24,6 +24,7 @@ from app.sqlite_runtime import retry_sqlite_write
 TASK_TIMEOUT_SECONDS: dict[str, int] = {
     "legacy_bridge": 1800,
     "catalog_sync": 3600,
+    "supplier_offer_sync": 3600,
     "seo_audit": 7200,
     "order_sync": 5400,
     "fulfillment_cycle": 1800,
@@ -37,6 +38,7 @@ TASK_TIMEOUT_SECONDS: dict[str, int] = {
     "image_repair": 7200,
     "listing_publish": 1800,
     "supplier_order": 1800,
+    "supplier_offer_switch": 600,
     "automation_event": 600,
 }
 RQ_RESULT_TTL_SECONDS = 24 * 60 * 60
@@ -71,12 +73,14 @@ COMMERCE_QUEUE_NAMES = (
 DANGEROUS_TASK_TYPES = frozenset({
     "listing_publish",
     "supplier_order",
+    "supplier_offer_switch",
     "marketplace_command",
 })
 
 TASK_DEFAULT_QUEUES: dict[str, str] = {
     "legacy_bridge": QUEUE_MARKETPLACE_SYNC,
     "catalog_sync": QUEUE_MARKETPLACE_SYNC,
+    "supplier_offer_sync": QUEUE_PROCUREMENT,
     "seo_audit": QUEUE_MARKETPLACE_SYNC,
     "order_sync": QUEUE_ORDER_COLLECT,
     "claim_sync": QUEUE_MARKETPLACE_SYNC,
@@ -90,6 +94,7 @@ TASK_DEFAULT_QUEUES: dict[str, str] = {
     "image_repair": "image",
     "listing_publish": QUEUE_DANGEROUS,
     "supplier_order": QUEUE_DANGEROUS,
+    "supplier_offer_switch": QUEUE_DANGEROUS,
     "marketplace_command": QUEUE_DANGEROUS,
     "automation_event": "automation",
 }
@@ -177,6 +182,30 @@ def _task_callable(task_type: str) -> Callable[[dict[str, Any]], Any]:
             return result
         return sync_catalogs
 
+    if task_type == "supplier_offer_sync":
+        def supplier_offer_sync(payload: dict[str, Any]) -> Any:
+            from app.os.supplier_failover import evaluate_supplier_failover
+            from app.os.supplier_sync import sync_linked_supplier_offers
+            tenant_id = int(payload.get("tenant_id") or 1)
+            raw_codes = payload.get("supplier_codes")
+            supplier_codes = (
+                [str(x) for x in raw_codes]
+                if isinstance(raw_codes, list)
+                else None
+            )
+            sync_result = sync_linked_supplier_offers(
+                tenant_id=tenant_id,
+                supplier_codes=supplier_codes,
+                limit=max(1, int(payload.get("limit", 500))),
+            )
+            failover = evaluate_supplier_failover(
+                tenant_id=tenant_id,
+                create_proposals=bool(payload.get("create_failover_proposals", True)),
+                limit=max(1, int(payload.get("failover_limit", 500))),
+            )
+            return {"supplier_sync": sync_result, "failover": failover}
+        return supplier_offer_sync
+
     if task_type == "seo_audit":
         def seo_audit(payload: dict[str, Any]) -> Any:
             from app.os.seo_console import run_seo_audit
@@ -228,8 +257,14 @@ def _task_callable(task_type: str) -> Callable[[dict[str, Any]], Any]:
         return lambda payload: sync_inquiries()
 
     if task_type == "settlement_sync":
-        from app.os.commerce_automation import sync_settlements
-        return lambda payload: sync_settlements(days=max(1, int(payload.get("days", 7))))
+        def settlement_sync(payload: dict[str, Any]) -> Any:
+            from app.os.commerce_automation import sync_settlements
+            from app.os.learning import refresh_profit_learning_signals
+            tenant_id = int(payload.get("tenant_id") or 1)
+            settlement = sync_settlements(days=max(1, int(payload.get("days", 7))))
+            learning = refresh_profit_learning_signals(tenant_id=tenant_id)
+            return {"settlement": settlement, "learning": learning}
+        return settlement_sync
 
     if task_type == "inventory_automation":
         from app.os.commerce_automation import run_inventory_automation
@@ -403,6 +438,54 @@ def _task_callable(task_type: str) -> Callable[[dict[str, Any]], Any]:
                 "finalization": finalization,
             }
         return execute_marketplace_command
+
+    if task_type == "supplier_offer_switch":
+        def switch_supplier_offer(payload: dict[str, Any]) -> Any:
+            approval_id = int(payload.get("approval_id") or 0)
+            tenant_id = int(payload.get("_tenant_id") or 1)
+            if approval_id <= 0:
+                raise ValueError("supplier_offer_switch 작업에는 approval_id가 필요합니다.")
+
+            from app.os.approvals import execute_idempotent
+            from app.os.models import OSApprovalRequest
+            from app.os.proposal_approval import mark_proposal_executed
+            from app.os.supplier_failover import execute_supplier_offer_switch
+
+            with get_db() as db:
+                approval = db.query(OSApprovalRequest).filter(
+                    OSApprovalRequest.id == approval_id,
+                    OSApprovalRequest.tenant_id == tenant_id,
+                ).first()
+                if approval is None:
+                    raise LookupError("공급처 전환 승인 요청을 찾을 수 없습니다.")
+                command_payload = _loads(approval.payload_json)
+
+            listing_variant_id = int(command_payload.get("listing_variant_id") or 0)
+            from_offer_id = int(command_payload.get("from_offer_id") or 0)
+            to_offer_id = int(command_payload.get("to_offer_id") or 0)
+
+            execution = execute_idempotent(
+                tenant_id=tenant_id,
+                action_type="supplier.offer.switch",
+                entity_type="listing_variant",
+                entity_id=listing_variant_id,
+                payload=command_payload,
+                executor=lambda: execute_supplier_offer_switch(
+                    tenant_id=tenant_id,
+                    listing_variant_id=listing_variant_id,
+                    from_offer_id=from_offer_id,
+                    to_offer_id=to_offer_id,
+                ),
+                approval_id=approval_id,
+                require_approval=True,
+                actor="worker",
+                correlation_id=str(payload.get("_correlation_id") or ""),
+            )
+            if not execution.get("ok"):
+                raise RuntimeError(execution.get("error") or "공급처 전환 실행 실패")
+            mark_proposal_executed(tenant_id=tenant_id, approval_id=approval_id)
+            return execution
+        return switch_supplier_offer
 
     if task_type == "supplier_order":
         def create_supplier_order(payload: dict[str, Any]) -> Any:

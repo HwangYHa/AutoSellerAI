@@ -1,0 +1,184 @@
+"""Safe live refresh for already-linked supplier offers.
+
+Remote supplier detail is read-only. Commercial facts are refreshed from raw
+supplier evidence while operator-reviewed compliance facts are preserved.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from app.db import get_db
+from app.os.catalog import ingest_supplier_catalog_item
+from app.os.models import OSProduct, OSSupplier, OSSupplierOffer
+from app.os.quality_models import OSOfferVerification
+from app.os.schema import ensure_os_schema
+from app.os.supplier_mapping_service import _catalog_item_from_candidate
+from app.suppliers.registry import get_adapter
+
+
+_SUPPORTED = {"onchannel", "ownerclan"}
+
+
+def _snapshot_compliance(db, *, supplier_id: int, supplier_product_id: str) -> dict[str, dict[str, Any]]:
+    rows = (
+        db.query(OSSupplierOffer, OSOfferVerification)
+        .outerjoin(OSOfferVerification, OSOfferVerification.offer_id == OSSupplierOffer.id)
+        .filter(
+            OSSupplierOffer.supplier_id == int(supplier_id),
+            OSSupplierOffer.supplier_product_id == str(supplier_product_id),
+        )
+        .all()
+    )
+    result: dict[str, dict[str, Any]] = {}
+    for offer, verification in rows:
+        if verification is None:
+            continue
+        result[str(offer.supplier_variant_id or "__default__")] = {
+            "online_sale_allowed": bool(verification.online_sale_allowed),
+            "authenticity_evidence_available": bool(verification.authenticity_evidence_available),
+            "note": str(verification.note or ""),
+        }
+    return result
+
+
+def _restore_compliance(
+    *,
+    supplier_id: int,
+    supplier_product_id: str,
+    snapshot: dict[str, dict[str, Any]],
+) -> None:
+    if not snapshot:
+        return
+    with get_db() as db:
+        rows = (
+            db.query(OSSupplierOffer, OSOfferVerification)
+            .join(OSOfferVerification, OSOfferVerification.offer_id == OSSupplierOffer.id)
+            .filter(
+                OSSupplierOffer.supplier_id == int(supplier_id),
+                OSSupplierOffer.supplier_product_id == str(supplier_product_id),
+            )
+            .all()
+        )
+        for offer, verification in rows:
+            old = snapshot.get(str(offer.supplier_variant_id or "__default__"))
+            if not old:
+                continue
+            verification.online_sale_allowed = bool(old["online_sale_allowed"])
+            verification.authenticity_evidence_available = bool(old["authenticity_evidence_available"])
+            if old.get("note"):
+                verification.note = str(old["note"])
+            verification.verification_status = (
+                "verified"
+                if all((
+                    verification.price_known,
+                    verification.shipping_fee_known,
+                    verification.stock_known,
+                    verification.moq_known,
+                    verification.variant_identity_verified,
+                    verification.online_sale_allowed,
+                    verification.authenticity_evidence_available,
+                ))
+                else "needs_review"
+            )
+        db.commit()
+
+
+def sync_linked_supplier_offers(
+    *,
+    tenant_id: int = 1,
+    supplier_codes: list[str] | tuple[str, ...] | None = None,
+    limit: int = 500,
+) -> dict[str, Any]:
+    """Refresh canonical offers that were explicitly linked to a master product."""
+    ensure_os_schema()
+    requested = {
+        str(code or "").strip().lower()
+        for code in (supplier_codes or tuple(sorted(_SUPPORTED)))
+        if str(code or "").strip().lower() in _SUPPORTED
+    }
+    if not requested:
+        requested = set(_SUPPORTED)
+
+    with get_db() as db:
+        rows = (
+            db.query(
+                OSSupplier.id,
+                OSSupplier.code,
+                OSSupplierOffer.product_id,
+                OSSupplierOffer.supplier_product_id,
+            )
+            .join(OSSupplierOffer, OSSupplierOffer.supplier_id == OSSupplier.id)
+            .join(OSProduct, OSProduct.id == OSSupplierOffer.product_id)
+            .filter(
+                OSProduct.tenant_id == int(tenant_id),
+                OSSupplier.code.in_(sorted(requested)),
+                OSSupplierOffer.status == "active",
+            )
+            .distinct()
+            .order_by(OSSupplier.code.asc(), OSSupplierOffer.product_id.asc())
+            .limit(max(1, min(int(limit), 5000)))
+            .all()
+        )
+
+    stats = {
+        "targets": len(rows),
+        "synced": 0,
+        "unavailable": 0,
+        "missing_remote": 0,
+        "failed": 0,
+        "offers_updated": 0,
+    }
+    errors: list[dict[str, str]] = []
+
+    for supplier_id, supplier_code, product_id, supplier_product_id in rows:
+        adapter = get_adapter(str(supplier_code))
+        if not adapter or not adapter.is_available():
+            stats["unavailable"] += 1
+            continue
+
+        try:
+            with get_db() as db:
+                compliance = _snapshot_compliance(
+                    db,
+                    supplier_id=int(supplier_id),
+                    supplier_product_id=str(supplier_product_id),
+                )
+
+            normalized = adapter.get_product(str(supplier_product_id))
+            if normalized is None:
+                stats["missing_remote"] += 1
+                continue
+
+            catalog_item = _catalog_item_from_candidate(normalized)
+            result = ingest_supplier_catalog_item(
+                catalog_item,
+                product_id=int(product_id),
+                update_product_fields=False,
+            )
+            if not result.get("ok"):
+                raise ValueError(str(result.get("error") or "supplier ingest failed"))
+
+            _restore_compliance(
+                supplier_id=int(supplier_id),
+                supplier_product_id=str(supplier_product_id),
+                snapshot=compliance,
+            )
+            stats["synced"] += 1
+            stats["offers_updated"] += len(result.get("offer_ids") or [])
+        except Exception as exc:
+            stats["failed"] += 1
+            errors.append({
+                "supplier_code": str(supplier_code),
+                "supplier_product_id": str(supplier_product_id),
+                "error": f"{type(exc).__name__}: {exc}"[:500],
+            })
+
+    return {
+        "ok": stats["failed"] == 0,
+        "tenant_id": int(tenant_id),
+        "supplier_codes": sorted(requested),
+        **stats,
+        "errors": errors[:100],
+        "marketplace_mutations_performed": 0,
+        "supplier_mutations_performed": 0,
+    }

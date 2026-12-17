@@ -26,6 +26,7 @@ from app.sqlite_runtime import retry_sqlite_write
 SAFE_RECOVERABLE_TYPES = {
     "legacy_bridge",
     "catalog_sync",
+    "supplier_offer_sync",
     "order_sync",
     "claim_sync",
     "inquiry_sync",

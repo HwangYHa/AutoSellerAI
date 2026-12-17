@@ -9,6 +9,7 @@ const executable = new Set([
   "marketplace.tracking.register",
   "marketplace.publish",
   "supplier.order",
+  "supplier.offer.switch",
 ]);
 
 function dateText(value: string | null) {
@@ -67,7 +68,7 @@ export default async function ApprovalsPage({
           <table>
             <thead>
               <tr>
-                <th>ID</th><th>Risk</th><th>Action</th><th>요약</th><th>요청자</th>
+                <th>ID</th><th>Risk</th><th>Action</th><th>요약</th><th>AI 근거</th><th>요청자</th>
                 <th>상태</th><th>요청시각</th><th>만료</th><th>작업</th>
               </tr>
             </thead>
@@ -82,6 +83,19 @@ export default async function ApprovalsPage({
                     <td>
                       <strong>{row.summary || "요약 없음"}</strong>
                       <small className="cellSub">{row.entity_type} #{row.entity_id}</small>
+                    </td>
+                    <td>
+                      {row.confidence_score !== null ? (
+                        <>
+                          <strong>신뢰 {row.confidence_score}</strong>
+                          <small className="cellSub">
+                            우선 {row.priority_score ?? "—"} · 기대효과 {(row.expected_benefit_bps / 100).toFixed(1)}%
+                          </small>
+                          {row.proposal_source ? <small className="cellSub">{row.proposal_source}</small> : null}
+                        </>
+                      ) : (
+                        <span className="muted">규칙/수동 요청</span>
+                      )}
                     </td>
                     <td>{row.requested_by || "—"}</td>
                     <td><span className={row.status === "approved" ? "statePill" : "riskPill"}>{koStatus(row.status)}</span></td>
@@ -114,7 +128,7 @@ export default async function ApprovalsPage({
                 );
               })}
               {!data.items.length ? (
-                <tr><td colSpan={9} className="emptyCell">현재 처리할 승인 요청이 없습니다.</td></tr>
+                <tr><td colSpan={10} className="emptyCell">현재 처리할 승인 요청이 없습니다.</td></tr>
               ) : null}
             </tbody>
           </table>

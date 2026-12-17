@@ -448,6 +448,7 @@ export type PricingBoard = {
     estimated_contribution_krw: number;
     estimated_margin_rate: number;
     target_margin_rate: number;
+    bep_price_krw: number;
     uncapped_target_price_krw: number;
     recommended_price_krw: number;
     recommendation_capped: boolean;
@@ -905,6 +906,11 @@ export type ApprovalRow = {
   requested_at: string;
   decided_at: string | null;
   expires_at: string | null;
+  correlation_id?: string;
+  proposal_source?: string;
+  confidence_score: number | null;
+  expected_benefit_bps: number;
+  priority_score: number | null;
 };
 
 

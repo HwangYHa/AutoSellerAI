@@ -294,12 +294,17 @@ def pricing_board(
                     risk_code = "OK"
                     metrics["profitable"] += 1
 
+            bep_price = 0
             uncapped_target_price = 0
             recommended_price = 0
             recommendation_capped = False
+            base_cost = supply_price + supplier_shipping if cost_verified else 0
+            bep_denominator_bps = 10_000 - fee_rate_bps
+            if cost_verified and bep_denominator_bps > 100:
+                raw_bep = (base_cost * 10_000 + bep_denominator_bps - 1) // bep_denominator_bps
+                bep_price = ((raw_bep + 9) // 10) * 10
             denominator_bps = 10_000 - fee_rate_bps - _TARGET_MARGIN_BPS
             if cost_verified and sale_price > 0 and denominator_bps > 100:
-                base_cost = supply_price + supplier_shipping
                 raw_target = (
                     base_cost * 10_000 + denominator_bps - 1
                 ) // denominator_bps
@@ -350,6 +355,7 @@ def pricing_board(
                 "estimated_contribution_krw": contribution,
                 "estimated_margin_rate": margin_rate,
                 "target_margin_rate": _TARGET_MARGIN_BPS / 10_000,
+                "bep_price_krw": bep_price,
                 "uncapped_target_price_krw": uncapped_target_price,
                 "recommended_price_krw": recommended_price,
                 "recommendation_capped": recommendation_capped,

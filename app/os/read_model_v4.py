@@ -1,12 +1,14 @@
 """Tenant-scoped Commerce OS v4 read model for web/API clients."""
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from sqlalchemy import func
 
 from app.db import get_db
 from app.os.commerce_ops_models import OSOrderClaim, OSOrderOpsState
+from app.os.automation_models import OSAIActionProposal
 from app.os.models import (
     OSApprovalRequest,
     OSBackgroundTask,
@@ -615,24 +617,87 @@ def approvals(
         rows = (
             query
             .order_by(OSApprovalRequest.requested_at.asc(), OSApprovalRequest.id.asc())
-            .limit(max(1, min(int(limit), 500)))
+            .limit(max(1, min(int(limit) * 3, 1000)))
             .all()
         )
-        return [{
-            "id": int(row.id),
-            "action_type": row.action_type,
-            "entity_type": row.entity_type,
-            "entity_id": row.entity_id,
-            "summary": row.summary,
-            "risk_level": row.risk_level,
-            "status": row.status,
-            "correlation_id": row.correlation_id,
-            "requested_by": row.requested_by,
-            "decided_by": row.decided_by,
-            "requested_at": row.requested_at,
-            "decided_at": row.decided_at,
-            "expires_at": row.expires_at,
-        } for row in rows]
+
+        proposal_ids: list[int] = []
+        for row in rows:
+            if str(row.entity_type or "") != "ai_proposal":
+                continue
+            try:
+                proposal_ids.append(int(row.entity_id))
+            except Exception:
+                continue
+        proposals = {
+            int(row.id): row
+            for row in (
+                db.query(OSAIActionProposal)
+                .filter(
+                    OSAIActionProposal.tenant_id == int(tenant_id),
+                    OSAIActionProposal.id.in_(proposal_ids),
+                )
+                .all()
+                if proposal_ids else []
+            )
+        }
+
+        result: list[dict[str, Any]] = []
+        risk_penalty = {"critical": 30, "high": 20, "medium": 10, "low": 0}
+        for row in rows:
+            confidence_score = None
+            expected_benefit_bps = 0
+            proposal_priority_score = None
+            proposal_source = ""
+            if str(row.entity_type or "") == "ai_proposal":
+                try:
+                    proposal = proposals.get(int(row.entity_id))
+                except Exception:
+                    proposal = None
+                if proposal is not None:
+                    proposal_source = str(proposal.source or "")
+                    try:
+                        evidence = json.loads(proposal.evidence_json or "{}")
+                    except Exception:
+                        evidence = {}
+                    confidence = evidence.get("confidence") if isinstance(evidence, dict) else {}
+                    if isinstance(confidence, dict):
+                        confidence_score = int(confidence.get("proposal_confidence_score") or 0)
+                        expected_benefit_bps = int(confidence.get("expected_benefit_bps") or 0)
+                        raw_priority = int(confidence.get("priority_score") or confidence_score)
+                        proposal_priority_score = max(
+                            0,
+                            raw_priority - risk_penalty.get(str(row.risk_level or "").lower(), 10),
+                        )
+
+            result.append({
+                "id": int(row.id),
+                "action_type": row.action_type,
+                "entity_type": row.entity_type,
+                "entity_id": row.entity_id,
+                "summary": row.summary,
+                "risk_level": row.risk_level,
+                "status": row.status,
+                "correlation_id": row.correlation_id,
+                "requested_by": row.requested_by,
+                "decided_by": row.decided_by,
+                "requested_at": row.requested_at,
+                "decided_at": row.decided_at,
+                "expires_at": row.expires_at,
+                "proposal_source": proposal_source,
+                "confidence_score": confidence_score,
+                "expected_benefit_bps": expected_benefit_bps,
+                "priority_score": proposal_priority_score,
+            })
+
+        result.sort(
+            key=lambda row: (
+                -(int(row["priority_score"]) if row["priority_score"] is not None else -1),
+                row["requested_at"],
+                int(row["id"]),
+            )
+        )
+        return result[: max(1, min(int(limit), 500))]
 
 
 def jobs(tenant_id: int, *, limit: int = 100) -> list[dict[str, Any]]:
