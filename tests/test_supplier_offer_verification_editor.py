@@ -200,8 +200,8 @@ def test_supplier_verification_ignores_unverified_numeric_inputs():
             offer = db.get(OSSupplierOffer, ids["real_offer_id"])
             assert offer is not None
             assert offer.supply_price_krw == 15000
-            # Unverified inputs must not leak into canonical commercial facts.
-            assert offer.shipping_fee_krw == 0
+            # Unknown is not zero: unverified inputs are cleared from canonical facts.
+            assert offer.shipping_fee_krw is None
             assert offer.stock_qty is None
             assert offer.moq == 1
     finally:
@@ -251,6 +251,9 @@ def test_supplier_verification_ready_persists_audit_trail():
             )
             assert verification is not None
             assert verification.dropship_order_ready() is True
+            assert verification.verification_status == "verified"
+            assert verification.option_id_known is True
+            assert verification.authenticity_verified is True
             assert verification.verification_source == "operator:supplier-page"
             assert verification.verified_at is not None
 
