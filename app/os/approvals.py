@@ -39,6 +39,7 @@ def request_approval(
     payload: dict[str, Any],
     summary: str,
     risk_level: str = "high",
+    planner_mode: str = "deterministic",
     requested_by: str = "user",
     ttl_minutes: int = 60,
     tenant_id: int = DEFAULT_TENANT_ID,
@@ -73,6 +74,11 @@ def request_approval(
             payload_json=_json(payload),
             summary=summary[:500],
             risk_level=risk_level,
+            planner_mode=(
+                str(planner_mode or "deterministic").strip().lower()
+                if str(planner_mode or "").strip().lower() in {"llm", "deterministic"}
+                else "deterministic"
+            ),
             status="pending",
             requested_by=requested_by,
             requested_at=now,
