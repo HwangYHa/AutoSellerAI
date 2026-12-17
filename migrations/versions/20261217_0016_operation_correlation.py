@@ -32,13 +32,13 @@ def upgrade() -> None:
 
     op.execute(
         "UPDATE os_approval_requests "
-        "SET correlation_id = 'approval:' || id "
+        "SET correlation_id = 'approval:' || CAST(id AS VARCHAR) "
         "WHERE correlation_id = ''"
     )
     op.execute(
         "UPDATE os_operation_executions "
         "SET correlation_id = CASE "
-        "WHEN approval_id IS NOT NULL THEN 'approval:' || approval_id "
+        "WHEN approval_id IS NOT NULL THEN 'approval:' || CAST(approval_id AS VARCHAR) "
         "ELSE 'operation:' || id END "
         "WHERE correlation_id = ''"
     )
@@ -46,12 +46,12 @@ def upgrade() -> None:
         "UPDATE os_outbox_events "
         "SET correlation_id = CASE "
         "WHEN aggregate_type = 'approval' THEN 'approval:' || aggregate_id "
-        "ELSE 'outbox:' || id END "
+        "ELSE 'outbox:' || CAST(id AS VARCHAR) END "
         "WHERE correlation_id = ''"
     )
     op.execute(
         "UPDATE os_background_tasks "
-        "SET correlation_id = 'task:' || id "
+        "SET correlation_id = 'task:' || CAST(id AS VARCHAR) "
         "WHERE correlation_id = ''"
     )
 
