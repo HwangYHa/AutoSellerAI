@@ -125,6 +125,7 @@ def execute_supplier_order(approval_id: int, *, actor: str = "worker") -> dict:
             return {"ok": False, "error": " / ".join(validation_errors[:10])}
 
         if fulfillment.status in {"approved", "failed"}:
+            fulfillment.approval_id = int(approval_id)
             if fulfillment.status == "failed":
                 transition_status(
                     db,
