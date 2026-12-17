@@ -85,7 +85,7 @@ def upgrade() -> None:
                 order_item_id,
                 id,
                 fulfillment_id,
-                'backfill:' || id || ':{entry_type}',
+                'backfill-' || CAST(id AS VARCHAR) || '-{entry_type}',
                 '{entry_type}',
                 {sign} * {column},
                 'legacy_summary',
