@@ -30,6 +30,11 @@ from app.os.automation_engine import (
     set_automation_rule_enabled,
     workflow_builder_catalog,
 )
+from app.os.dangerous_guardrails import guardrail_status
+from app.os.learning import learning_profile, refresh_profit_learning_signals
+from app.os.profit_simulator import simulate_listing
+from app.os.shadow_mode import evaluate_shadow_action
+from app.os.supplier_failover import evaluate_supplier_failover
 from app.os.control_center_read_model import (
     ai_operations_board,
     automation_board,
@@ -112,6 +117,26 @@ class SettlementAdAttributionRequest(BaseModel):
     status: str
     ad_cost_krw: int = Field(default=0, ge=0)
     source_ref: str = Field(min_length=1, max_length=240)
+
+
+class ProfitSimulationRequest(BaseModel):
+    listing_id: int = Field(gt=0)
+    sale_price_krw: int | None = Field(default=None, ge=0)
+    target_margin_bps: int = Field(default=3000, ge=0, le=9000)
+    return_rate_bps: int = Field(default=0, ge=0, le=10000)
+    return_cost_per_return_krw: int = Field(default=0, ge=0)
+    ad_cost_krw: int = Field(default=0, ge=0)
+
+
+class ShadowActionRequest(BaseModel):
+    action_type: str = Field(min_length=1, max_length=120)
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+
+class SupplierFailoverRequest(BaseModel):
+    listing_variant_id: int | None = Field(default=None, gt=0)
+    create_proposals: bool = True
+    limit: int = Field(default=200, ge=1, le=1000)
 
 
 class WorkflowRuleRequest(BaseModel):
@@ -1036,6 +1061,82 @@ def evaluate_automation_event(
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/operations/guardrails")
+def get_dangerous_guardrails(
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    _ = actor
+    return guardrail_status(tenant_id=tid)
+
+
+@router.post("/pricing/simulate")
+def simulate_pricing(
+    body: ProfitSimulationRequest,
+    tid: int = Depends(tenant_id),
+) -> dict[str, Any]:
+    try:
+        return simulate_listing(
+            tenant_id=tid,
+            listing_id=body.listing_id,
+            sale_price_krw=body.sale_price_krw,
+            target_margin_bps=body.target_margin_bps,
+            return_rate_bps=body.return_rate_bps,
+            return_cost_per_return_krw=body.return_cost_per_return_krw,
+            ad_cost_krw=body.ad_cost_krw,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/automation/shadow/evaluate")
+def shadow_evaluate(
+    body: ShadowActionRequest,
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    _ = actor
+    return evaluate_shadow_action(
+        tenant_id=tid,
+        action_type=body.action_type,
+        payload=body.payload,
+    )
+
+
+@router.post("/suppliers/failover/evaluate")
+def supplier_failover_evaluate(
+    body: SupplierFailoverRequest,
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    _ = actor
+    return evaluate_supplier_failover(
+        tenant_id=tid,
+        listing_variant_id=body.listing_variant_id,
+        create_proposals=body.create_proposals,
+        limit=body.limit,
+    )
+
+
+@router.post("/learning/refresh")
+def refresh_learning(
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    _ = actor
+    return refresh_profit_learning_signals(tenant_id=tid)
+
+
+@router.get("/learning/products/{product_id}")
+def get_learning_profile(
+    product_id: int,
+    tid: int = Depends(tenant_id),
+) -> dict[str, Any]:
+    return learning_profile(tenant_id=tid, product_id=product_id)
 
 
 @router.get("/integrations")
