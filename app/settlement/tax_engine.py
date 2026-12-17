@@ -1,92 +1,99 @@
-"""세금 계산 엔진 — 부가세(VAT) + 종합소득세(2024 기준)."""
+"""세금 추정 엔진 — 화폐는 정수 KRW, 세율은 basis points로 계산한다."""
 from __future__ import annotations
+
 from dataclasses import dataclass
+from decimal import Decimal, ROUND_HALF_UP
 
 
-# ── 종합소득세 세율 구간 (2024 기준) ────────────────────────────────────────
-# (하한, 상한, 세율, 누진공제액)  단위: 원
-INCOME_TAX_BRACKETS: list[tuple[float, float, float, float]] = [
-    (0,           14_000_000,   0.06, 0),
-    (14_000_000,  50_000_000,   0.15, 1_260_000),
-    (50_000_000,  88_000_000,   0.24, 5_760_000),
-    (88_000_000,  150_000_000,  0.35, 15_440_000),
-    (150_000_000, 300_000_000,  0.38, 19_940_000),
-    (300_000_000, 500_000_000,  0.40, 25_940_000),
-    (500_000_000, 1_000_000_000, 0.42, 35_940_000),
-    (1_000_000_000, float("inf"), 0.45, 65_940_000),
+# (상한, 세율 bps, 누진공제 KRW). None = no upper bound.
+INCOME_TAX_BRACKETS: list[tuple[int | None, int, int]] = [
+    (14_000_000, 600, 0),
+    (50_000_000, 1500, 1_260_000),
+    (88_000_000, 2400, 5_760_000),
+    (150_000_000, 3500, 15_440_000),
+    (300_000_000, 3800, 19_940_000),
+    (500_000_000, 4000, 25_940_000),
+    (1_000_000_000, 4200, 35_940_000),
+    (None, 4500, 65_940_000),
 ]
+LOCAL_TAX_BPS = 1000
+SIMPLIFIED_EXPENSE_BPS = 7000
 
-# 지방소득세: 소득세의 10%
-LOCAL_TAX_RATE = 0.10
 
-# 소상공인 단순경비율 (업종별 상이, 전자상거래 기본 추정)
-SIMPLIFIED_EXPENSE_RATIO = 0.70
+def _krw(value: int | float | Decimal) -> int:
+    return int(Decimal(str(value or 0)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
-# 부가세율
-VAT_RATE = 0.10
+
+def _bps_amount(amount_krw: int, bps: int) -> int:
+    if amount_krw >= 0:
+        return (amount_krw * bps + 5_000) // 10_000
+    return -(((-amount_krw) * bps + 5_000) // 10_000)
+
+
+def _divide_half_up(numerator: int, denominator: int) -> int:
+    if numerator >= 0:
+        return (numerator + denominator // 2) // denominator
+    return -(((-numerator) + denominator // 2) // denominator)
 
 
 @dataclass
 class TaxEstimate:
-    """세금 추정 결과."""
     year: int
-    quarter: int           # 1~4 (전체 연간이면 0)
+    quarter: int
 
-    gross_revenue: float   # 총매출 (VAT 포함)
-    revenue_excl_vat: float  # 공급가액 (VAT 제외)
+    gross_revenue: int
+    revenue_excl_vat: int
 
-    # 부가세
-    vat_output: float      # 매출세액
-    vat_input: float       # 매입세액
-    vat_payable: float     # 납부 부가세
+    vat_output: int
+    vat_input: int
+    vat_payable: int
 
-    # 종합소득세
-    taxable_income: float  # 과세 소득
-    income_tax: float      # 종합소득세
-    local_tax: float       # 지방소득세
-    total_tax: float       # 합산 세금
+    taxable_income: int
+    income_tax: int
+    local_tax: int
+    total_tax: int
 
-    effective_rate: float  # 실효세율 (총세금 / 매출)
+    effective_rate: float
 
 
 def calculate_tax(
-    gross_revenue: float,
-    supply_cost: float = 0.0,
-    platform_fee: float = 0.0,
-    shipping_cost: float = 0.0,
-    ad_cost: float = 0.0,
-    other_deductibles: float = 0.0,
+    gross_revenue: int | float,
+    supply_cost: int | float = 0,
+    platform_fee: int | float = 0,
+    shipping_cost: int | float = 0,
+    ad_cost: int | float = 0,
+    other_deductibles: int | float = 0,
     year: int = 2026,
     quarter: int = 0,
     use_simplified_rate: bool = False,
 ) -> TaxEstimate:
-    """세금을 추정한다.
+    gross = _krw(gross_revenue)
+    supply = _krw(supply_cost)
+    platform = _krw(platform_fee)
+    shipping = _krw(shipping_cost)
+    ad = _krw(ad_cost)
+    other = _krw(other_deductibles)
 
-    use_simplified_rate=True이면 종합소득세 단순경비율(70%) 적용.
-    False이면 실제 비용(공급가+수수료+배송비+광고비+기타)으로 계산.
-    """
-    # 부가세
-    revenue_excl_vat = gross_revenue / (1 + VAT_RATE)
-    vat_output = revenue_excl_vat * VAT_RATE
-    vat_input = supply_cost / (1 + VAT_RATE) * VAT_RATE
-    vat_payable = max(0.0, vat_output - vat_input)
+    vat_output = _divide_half_up(gross, 11)
+    revenue_excl_vat = gross - vat_output
+    vat_input = _divide_half_up(supply, 11)
+    vat_payable = max(0, vat_output - vat_input)
 
-    # 종합소득세 과세소득
     if use_simplified_rate:
-        total_expense = gross_revenue * SIMPLIFIED_EXPENSE_RATIO
+        total_expense = _bps_amount(gross, SIMPLIFIED_EXPENSE_BPS)
     else:
-        total_expense = supply_cost + platform_fee + shipping_cost + ad_cost + other_deductibles
+        total_expense = supply + platform + shipping + ad + other
 
-    taxable_income = max(0.0, gross_revenue - total_expense)
+    taxable_income = max(0, gross - total_expense)
     income_tax = _calc_income_tax(taxable_income)
-    local_tax = income_tax * LOCAL_TAX_RATE
+    local_tax = _bps_amount(income_tax, LOCAL_TAX_BPS)
     total_tax = vat_payable + income_tax + local_tax
-    effective_rate = total_tax / gross_revenue if gross_revenue > 0 else 0.0
+    effective_rate = total_tax / gross if gross > 0 else 0.0
 
     return TaxEstimate(
         year=year,
         quarter=quarter,
-        gross_revenue=gross_revenue,
+        gross_revenue=gross,
         revenue_excl_vat=revenue_excl_vat,
         vat_output=vat_output,
         vat_input=vat_input,
@@ -99,19 +106,20 @@ def calculate_tax(
     )
 
 
-def _calc_income_tax(taxable_income: float) -> float:
-    """누진세율로 종합소득세를 계산한다."""
-    for low, high, rate, deduction in INCOME_TAX_BRACKETS:
-        if taxable_income <= high:
-            return max(0.0, taxable_income * rate - deduction)
-    return 0.0
+def _calc_income_tax(taxable_income: int | float) -> int:
+    taxable = _krw(taxable_income)
+    for upper, rate_bps, deduction in INCOME_TAX_BRACKETS:
+        if upper is None or taxable <= upper:
+            return max(0, _bps_amount(taxable, rate_bps) - deduction)
+    return 0
 
 
-def quarterly_breakdown(annual_revenue: float, monthly_revenues: list[float]) -> list[dict]:
-    """월별 매출 리스트에서 분기별 세금 추정을 반환한다."""
+def quarterly_breakdown(annual_revenue: int | float, monthly_revenues: list[int | float]) -> list[dict]:
+    _ = annual_revenue
+    normalized = [_krw(value) for value in monthly_revenues]
     quarters = []
     for q in range(4):
-        months = monthly_revenues[q * 3: q * 3 + 3]
+        months = normalized[q * 3: q * 3 + 3]
         qrev = sum(months)
         if qrev <= 0:
             continue
@@ -128,10 +136,10 @@ def quarterly_breakdown(annual_revenue: float, monthly_revenues: list[float]) ->
     return quarters
 
 
-def format_krw(amount: float) -> str:
-    """금액을 한국 원화 표기로 포맷한다."""
-    if abs(amount) >= 100_000_000:
-        return f"{amount / 100_000_000:.1f}억원"
-    if abs(amount) >= 10_000:
-        return f"{amount / 10_000:.1f}만원"
-    return f"{amount:,.0f}원"
+def format_krw(amount: int | float) -> str:
+    value = _krw(amount)
+    if abs(value) >= 100_000_000:
+        return f"{value / 100_000_000:.1f}억원"
+    if abs(value) >= 10_000:
+        return f"{value / 10_000:.1f}만원"
+    return f"{value:,}원"
