@@ -42,6 +42,7 @@ def request_approval(
     requested_by: str = "user",
     ttl_minutes: int = 60,
     tenant_id: int = DEFAULT_TENANT_ID,
+    correlation_id: str = "",
 ) -> dict[str, Any]:
     ensure_os_schema()
     entity_id_s = str(entity_id)
@@ -70,6 +71,7 @@ def request_approval(
             entity_type=entity_type,
             entity_id=entity_id_s,
             payload_hash=digest,
+            correlation_id=str(correlation_id or ""),
             payload_json=_json(payload),
             summary=summary[:500],
             risk_level=risk_level,
@@ -80,6 +82,8 @@ def request_approval(
         )
         db.add(row)
         db.flush()
+        if not row.correlation_id:
+            row.correlation_id = f"approval:{row.id}"
         db.add(OSAuditEvent(
             tenant_id=int(tenant_id),
             actor=requested_by,
@@ -203,6 +207,7 @@ def execute_idempotent(
     require_approval: bool = True,
     actor: str = "system",
     tenant_id: int = DEFAULT_TENANT_ID,
+    correlation_id: str = "",
 ) -> dict[str, Any]:
     """Execute one side effect exactly once for the logical payload.
 
@@ -262,6 +267,7 @@ def execute_idempotent(
             entity_type=entity_type,
             entity_id=entity_id_s,
             idempotency_key=key,
+            correlation_id=str(correlation_id or (approval.correlation_id if approval else "")),
             approval_id=approval.id if approval else None,
             status="running",
             request_json=_json(payload),
