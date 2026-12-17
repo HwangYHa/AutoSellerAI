@@ -106,8 +106,8 @@ def upgrade() -> None:
     if "os_products" in tables:
         _add_column_if_missing("os_products", sa.Column("attributes_json", JSON_DOCUMENT, nullable=True))
         bind.execute(sa.text(
-            "UPDATE os_products SET attributes_json = :empty WHERE attributes_json IS NULL"
-        ), {"empty": {}})
+            "UPDATE os_products SET attributes_json = '{}' WHERE attributes_json IS NULL"
+        ))
 
     if "os_product_variants" in tables:
         _add_column_if_missing(
@@ -115,8 +115,8 @@ def upgrade() -> None:
             sa.Column("option_values_json", JSON_DOCUMENT, nullable=True),
         )
         bind.execute(sa.text(
-            "UPDATE os_product_variants SET option_values_json = :empty WHERE option_values_json IS NULL"
-        ), {"empty": {}})
+            "UPDATE os_product_variants SET option_values_json = '{}' WHERE option_values_json IS NULL"
+        ))
 
     # Critical unknown != zero rule.
     if "os_supplier_offers" in tables:
@@ -409,8 +409,8 @@ def upgrade() -> None:
             sa.Column("created_at", sa.DateTime(timezone=True), nullable=True),
         )
         bind.execute(sa.text(
-            "UPDATE os_learning_signals SET metrics_json = :empty WHERE metrics_json IS NULL"
-        ), {"empty": {}})
+            "UPDATE os_learning_signals SET metrics_json = '{}' WHERE metrics_json IS NULL"
+        ))
         bind.execute(sa.text(
             "UPDATE os_learning_signals SET created_at = observed_at WHERE created_at IS NULL"
         ))
