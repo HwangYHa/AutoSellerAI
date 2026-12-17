@@ -37,6 +37,7 @@ TASK_TIMEOUT_SECONDS: dict[str, int] = {
     "image_repair": 7200,
     "listing_publish": 1800,
     "supplier_order": 1800,
+    "supplier_offer_switch": 600,
     "automation_event": 600,
 }
 RQ_RESULT_TTL_SECONDS = 24 * 60 * 60
@@ -71,6 +72,7 @@ COMMERCE_QUEUE_NAMES = (
 DANGEROUS_TASK_TYPES = frozenset({
     "listing_publish",
     "supplier_order",
+    "supplier_offer_switch",
     "marketplace_command",
 })
 
@@ -90,6 +92,7 @@ TASK_DEFAULT_QUEUES: dict[str, str] = {
     "image_repair": "image",
     "listing_publish": QUEUE_DANGEROUS,
     "supplier_order": QUEUE_DANGEROUS,
+    "supplier_offer_switch": QUEUE_DANGEROUS,
     "marketplace_command": QUEUE_DANGEROUS,
     "automation_event": "automation",
 }
@@ -403,6 +406,54 @@ def _task_callable(task_type: str) -> Callable[[dict[str, Any]], Any]:
                 "finalization": finalization,
             }
         return execute_marketplace_command
+
+    if task_type == "supplier_offer_switch":
+        def switch_supplier_offer(payload: dict[str, Any]) -> Any:
+            approval_id = int(payload.get("approval_id") or 0)
+            tenant_id = int(payload.get("_tenant_id") or 1)
+            if approval_id <= 0:
+                raise ValueError("supplier_offer_switch 작업에는 approval_id가 필요합니다.")
+
+            from app.os.approvals import execute_idempotent
+            from app.os.models import OSApprovalRequest
+            from app.os.proposal_approval import mark_proposal_executed
+            from app.os.supplier_failover import execute_supplier_offer_switch
+
+            with get_db() as db:
+                approval = db.query(OSApprovalRequest).filter(
+                    OSApprovalRequest.id == approval_id,
+                    OSApprovalRequest.tenant_id == tenant_id,
+                ).first()
+                if approval is None:
+                    raise LookupError("공급처 전환 승인 요청을 찾을 수 없습니다.")
+                command_payload = _loads(approval.payload_json)
+
+            listing_variant_id = int(command_payload.get("listing_variant_id") or 0)
+            from_offer_id = int(command_payload.get("from_offer_id") or 0)
+            to_offer_id = int(command_payload.get("to_offer_id") or 0)
+
+            execution = execute_idempotent(
+                tenant_id=tenant_id,
+                action_type="supplier.offer.switch",
+                entity_type="listing_variant",
+                entity_id=listing_variant_id,
+                payload=command_payload,
+                executor=lambda: execute_supplier_offer_switch(
+                    tenant_id=tenant_id,
+                    listing_variant_id=listing_variant_id,
+                    from_offer_id=from_offer_id,
+                    to_offer_id=to_offer_id,
+                ),
+                approval_id=approval_id,
+                require_approval=True,
+                actor="worker",
+                correlation_id=str(payload.get("_correlation_id") or ""),
+            )
+            if not execution.get("ok"):
+                raise RuntimeError(execution.get("error") or "공급처 전환 실행 실패")
+            mark_proposal_executed(tenant_id=tenant_id, approval_id=approval_id)
+            return execution
+        return switch_supplier_offer
 
     if task_type == "supplier_order":
         def create_supplier_order(payload: dict[str, Any]) -> Any:
