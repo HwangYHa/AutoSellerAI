@@ -37,8 +37,8 @@ Streamlit Seller OS 제거 전 아래 항목이 Next.js에서 운영 가능해�
 
 현재 단계.
 
-- Next.js: 주 운영 콘솔
-- Streamlit: 기존 specialized/legacy 도구 및 긴급 fallback
+- Next.js: 주 운영 콘솔 및 기본 Docker Compose UI
+- Streamlit: 기존 specialized/legacy 도구 및 긴급 fallback. 기본 실행에서는 비활성화하고 필요할 때만 `--profile legacy-ui`로 기동
 - 신규 Commerce 기능은 Next.js에만 구현
 
 ### Phase B — Feature Freeze
@@ -62,7 +62,7 @@ Streamlit Seller OS 제거 전 아래 항목이 Next.js에서 운영 가능해�
 
 - 배포 전 PostgreSQL 백업 생성 + restore drill 성공
 - 마지막 Streamlit 사용 기능 목록 확인
-- `autoseller` Streamlit 서비스의 외부 진입 링크 제거
+- `autoseller` Streamlit 서비스는 이미 `legacy-ui` opt-in profile로 격리되어 있으므로 외부 진입 링크를 최종 제거
 - 필요 시 Docker 서비스는 한 release 동안 disabled fallback으로 보존
 
 ### Phase E — Removal
