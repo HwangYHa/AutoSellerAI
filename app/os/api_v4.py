@@ -918,6 +918,7 @@ def prepare_fulfillment(
     result = request_order_fulfillment(
         order_item_id,
         actor=actor.email or actor.display_name or "operator",
+        tenant_id=tid,
     )
     if not result.get("ok"):
         raise HTTPException(status_code=409, detail=result)
