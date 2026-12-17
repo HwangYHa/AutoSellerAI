@@ -141,6 +141,19 @@ class OSSupplierOffer(Base):
             name="uq_os_supplier_offer_identity",
         ),
         Index("ix_os_offer_product_status", "product_id", "status"),
+        CheckConstraint(
+            "supply_price_krw IS NULL OR supply_price_krw > 0",
+            name="supply_price_positive_or_unknown",
+        ),
+        CheckConstraint(
+            "shipping_fee_krw IS NULL OR shipping_fee_krw >= 0",
+            name="shipping_fee_nonnegative_or_unknown",
+        ),
+        CheckConstraint(
+            "stock_qty IS NULL OR stock_qty >= 0",
+            name="stock_nonnegative_or_unknown",
+        ),
+        CheckConstraint("moq >= 1", name="moq_positive"),
     )
 
 
@@ -261,6 +274,7 @@ class OSSalesOrderItem(Base):
     __table_args__ = (
         UniqueConstraint("order_id", "external_item_id", name="uq_os_order_item_external"),
         CheckConstraint("quantity > 0", name="quantity_positive"),
+        CheckConstraint("line_gross_krw >= 0", name="line_gross_nonnegative"),
     )
 
 
@@ -414,6 +428,19 @@ class OSSettlementLine(Base):
         CheckConstraint(
             "NOT is_finalized OR settlement_stage = 'confirmed'",
             name="finalized_requires_confirmed",
+        ),
+        CheckConstraint(
+            "NOT is_finalized OR ("
+            "gross_sales_krw IS NOT NULL AND "
+            "supply_cost_krw IS NOT NULL AND "
+            "platform_fee_krw IS NOT NULL AND "
+            "supplier_shipping_krw IS NOT NULL AND "
+            "ad_cost_attribution_status <> 'unattributed' AND "
+            "net_profit_krw = gross_sales_krw - supply_cost_krw - "
+            "platform_fee_krw - supplier_shipping_krw - ad_cost_krw - "
+            "return_cost_krw - tax_cost_krw - other_cost_krw"
+            ")",
+            name="finalized_financials_complete",
         ),
     )
 
