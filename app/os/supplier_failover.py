@@ -6,6 +6,7 @@ from typing import Any
 
 from app.db import get_db
 from app.os.automation_engine import create_ai_action_proposal
+from app.os.learning import proposal_confidence
 from app.os.models import OSListing, OSListingVariant, OSSupplier, OSSupplierOffer
 from app.os.quality_models import OSOfferVerification
 
@@ -164,6 +165,12 @@ def evaluate_supplier_failover(
             rec = row.get("recommended") or {}
             if not row.get("trigger") or not rec:
                 continue
+            confidence = proposal_confidence(
+                tenant_id=int(tenant_id),
+                product_id=int(row["product_id"]),
+                verification_score=100,
+                expected_benefit_bps=int(rec.get("cost_advantage_bps") or 0),
+            )
             proposal = create_ai_action_proposal(
                 tenant_id=int(tenant_id),
                 proposal_key=(
@@ -182,7 +189,7 @@ def evaluate_supplier_failover(
                     "from_offer_id": int(row.get("active_offer_id") or 0),
                     "to_offer_id": int(rec["offer_id"]),
                 },
-                evidence=row,
+                evidence={**row, "confidence": confidence},
                 risk_level="high" if row["trigger"] == "active_offer_unavailable" else "medium",
                 status="approval_required",
             )
