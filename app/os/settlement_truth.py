@@ -1,0 +1,183 @@
+"""Settlement truth helpers for MercantOS.
+
+The mutable OSSettlementLine is an operational summary. OSSettlementEntry is the
+append-only accounting journal. Money stays integer KRW and final profit is
+claimed only when all required facts are confirmed.
+"""
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from app.os.models import (
+    OSFulfillment,
+    OSSettlementEntry,
+    OSSettlementLine,
+    OSSalesOrderItem,
+    OSSupplierOffer,
+)
+from app.os.quality_models import OSOfferVerification
+from app.os.commerce_automation_models import OSChannelSettlement
+
+
+_COST_ENTRY_TYPES = {
+    "supply_cost": "supply_cost_krw",
+    "platform_fee": "platform_fee_krw",
+    "supplier_shipping": "shipping_cost_krw",
+    "ad_cost": "ad_cost_krw",
+    "return_cost": "return_cost_krw",
+    "tax_cost": "tax_cost_krw",
+    "other_cost": "other_cost_krw",
+}
+
+
+def _dumps(value: Any) -> str:
+    return json.dumps(value if value is not None else {}, ensure_ascii=False, sort_keys=True, default=str)
+
+
+def append_settlement_entry(
+    db: Session,
+    *,
+    tenant_id: int,
+    order_item_id: int,
+    entry_key: str,
+    entry_type: str,
+    amount_krw: int,
+    settlement_line_id: int | None = None,
+    fulfillment_id: int | None = None,
+    source_type: str = "",
+    source_ref: str = "",
+    is_confirmed: bool = False,
+    metadata: dict[str, Any] | None = None,
+    observed_at: datetime | None = None,
+) -> OSSettlementEntry:
+    """Append one idempotent ledger fact.
+
+    Revenue/credits are positive. Costs/debits are negative.
+    """
+    key = str(entry_key or "").strip()
+    if not key:
+        raise ValueError("settlement entry_key is required")
+    kind = str(entry_type or "").strip()
+    if kind != "sale" and kind not in _COST_ENTRY_TYPES:
+        raise ValueError(f"unsupported settlement entry_type: {kind}")
+
+    existing = db.query(OSSettlementEntry).filter_by(entry_key=key).first()
+    if existing is not None:
+        return existing
+
+    amount = int(amount_krw)
+    if kind == "sale" and amount < 0:
+        raise ValueError("sale entry amount must be non-negative")
+    if kind in _COST_ENTRY_TYPES and amount > 0:
+        raise ValueError("cost entry amount must be zero or negative")
+
+    row = OSSettlementEntry(
+        tenant_id=int(tenant_id),
+        order_item_id=int(order_item_id),
+        settlement_line_id=int(settlement_line_id) if settlement_line_id else None,
+        fulfillment_id=int(fulfillment_id) if fulfillment_id else None,
+        entry_key=key,
+        entry_type=kind,
+        amount_krw=amount,
+        source_type=str(source_type or "")[:60],
+        source_ref=str(source_ref or "")[:240],
+        is_confirmed=bool(is_confirmed),
+        metadata_json=_dumps(metadata or {}),
+        observed_at=observed_at or datetime.utcnow(),
+    )
+    db.add(row)
+    db.flush()
+    return row
+
+
+def recompute_settlement_summary(db: Session, line: OSSettlementLine) -> OSSettlementLine:
+    """Recompute a summary exclusively from its append-only ledger entries."""
+    rows = db.query(
+        OSSettlementEntry.entry_type,
+        func.coalesce(func.sum(OSSettlementEntry.amount_krw), 0),
+    ).filter(
+        OSSettlementEntry.tenant_id == int(line.tenant_id),
+        OSSettlementEntry.order_item_id == int(line.order_item_id),
+    ).group_by(OSSettlementEntry.entry_type).all()
+
+    totals = {str(kind): int(amount or 0) for kind, amount in rows}
+    line.gross_revenue_krw = max(0, totals.get("sale", 0))
+    for entry_type, attr in _COST_ENTRY_TYPES.items():
+        setattr(line, attr, max(0, -totals.get(entry_type, 0)))
+    line.net_profit_krw = sum(totals.values())
+    db.add(line)
+    db.flush()
+    return line
+
+
+def finalization_blockers(db: Session, line: OSSettlementLine) -> list[str]:
+    """Return exact reasons why a P&L summary cannot be called confirmed."""
+    blockers: list[str] = []
+    item = db.get(OSSalesOrderItem, int(line.order_item_id))
+    fulfillment = (
+        db.query(OSFulfillment).filter_by(order_item_id=int(line.order_item_id)).first()
+        if item else None
+    )
+    if not fulfillment or str(fulfillment.status or "") != "completed":
+        blockers.append("fulfillment_not_completed")
+
+    offer_id = int(
+        (fulfillment.supplier_offer_id if fulfillment else None)
+        or (item.supplier_offer_id if item else None)
+        or 0
+    )
+    verification = (
+        db.query(OSOfferVerification).filter_by(offer_id=offer_id).first()
+        if offer_id else None
+    )
+    offer = db.get(OSSupplierOffer, offer_id) if offer_id else None
+    if not verification or not verification.price_known or not offer or offer.supply_price_krw is None:
+        blockers.append("supply_cost_unconfirmed")
+    if not verification or not verification.shipping_fee_known or not offer or offer.shipping_fee_krw is None:
+        blockers.append("supplier_shipping_unconfirmed")
+
+    channel = None
+    if item:
+        from app.os.models import OSSalesOrder
+        order = db.get(OSSalesOrder, int(item.order_id))
+        if order:
+            channel = db.query(OSChannelSettlement).filter(
+                OSChannelSettlement.platform == str(order.platform or line.platform or ""),
+                OSChannelSettlement.external_order_id == str(order.external_order_id or ""),
+                OSChannelSettlement.external_item_id == str(item.external_item_id or ""),
+            ).order_by(OSChannelSettlement.id.desc()).first()
+            if channel is None:
+                rows = db.query(OSChannelSettlement).filter(
+                    OSChannelSettlement.platform == str(order.platform or line.platform or ""),
+                    OSChannelSettlement.external_order_id == str(order.external_order_id or ""),
+                ).all()
+                if len(rows) == 1:
+                    channel = rows[0]
+    if channel is None or not str(channel.settlement_date or ""):
+        blockers.append("channel_settlement_unconfirmed")
+
+    if str(line.ad_cost_attribution_status or "") not in {"not_run", "attributed"}:
+        blockers.append("ad_cost_unattributed")
+
+    return blockers
+
+
+def try_finalize_settlement(db: Session, line: OSSettlementLine, *, now: datetime | None = None) -> bool:
+    blockers = finalization_blockers(db, line)
+    if blockers:
+        line.settlement_stage = "estimated"
+        line.is_finalized = False
+        line.finalized_at = None
+        db.add(line)
+        return False
+
+    line.settlement_stage = "confirmed"
+    line.is_finalized = True
+    line.finalized_at = now or datetime.utcnow()
+    db.add(line)
+    return True
