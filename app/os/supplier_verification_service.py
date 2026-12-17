@@ -69,7 +69,9 @@ def supplier_offer_verification_board(
                     "stock_known": bool(verification.stock_known) if verification else False,
                     "moq_known": bool(verification.moq_known) if verification else False,
                     "variant_identity_verified": bool(verification.variant_identity_verified) if verification else False,
+                    "online_sale_allowed_known": bool(verification.online_sale_allowed_known) if verification else False,
                     "online_sale_allowed": bool(verification.online_sale_allowed) if verification else False,
+                    "authenticity_evidence_known": bool(verification.authenticity_evidence_known) if verification else False,
                     "authenticity_evidence_available": bool(verification.authenticity_evidence_available) if verification else False,
                     "verification_status": str(verification.verification_status or "unverified") if verification else "unverified",
                     "verification_source": str(verification.verification_source or "") if verification else "",
@@ -128,7 +130,9 @@ def update_supplier_offer_verification(
     stock_known: bool,
     moq_known: bool,
     variant_identity_verified: bool,
+    online_sale_allowed_known: bool = False,
     online_sale_allowed: bool = False,
+    authenticity_evidence_known: bool = False,
     authenticity_evidence_available: bool = False,
     verification_source: str = "operator:manual",
     note: str = "",
@@ -198,7 +202,9 @@ def update_supplier_offer_verification(
             "stock_known": bool(verification.stock_known),
             "moq_known": bool(verification.moq_known),
             "variant_identity_verified": bool(verification.variant_identity_verified),
+            "online_sale_allowed_known": bool(verification.online_sale_allowed_known),
             "online_sale_allowed": bool(verification.online_sale_allowed),
+            "authenticity_evidence_known": bool(verification.authenticity_evidence_known),
             "authenticity_evidence_available": bool(verification.authenticity_evidence_available),
             "verification_status": str(verification.verification_status or "unverified"),
             "verification_source": str(verification.verification_source or ""),
@@ -234,8 +240,18 @@ def update_supplier_offer_verification(
         verification.stock_known = bool(stock_known)
         verification.moq_known = bool(moq_known)
         verification.variant_identity_verified = bool(variant_identity_verified)
-        verification.online_sale_allowed = bool(online_sale_allowed)
-        verification.authenticity_evidence_available = bool(authenticity_evidence_available)
+        verification.online_sale_allowed_known = bool(online_sale_allowed_known)
+        verification.online_sale_allowed = (
+            bool(online_sale_allowed)
+            if verification.online_sale_allowed_known
+            else False
+        )
+        verification.authenticity_evidence_known = bool(authenticity_evidence_known)
+        verification.authenticity_evidence_available = (
+            bool(authenticity_evidence_available)
+            if verification.authenticity_evidence_known
+            else False
+        )
         verification.verification_status = (
             "verified"
             if all((
@@ -244,27 +260,36 @@ def update_supplier_offer_verification(
                 verification.stock_known,
                 verification.moq_known,
                 verification.variant_identity_verified,
+                verification.online_sale_allowed_known,
                 verification.online_sale_allowed,
+                verification.authenticity_evidence_known,
                 verification.authenticity_evidence_available,
             ))
             else "needs_review"
         )
         verification.verification_source = source
         verification.note = note_text
-        verification.verified_at = datetime.utcnow()
+        verification.verified_at = (
+            datetime.utcnow()
+            if verification.verification_status == "verified"
+            else None
+        )
 
         after = {
-            "supply_price_krw": int(offer.supply_price_krw or 0),
-            "shipping_fee_krw": int(offer.shipping_fee_krw or 0),
+            "supply_price_krw": int(offer.supply_price_krw) if offer.supply_price_krw is not None else None,
+            "shipping_fee_krw": int(offer.shipping_fee_krw) if offer.shipping_fee_krw is not None else None,
             "stock_qty": int(offer.stock_qty) if offer.stock_qty is not None else None,
-            "moq": int(offer.moq or 1),
+            "moq": int(offer.moq) if offer.moq is not None else None,
             "price_known": bool(verification.price_known),
             "shipping_fee_known": bool(verification.shipping_fee_known),
             "stock_known": bool(verification.stock_known),
             "moq_known": bool(verification.moq_known),
             "variant_identity_verified": bool(verification.variant_identity_verified),
+            "online_sale_allowed_known": bool(verification.online_sale_allowed_known),
             "online_sale_allowed": bool(verification.online_sale_allowed),
+            "authenticity_evidence_known": bool(verification.authenticity_evidence_known),
             "authenticity_evidence_available": bool(verification.authenticity_evidence_available),
+            "verification_status": str(verification.verification_status or "unverified"),
             "verification_source": str(verification.verification_source or ""),
             "note": str(verification.note or ""),
         }
