@@ -84,6 +84,72 @@ export async function commerceGet<T>(path: string): Promise<T> {
   return (await response.json()) as T;
 }
 
+
+const socialBaseUrl =
+  process.env.SOCIAL_API_INTERNAL_URL?.replace(/\/$/, "") ??
+  "http://social-api:8000";
+
+export async function sellerV3Get<T>(path: string): Promise<T> {
+  const headers = await apiHeaders(false);
+  const response = await fetch(`${baseUrl}/api/v3${path}`, {
+    headers,
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error(`Seller API ${response.status}: ${detail.slice(0, 500)}`);
+  }
+  return (await response.json()) as T;
+}
+
+export async function sellerV3Write<T>(
+  path: string,
+  body: unknown,
+  method: "POST" | "PUT" = "POST",
+): Promise<T> {
+  const headers = await apiHeaders(true);
+  const response = await fetch(`${baseUrl}/api/v3${path}`, {
+    method,
+    headers,
+    body: JSON.stringify(body),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error(`Seller API ${response.status}: ${detail.slice(0, 500)}`);
+  }
+  return (await response.json()) as T;
+}
+
+export async function socialGet<T>(path: string): Promise<T> {
+  const response = await fetch(`${socialBaseUrl}${path}`, {
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error(`Social API ${response.status}: ${detail.slice(0, 500)}`);
+  }
+  return (await response.json()) as T;
+}
+
+export async function socialWrite<T>(
+  path: string,
+  body: unknown,
+  method: "POST" | "PUT" = "POST",
+): Promise<T> {
+  const response = await fetch(`${socialBaseUrl}${path}`, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error(`Social API ${response.status}: ${detail.slice(0, 500)}`);
+  }
+  return (await response.json()) as T;
+}
+
 export type Overview = {
   metrics: {
     products: number;
@@ -1363,4 +1429,125 @@ export type TaskReceipt = {
   queue?: string;
   reused?: boolean;
   error?: string;
+};
+
+
+export type ImageStudioHealth = {
+  ok: boolean;
+  ready: boolean;
+  webui: {
+    ok: boolean;
+    base_url?: string;
+    model?: string;
+    checkpoints?: string[];
+    samplers?: string[];
+    schedulers?: string[];
+    upscalers?: string[];
+    adetailer_available?: boolean;
+    error?: string;
+  };
+  queue: {
+    ok: boolean;
+    workers?: number;
+    queued?: number;
+    started?: number;
+    error?: string;
+  };
+  active_generation: ImageGeneration | null;
+  progress: Record<string, unknown>;
+};
+
+export type ImageStudioCatalog = {
+  presets: Record<string, unknown>;
+  mapping_stats: Record<string, number>;
+  options: Record<string, string[]>;
+  webui: ImageStudioHealth["webui"];
+};
+
+export type BodyProfileCatalog = {
+  profiles: string[];
+  profile_defaults: Record<string, Record<string, string>>;
+  reference_rows: Array<Record<string, unknown>>;
+  options: Record<string, string[]>;
+  notes: string[];
+};
+
+export type ImageGeneration = {
+  id: number;
+  status: string;
+  preset?: string;
+  gender?: string;
+  age?: string;
+  image_count: number;
+  actual_seed?: number | null;
+  created_at?: string;
+  started_at?: string | null;
+  finished_at?: string | null;
+  error?: string;
+  images?: Array<{ index: number; url: string }>;
+  [key: string]: unknown;
+};
+
+export type ImageGenerationList = {
+  items: ImageGeneration[];
+  count: number;
+};
+
+export type ThreadsOauthStatus = {
+  configured?: boolean;
+  connected?: boolean;
+  username?: string;
+  user_id?: string;
+  expires_at?: string;
+  error?: string;
+  [key: string]: unknown;
+};
+
+export type ThreadsComment = {
+  id: number;
+  username: string;
+  text: string;
+  intent: string;
+  purchase_intent: number;
+  requires_human: boolean;
+  processed: boolean;
+  received_at: string;
+};
+
+export type ThreadsLead = {
+  id: number;
+  username: string;
+  text: string;
+  intent: string;
+  purchase_intent: number;
+  requires_human: boolean;
+};
+
+export type ThreadsSchedule = {
+  id: number;
+  product_id: number;
+  content: string;
+  campaign_key: string;
+  media_type: string;
+  media_url: string;
+  scheduled_at_utc: string;
+  status: string;
+  threads_post_id: string;
+  error: string;
+};
+
+export type ThreadsAttribution = {
+  summary: Record<string, number>;
+  items: Array<{
+    id: number;
+    platform: string;
+    platform_order_id: string;
+    product_id: number;
+    campaign_key: string;
+    type: string;
+    confidence: number;
+    order_amount: number;
+    reason: string;
+    attributed_at: string;
+  }>;
 };
