@@ -136,7 +136,9 @@ export default async function SettlementPage({
             <span className="eyebrow">수익 산정 기준</span>
             <h2>“순이익”과 “확정된 순이익”을 구분합니다.</h2>
           </div>
-          <span className="riskPill">확정 순이익 표시: 꺼짐</span>
+          <span className={m.confirmed_lines > 0 ? "statePill" : "riskPill"}>
+            확정 원장 {m.confirmed_lines}건
+          </span>
         </div>
         <div className="settlementTruthGrid">
           <div>
@@ -146,8 +148,8 @@ export default async function SettlementPage({
           </div>
           <div>
             <span>광고비</span>
-            <strong>0원은 의미가 두 가지</strong>
-            <small>실제 광고비 없음과 아직 주문단위 미귀속을 현재 데이터만으로 구분하지 않습니다.</small>
+            <strong>미집행 · 미귀속 · 귀속완료를 분리</strong>
+            <small>0원이라도 not_run과 unattributed를 별도 상태로 저장해 확정 손익 오인을 차단합니다.</small>
           </div>
           <div>
             <span>수익 계산 범위</span>
@@ -203,6 +205,7 @@ export default async function SettlementPage({
           <div><span>광고비</span><strong>₩{won.format(m.ad_cost_krw)}</strong></div>
           <div><span>반품비</span><strong>₩{won.format(m.return_cost_krw)}</strong></div>
           <div><span>세금비용</span><strong>₩{won.format(m.tax_cost_krw)}</strong></div>
+          <div><span>기타비용</span><strong>₩{won.format(m.other_cost_krw)}</strong></div>
         </div>
       </section>
 
@@ -223,10 +226,11 @@ export default async function SettlementPage({
           </select>
           <select name="status" defaultValue={query.status}>
             <option value="">전체 정산상태</option>
-            <option value="settled">정산 완료</option>
-            <option value="provisional">잠정</option>
+            <option value="confirmed">확정</option>
             <option value="estimated">추정</option>
-            <option value="adjusted">조정됨</option>
+            <option value="provisional">잠정(레거시)</option>
+            <option value="settled">정산 완료(레거시)</option>
+            <option value="adjusted">조정됨(레거시)</option>
           </select>
           <select name="completeness" defaultValue={query.completeness}>
             <option value="">전체 비용완전성</option>
@@ -336,7 +340,7 @@ export default async function SettlementPage({
                       광고 {won.format(row.ad_cost_krw)} · 반품 {won.format(row.return_cost_krw)} · 세금 {won.format(row.tax_cost_krw)}
                     </small>
                     <small className="cellSub">
-                      광고: {row.ad_cost_attributed ? "귀속됨" : "0 또는 미귀속"}
+                      광고: {row.ad_cost_status === "ATTRIBUTED" ? "귀속완료" : row.ad_cost_status === "NOT_RUN" ? "미집행 확정" : "미귀속"}
                     </small>
                   </td>
                   <td>₩{won.format(row.total_cost_krw)}</td>
@@ -360,7 +364,9 @@ export default async function SettlementPage({
                     <span className={row.risk === "OK" ? "statePill" : "riskPill"}>
                       {riskLabel(row.risk)}
                     </span>
-                    <small className="cellSub">{koStatus(row.status)}</small>
+                    <small className="cellSub">
+                      {row.is_finalized ? "확정 순이익" : "추정 순이익"} · {koStatus(row.status)}
+                    </small>
                   </td>
                 </tr>
               ))}
