@@ -13,6 +13,7 @@ from typing import Any
 from app.db import get_db
 from app.os.approvals import execute_idempotent, request_approval
 from app.os.bridge import migrate_legacy_to_os
+from app.os.fulfillment_modes import normalize_fulfillment_mode, prepare_internal_fulfillment
 from app.os.models import (
     OSApprovalRequest,
     OSFulfillment,
@@ -248,6 +249,19 @@ def request_order_fulfillment(order_item_id: int, *, actor: str = "user") -> dic
         if not item: return {"ok": False, "error": "주문 품목을 찾을 수 없습니다."}
         if not item.product_id:
             _set_item_exception(item, "UNLINKED_PRODUCT"); db.commit(); return {"ok": False, "error": "내부 상품과 연결되지 않은 주문입니다."}
+        product = db.query(OSProduct).filter_by(id=int(item.product_id)).first()
+        if not product:
+            _set_item_exception(item, "UNLINKED_PRODUCT"); db.commit(); return {"ok": False, "error": "내부 상품을 찾을 수 없습니다."}
+        mode = normalize_fulfillment_mode(item.fulfillment_mode or product.fulfillment_mode)
+        item.fulfillment_mode = mode
+        tenant_id = int(product.tenant_id or 1)
+        if mode != "dropship":
+            db.commit()
+            return prepare_internal_fulfillment(
+                int(order_item_id),
+                tenant_id=tenant_id,
+                actor=actor,
+            )
         if item.status in {"ordered", "shipped", "completed", "cancelled"}: return {"ok": False, "error": f"현재 주문품목 상태에서는 새 발주 요청을 만들 수 없습니다: {item.status}"}
         offer, selection_error = _select_supplier_offer(db, item)
         if not offer:
@@ -265,13 +279,13 @@ def request_order_fulfillment(order_item_id: int, *, actor: str = "user") -> dic
         fulfillment = db.query(OSFulfillment).filter_by(order_item_id=item.id).first()
         if fulfillment and fulfillment.status in {"ordered", "shipping", "shipped", "completed"}: return {"ok": True, "already_ordered": True, "fulfillment_id": fulfillment.id}
         if not fulfillment:
-            fulfillment = OSFulfillment(order_item_id=item.id, supplier_offer_id=offer.id, supplier_code=supplier.code if supplier else "", status="pending_approval", quantity=max(1, int(item.quantity or 1)), supply_cost_krw=int(offer.supply_price_krw or 0) * max(1, int(item.quantity or 1)), shipping_cost_krw=int(offer.shipping_fee_krw or 0)); db.add(fulfillment); db.flush()
+            fulfillment = OSFulfillment(order_item_id=item.id, supplier_offer_id=offer.id, supplier_code=supplier.code if supplier else "", fulfillment_mode="dropship", status="pending_approval", quantity=max(1, int(item.quantity or 1)), supply_cost_krw=int(offer.supply_price_krw or 0) * max(1, int(item.quantity or 1)), shipping_cost_krw=int(offer.shipping_fee_krw or 0), supply_cost_known=True, shipping_cost_known=True); db.add(fulfillment); db.flush()
         elif fulfillment.status == "failed":
-            FULFILLMENT_STATES.require("failed", "pending_approval"); fulfillment.status = "pending_approval"; fulfillment.failure_code = ""; fulfillment.failure_message = ""; fulfillment.supplier_offer_id = offer.id
+            FULFILLMENT_STATES.require("failed", "pending_approval"); fulfillment.status = "pending_approval"; fulfillment.failure_code = ""; fulfillment.failure_message = ""; fulfillment.supplier_offer_id = offer.id; fulfillment.fulfillment_mode = "dropship"; fulfillment.supply_cost_known = True; fulfillment.shipping_cost_known = True
         quantity = max(1, int(item.quantity or 1)); fulfillment_id = int(fulfillment.id); supplier_name = supplier.name if supplier else "공급처"; product_name = item.product_name
         payload = {"order_item_id": int(order_item_id), "fulfillment_id": fulfillment_id, "supplier_offer_id": int(offer.id), "supplier_offer_verification_id": int(verification.id) if verification else None, "supplier_code": supplier.code if supplier else "", "supplier_product_id": str(offer.supplier_product_id or ""), "supplier_variant_id": str(offer.supplier_variant_id or ""), "variant_id": int(item.variant_id) if item.variant_id else None, "quantity": quantity, "expected_supply_cost_krw": int(offer.supply_price_krw or 0) * quantity, "expected_shipping_cost_krw": int(offer.shipping_fee_krw or 0), "offer_last_synced_at": offer.last_synced_at.isoformat() if offer.last_synced_at else None, "commercial_facts_verified_at": verification.verified_at.isoformat() if verification and verification.verified_at else None}
         db.commit()
-    approval = request_approval(action_type="supplier.order", entity_type="fulfillment", entity_id=fulfillment_id, payload=payload, summary=f"{supplier_name}에 '{product_name}' {quantity}개 실제 발주 · 예상 {payload['expected_supply_cost_krw'] + payload['expected_shipping_cost_krw']:,}원", risk_level="critical", requested_by=actor, ttl_minutes=30)
+    approval = request_approval(tenant_id=tenant_id, action_type="supplier.order", entity_type="fulfillment", entity_id=fulfillment_id, payload=payload, summary=f"{supplier_name}에 '{product_name}' {quantity}개 실제 발주 · 예상 {payload['expected_supply_cost_krw'] + payload['expected_shipping_cost_krw']:,}원", risk_level="critical", requested_by=actor, ttl_minutes=30)
     return {"ok": True, "fulfillment_id": fulfillment_id, **approval}
 
 
