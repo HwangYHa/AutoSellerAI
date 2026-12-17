@@ -33,6 +33,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
 from app.os.saas_models import DEFAULT_TENANT_ID
+from app.os.time_utils import utcnow
 from app.security.data_protection import EncryptedText
 
 
@@ -54,9 +55,9 @@ class OSSupplier(Base):
     # search|detail|stock|order|cancel|tracking|dropship as JSON string list
     capabilities_json: Mapped[str] = mapped_column(Text, default="[]")
     connection_status: Mapped[str] = mapped_column(String(30), default="unknown", index=True)
-    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
 class OSProduct(Base):
@@ -81,8 +82,8 @@ class OSProduct(Base):
     # dropship | stocked
     content_json: Mapped[str] = mapped_column(Text, default="{}")
     attributes_json: Mapped[dict] = mapped_column(JSON_DOCUMENT, default=dict)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
     __table_args__ = (
         UniqueConstraint("tenant_id", "sku", name="uq_os_products_tenant_sku"),
@@ -100,8 +101,8 @@ class OSProductVariant(Base):
     option_values_json: Mapped[dict] = mapped_column(JSON_DOCUMENT, default=dict)
     barcode: Mapped[str] = mapped_column(String(100), default="", index=True)
     status: Mapped[str] = mapped_column(String(30), default="active", index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
     __table_args__ = (
         UniqueConstraint("product_id", "sku", name="uq_os_variant_product_sku"),
@@ -131,9 +132,9 @@ class OSSupplierOffer(Base):
     lead_time_days: Mapped[int] = mapped_column(Integer, default=0)
     status: Mapped[str] = mapped_column(String(30), default="active", index=True)
     raw_json: Mapped[str] = mapped_column(Text, default="{}")
-    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
     __table_args__ = (
         UniqueConstraint(
@@ -181,9 +182,9 @@ class OSListing(Base):
     sale_price_krw: Mapped[int] = mapped_column(BigInteger, default=0)
     title: Mapped[str] = mapped_column(String(500), default="")
     error: Mapped[str] = mapped_column(Text, default="")
-    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
     __table_args__ = (
         UniqueConstraint("product_id", "platform", "account_key", name="uq_os_listing_product_platform"),
@@ -202,10 +203,10 @@ class OSListingVariant(Base):
     )
     external_item_id: Mapped[str] = mapped_column(String(220), index=True)
     external_parent_item_id: Mapped[str] = mapped_column(String(220), default="", index=True)
-    sale_price_krw: Mapped[int] = mapped_column(Integer, default=0)
+    sale_price_krw: Mapped[int] = mapped_column(BigInteger, default=0)
     stock_qty: Mapped[int | None] = mapped_column(Integer, nullable=True)
     status: Mapped[str] = mapped_column(String(30), default="active", index=True)
-    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
         UniqueConstraint("listing_id", "external_item_id", name="uq_os_listing_variant_external"),
@@ -239,9 +240,9 @@ class OSSalesOrder(Base):
     shipping_message: Mapped[str] = mapped_column(EncryptedText(), default="")
     buyer_masked_ref: Mapped[str] = mapped_column(String(180), default="", index=True)
     raw_payload_hash: Mapped[str] = mapped_column(String(64), default="", index=True)
-    ordered_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    ordered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
     __table_args__ = (
         UniqueConstraint("tenant_id", "platform", "account_key", "external_order_id", name="uq_os_sales_order_external_tenant"),
@@ -268,8 +269,8 @@ class OSSalesOrderItem(Base):
     status: Mapped[str] = mapped_column(String(30), default="new", index=True)
     # new | exception | ready | approved | ordered | shipped | completed | cancelled
     exception_code: Mapped[str] = mapped_column(String(80), default="", index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
     __table_args__ = (
         UniqueConstraint("order_id", "external_item_id", name="uq_os_order_item_external"),
@@ -300,9 +301,9 @@ class OSApprovalRequest(Base):
     # pending | approved | rejected | consumed | expired | cancelled
     requested_by: Mapped[str] = mapped_column(String(120), default="system")
     decided_by: Mapped[str] = mapped_column(String(120), default="")
-    requested_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
-    decided_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
 
     __table_args__ = (
         Index("ix_os_approval_pending", "status", "risk_level", "requested_at"),
@@ -368,11 +369,11 @@ class OSFulfillment(Base):
     failure_code: Mapped[str] = mapped_column(String(80), default="", index=True)
     failure_message: Mapped[str] = mapped_column(Text, default="")
     idempotency_key: Mapped[str | None] = mapped_column(String(180), nullable=True, unique=True, index=True)
-    ordered_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    shipped_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    ordered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    shipped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
 class OSSettlementLine(Base):
@@ -408,17 +409,17 @@ class OSSettlementLine(Base):
     net_profit_krw: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
     settlement_stage: Mapped[str] = mapped_column(String(30), default="estimated", index=True)
     is_finalized: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
-    finalized_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
+    finalized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
 
     # Expand-contract compatibility columns. New code writes both until the old
     # read models are fully migrated.
     gross_revenue_krw: Mapped[int] = mapped_column(BigInteger, default=0)
     shipping_cost_krw: Mapped[int] = mapped_column(BigInteger, default=0)
     status: Mapped[str] = mapped_column(String(30), default="estimated", index=True)
-    settled_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
+    settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
 
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
     __table_args__ = (
         CheckConstraint(
@@ -472,8 +473,8 @@ class OSLearningSignal(Base):
     # Legacy generic signal fields remain during expand-contract migration.
     value_int: Mapped[int] = mapped_column(BigInteger, default=0)
     context_json: Mapped[str] = mapped_column(Text, default="{}")
-    observed_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class OSBackgroundTask(Base):
