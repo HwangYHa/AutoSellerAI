@@ -128,7 +128,14 @@ def _seed_settlement(
         )
         db.add(fulfillment)
 
-        total_cost = supply + fee + shipping + ad + returns + tax
+        recorded_cost = (
+            (supply if price_known else 0)
+            + (fee if channel_linked else 0)
+            + (shipping if shipping_known else 0)
+            + ad
+            + returns
+            + tax
+        )
         confirmed = bool(line_status in {"settled", "adjusted"} and channel_linked)
         line = OSSettlementLine(
             tenant_id=1,
@@ -145,7 +152,7 @@ def _seed_settlement(
             return_cost_krw=returns,
             tax_cost_krw=tax,
             other_cost_krw=0,
-            net_profit_krw=gross - total_cost,
+            net_profit_krw=gross - recorded_cost,
             is_finalized=confirmed,
             status=line_status,
         )
