@@ -50,3 +50,25 @@ export async function setWorkflowEnabled(formData: FormData) {
   await commerceWrite(`/automation/rules/${ruleId}/enabled`, { enabled });
   revalidatePath("/automation");
 }
+
+
+async function runAutomationAction(path: string) {
+  await commerceWrite(path, {});
+  revalidatePath("/automation");
+}
+
+export async function syncSupplierOffers() {
+  await runAutomationAction("/automation/supplier-offers/sync");
+}
+
+export async function reconcileOrderMapping() {
+  await runAutomationAction("/automation/order-mapping/reconcile");
+}
+
+export async function runAdAttribution() {
+  await runAutomationAction("/automation/ad-attribution/run");
+}
+
+export async function refreshLearningSignals() {
+  await runAutomationAction("/automation/learning/refresh");
+}
