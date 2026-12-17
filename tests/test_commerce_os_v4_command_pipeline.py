@@ -21,15 +21,15 @@ def test_domain_queue_routing_defaults():
     assert queue_for_task("pricing_watch") == "pricing"
     assert queue_for_task("settlement_sync") == "settlement"
     assert queue_for_task("listing_publish") == "dangerous"
-    assert queue_for_task("order_sync", "custom") == "custom"
+    assert queue_for_task("order_sync", "custom") == "custom"\n    assert queue_for_task("marketplace_command", "pricing") == "dangerous"\n    assert queue_for_task("supplier_order", "procurement") == "dangerous"
 
 
 def test_command_routes_keep_dangerous_actions_isolated():
     assert command_route("marketplace.listing.publish") == ("listing_publish", "dangerous")
     assert command_route("supplier.order.create") == ("supplier_order", "dangerous")
-    assert command_route("marketplace.price.update") == ("marketplace_command", "pricing")
-    assert command_route("marketplace.stock.update") == ("marketplace_command", "inventory")
-    assert command_route("marketplace.tracking.register") == ("marketplace_command", "fulfillment")
+    assert command_route("marketplace.price.update") == ("marketplace_command", "dangerous")
+    assert command_route("marketplace.stock.update") == ("marketplace_command", "dangerous")
+    assert command_route("marketplace.tracking.register") == ("marketplace_command", "dangerous")
     assert command_route("automation.event.evaluate") == ("automation_event", "automation")
 
 
