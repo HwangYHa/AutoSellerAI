@@ -169,10 +169,11 @@ def process_new_order_items(limit: int | None = None) -> dict[str, Any]:
     ensure_os_schema()
 
     with get_db() as db:
-        ids = [
-            int(x.id)
-            for x in (
-                db.query(OSSalesOrderItem)
+        work_items = [
+            (int(item.id), int(order.tenant_id or 1))
+            for item, order in (
+                db.query(OSSalesOrderItem, OSSalesOrder)
+                .join(OSSalesOrder, OSSalesOrder.id == OSSalesOrderItem.order_id)
                 .filter(OSSalesOrderItem.status.in_(["new", "exception", "ready"]))
                 .order_by(OSSalesOrderItem.id.asc())
                 .limit(max_items)
@@ -181,7 +182,7 @@ def process_new_order_items(limit: int | None = None) -> dict[str, Any]:
         ]
 
     stats: dict[str, Any] = {
-        "scanned": len(ids),
+        "scanned": len(work_items),
         "approval_ready": 0,
         "auto_queued": 0,
         "internal_ready": 0,
@@ -192,9 +193,13 @@ def process_new_order_items(limit: int | None = None) -> dict[str, Any]:
 
     from app.os.operations import request_order_fulfillment
 
-    for item_id in ids:
+    for item_id, item_tenant_id in work_items:
         try:
-            requested = request_order_fulfillment(item_id, actor="auto-fulfillment")
+            requested = request_order_fulfillment(
+                item_id,
+                actor="auto-fulfillment",
+                tenant_id=item_tenant_id,
+            )
             if not requested.get("ok"):
                 stats["manual_or_blocked"] += 1
                 stats["details"].append({"order_item_id": item_id, "status": "blocked", "error": requested.get("error"), "code": requested.get("code")})
