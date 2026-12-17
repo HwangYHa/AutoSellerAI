@@ -127,7 +127,11 @@ def _seed_settlement(
         db.flush()
 
         total_cost = supply + fee + shipping + ad + returns + tax
-        finalized = line_status == "settled"
+        finalized = (
+            line_status == "settled"
+            and channel_linked
+            and shipping_known
+        )
         line = OSSettlementLine(
             tenant_id=1,
             order_item_id=int(item.id),
