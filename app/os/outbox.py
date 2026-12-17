@@ -30,6 +30,8 @@ def stage_outbox_event(
     payload: dict[str, Any] | None = None,
     tenant_id: int = DEFAULT_TENANT_ID,
     event_key: str = "",
+    queue_name: str = "default",
+    is_dangerous: bool = False,
     available_at: datetime | None = None,
     max_attempts: int = 12,
 ) -> OSOutboxEvent:
@@ -50,6 +52,9 @@ def stage_outbox_event(
         aggregate_type=str(aggregate_type).strip(),
         aggregate_id=str(aggregate_id),
         payload_json=_dumps(payload or {}),
+        queue_name=str(queue_name or "default").strip() or "default",
+        is_dangerous=bool(is_dangerous),
+        idempotency_key=key,
         status="pending",
         attempts=0,
         max_attempts=max(1, int(max_attempts)),
@@ -132,6 +137,7 @@ def mark_outbox_succeeded(db: Session, event: OSOutboxEvent, *, now: datetime | 
     current = now or datetime.utcnow()
     event.status = "succeeded"
     event.processed_at = current
+    event.published_at = current
     event.next_attempt_at = None
     event.last_error = ""
     event.updated_at = current
