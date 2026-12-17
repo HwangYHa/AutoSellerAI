@@ -291,7 +291,9 @@ export type SupplierOfferVerificationBoard = {
       stock_known: boolean;
       moq_known: boolean;
       variant_identity_verified: boolean;
+      online_sale_allowed_known: boolean;
       online_sale_allowed: boolean;
+      authenticity_evidence_known: boolean;
       authenticity_evidence_available: boolean;
       verification_source: string;
       note: string;
@@ -320,7 +322,9 @@ export type SupplierOfferVerificationResult = {
     stock_known: boolean;
     moq_known: boolean;
     variant_identity_verified: boolean;
+    online_sale_allowed_known: boolean;
     online_sale_allowed: boolean;
+    authenticity_evidence_known: boolean;
     authenticity_evidence_available: boolean;
     verification_source: string;
     note: string;
