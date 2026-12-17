@@ -61,7 +61,7 @@ def _candidate(product: NormalizedProduct, target: OSProduct) -> dict[str, Any]:
         "supplier_product_id": str(product.raw_id or ""),
         "name": str(product.name or ""),
         "source_url": str(product.raw_url or ""),
-        "supply_price_krw": int(round(float(product.supply_price or 0))),
+        "supply_price_krw": evidence["supply_price_krw"],
         "stock_qty": evidence["stock_qty"],
         "shipping_fee_krw": evidence["shipping_fee_krw"],
         "moq": evidence["moq"],
@@ -78,6 +78,11 @@ def _candidate(product: NormalizedProduct, target: OSProduct) -> dict[str, Any]:
             evidence["stock_known"],
             evidence["moq_known"],
             evidence["variant_identity_verified"],
+            evidence["online_sale_allowed_known"],
+            evidence["online_sale_allowed"] is True,
+            # Current supplier APIs do not prove authenticity. Manual evidence
+            # is therefore required before automatic dropship ordering.
+            False,
         )),
     }
 
