@@ -170,8 +170,16 @@ def refresh_supplier_offers(
                 normalized,
                 supplier_variant_id=supplier_variant_id,
             )
-            has_unstable_options = bool(normalized.options) and not bool(
-                evidence["variant_identity_verified"]
+            raw_product = (
+                normalized.raw_data
+                if isinstance(normalized.raw_data, dict)
+                else {}
+            )
+            raw_options = raw_product.get("options")
+            has_unstable_options = (
+                isinstance(raw_options, list)
+                and bool(raw_options)
+                and not bool(evidence["variant_identity_verified"])
             )
 
             with get_db() as db:
