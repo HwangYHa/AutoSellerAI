@@ -11,6 +11,7 @@ from app.db import get_db
 from app.os.models import (
     OSListing,
     OSListingVariant,
+    OSProduct,
     OSSalesOrder,
     OSSalesOrderItem,
     OSSupplierOffer,
@@ -32,6 +33,7 @@ def mapping_assessment(
     item: OSSalesOrderItem,
     *,
     offer_verification: OSOfferVerification | None = None,
+    fulfillment_mode: str | None = None,
 ) -> dict[str, Any]:
     score = 0
     issues: list[str] = []
@@ -51,7 +53,11 @@ def mapping_assessment(
     elif item.listing_id:
         issues.append("UNLINKED_LISTING_VARIANT")
 
-    if item.supplier_offer_id:
+    mode = str(fulfillment_mode or item.fulfillment_mode or "dropship").strip().lower()
+    if mode != "dropship":
+        # SupplierOffer is intentionally not part of non-dropship identity.
+        score += 30
+    elif item.supplier_offer_id:
         if offer_verification and offer_verification.dropship_order_ready():
             score += 30
         else:
@@ -224,6 +230,14 @@ def reconcile_order_item_mappings(
                 elif len(candidates) > 1:
                     stats["ambiguous"] += 1
 
+            product = db.get(OSProduct, int(item.product_id)) if item.product_id else None
+            fulfillment_mode = str(
+                item.fulfillment_mode
+                or (product.fulfillment_mode if product else None)
+                or "dropship"
+            ).strip().lower()
+            item.fulfillment_mode = fulfillment_mode
+
             offer, verification = _verified_offer(db, item.supplier_offer_id)
             offer_ready = bool(
                 offer
@@ -236,7 +250,7 @@ def reconcile_order_item_mappings(
 
             # Never silently replace an already-linked supplier offer. A changed
             # supplier choice must go through supplier.offer.switch Approval.
-            if not item.supplier_offer_id:
+            if fulfillment_mode == "dropship" and not item.supplier_offer_id:
                 if listing_variant and listing_variant.active_supplier_offer_id:
                     active_offer, active_verification = _verified_offer(
                         db, int(listing_variant.active_supplier_offer_id)
@@ -272,7 +286,10 @@ def reconcile_order_item_mappings(
 
             assessment = mapping_assessment(
                 item,
-                offer_verification=verification if offer_ready else None,
+                offer_verification=(
+                    verification if fulfillment_mode == "dropship" and offer_ready else None
+                ),
+                fulfillment_mode=fulfillment_mode,
             )
             existing_code = str(item.exception_code or "")
             if not existing_code or existing_code in MAPPING_EXCEPTION_CODES:
