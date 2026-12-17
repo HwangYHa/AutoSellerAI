@@ -92,6 +92,11 @@ CLAIM_STATES = StateMachine({
     "cancelled": frozenset(),
 })
 
+SETTLEMENT_STAGES = StateMachine({
+    "estimated": frozenset({"confirmed"}),
+    "confirmed": frozenset(),
+})
+
 APPROVAL_STATES = StateMachine({
     "pending": frozenset({"approved", "rejected", "expired", "cancelled"}),
     "approved": frozenset({"consumed", "cancelled", "expired"}),
