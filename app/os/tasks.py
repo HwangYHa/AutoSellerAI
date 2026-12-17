@@ -184,18 +184,26 @@ def _task_callable(task_type: str) -> Callable[[dict[str, Any]], Any]:
 
     if task_type == "supplier_offer_sync":
         def supplier_offer_sync(payload: dict[str, Any]) -> Any:
+            from app.os.supplier_failover import evaluate_supplier_failover
             from app.os.supplier_sync import sync_linked_supplier_offers
+            tenant_id = int(payload.get("tenant_id") or 1)
             raw_codes = payload.get("supplier_codes")
             supplier_codes = (
                 [str(x) for x in raw_codes]
                 if isinstance(raw_codes, list)
                 else None
             )
-            return sync_linked_supplier_offers(
-                tenant_id=int(payload.get("tenant_id") or 1),
+            sync_result = sync_linked_supplier_offers(
+                tenant_id=tenant_id,
                 supplier_codes=supplier_codes,
                 limit=max(1, int(payload.get("limit", 500))),
             )
+            failover = evaluate_supplier_failover(
+                tenant_id=tenant_id,
+                create_proposals=bool(payload.get("create_failover_proposals", True)),
+                limit=max(1, int(payload.get("failover_limit", 500))),
+            )
+            return {"supplier_sync": sync_result, "failover": failover}
         return supplier_offer_sync
 
     if task_type == "seo_audit":
@@ -249,8 +257,14 @@ def _task_callable(task_type: str) -> Callable[[dict[str, Any]], Any]:
         return lambda payload: sync_inquiries()
 
     if task_type == "settlement_sync":
-        from app.os.commerce_automation import sync_settlements
-        return lambda payload: sync_settlements(days=max(1, int(payload.get("days", 7))))
+        def settlement_sync(payload: dict[str, Any]) -> Any:
+            from app.os.commerce_automation import sync_settlements
+            from app.os.learning import refresh_profit_learning_signals
+            tenant_id = int(payload.get("tenant_id") or 1)
+            settlement = sync_settlements(days=max(1, int(payload.get("days", 7))))
+            learning = refresh_profit_learning_signals(tenant_id=tenant_id)
+            return {"settlement": settlement, "learning": learning}
+        return settlement_sync
 
     if task_type == "inventory_automation":
         from app.os.commerce_automation import run_inventory_automation
