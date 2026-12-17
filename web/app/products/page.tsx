@@ -9,6 +9,7 @@ import {
 } from "@/lib/api";
 import { ProductWorkspace } from "./product-workspace";
 import { koStatus } from "@/lib/ko-labels";
+import { saveFulfillmentProfile } from "./actions";
 
 const won = new Intl.NumberFormat("ko-KR");
 
@@ -101,6 +102,7 @@ export default async function ProductsPage({
             <div className="detailFacts">
               <div><span>상태</span><strong>{koStatus(detail.product.status)}</strong></div>
               <div><span>유형</span><strong>{detail.product.product_type}</strong></div>
+              <div><span>이행</span><strong>{detail.product.fulfillment_mode}</strong></div>
               <div><span>브랜드</span><strong>{detail.product.brand || "—"}</strong></div>
               <div><span>카테고리</span><strong>{detail.product.category || "—"}</strong></div>
               <div><span>원산지</span><strong>{detail.product.origin || "—"}</strong></div>
@@ -122,6 +124,107 @@ export default async function ProductsPage({
                 <Link className="ghostButton" href="/ai">AI 운영 에이전트</Link>
               </div>
               <small className="muted">같은 상품 ID와 SKU를 기준으로 관련 화면을 이어서 확인합니다.</small>
+            </section>
+
+            <section className="drawerSection">
+              <div className="drawerSectionHead">
+                <h3>이행 방식 · 내부 원가/재고</h3><span>{detail.product.fulfillment_mode}</span>
+              </div>
+              <p className="muted">
+                위탁은 SupplierOffer를 사용합니다. 자체재고·주문제작·OEM·수동 이행은 아래 값과
+                확인 여부를 기준으로 가격·재고·확정 순이익을 계산합니다.
+              </p>
+              <div className="drawerList">
+                {detail.variants.map((row) => (
+                  <form action={saveFulfillmentProfile} key={row.id} className="drawerStackItem">
+                    <input type="hidden" name="product_id" value={detail.product.id} />
+                    <input type="hidden" name="variant_id" value={row.id} />
+                    <div className="drawerItemTop">
+                      <div>
+                        <strong>{row.option_key || "기본 옵션"}</strong>
+                        <small className="mono">{row.sku}</small>
+                      </div>
+                      <select name="fulfillment_mode" defaultValue={detail.product.fulfillment_mode}>
+                        <option value="dropship">위탁판매</option>
+                        <option value="stocked">자체/사입 재고</option>
+                        <option value="made_to_order">주문제작</option>
+                        <option value="oem">OEM/외주생산</option>
+                        <option value="manual">기타 수동 이행</option>
+                      </select>
+                    </div>
+                    <div className="drawerMetaGrid">
+                      <label>
+                        원가
+                        <input
+                          name="unit_cost_krw"
+                          type="number"
+                          min={0}
+                          defaultValue={row.fulfillment_unit_cost_krw ?? ""}
+                          placeholder="미확인"
+                        />
+                      </label>
+                      <label>
+                        <input
+                          name="unit_cost_known"
+                          type="checkbox"
+                          defaultChecked={row.fulfillment_unit_cost_known}
+                        />
+                        원가 확인됨
+                      </label>
+                      <label>
+                        출고비
+                        <input
+                          name="shipping_cost_krw"
+                          type="number"
+                          min={0}
+                          defaultValue={row.fulfillment_shipping_cost_krw ?? ""}
+                          placeholder="미확인"
+                        />
+                      </label>
+                      <label>
+                        <input
+                          name="shipping_cost_known"
+                          type="checkbox"
+                          defaultChecked={row.fulfillment_shipping_cost_known}
+                        />
+                        출고비 확인됨
+                      </label>
+                      <label>
+                        보유재고
+                        <input
+                          name="stock_qty"
+                          type="number"
+                          min={0}
+                          defaultValue={row.fulfillment_stock_qty ?? ""}
+                          placeholder="미확인"
+                        />
+                      </label>
+                      <label>
+                        <input
+                          name="stock_known"
+                          type="checkbox"
+                          defaultChecked={row.fulfillment_stock_known}
+                        />
+                        재고 확인됨
+                      </label>
+                      <label>
+                        리드타임(일)
+                        <input
+                          name="lead_time_days"
+                          type="number"
+                          min={0}
+                          max={3650}
+                          defaultValue={row.fulfillment_lead_time_days}
+                        />
+                      </label>
+                      <span>
+                        예약 <b>{row.fulfillment_reserved_qty}</b>
+                      </span>
+                    </div>
+                    <button className="primaryButton" type="submit">이행 프로필 저장</button>
+                  </form>
+                ))}
+              </div>
             </section>
 
             <section className="drawerSection">
