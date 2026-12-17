@@ -9,7 +9,7 @@ from typing import Any
 
 from app.db import get_db
 from app.os.catalog import ingest_supplier_catalog_item
-from app.os.models import OSSupplier, OSSupplierOffer
+from app.os.models import OSProduct, OSSupplier, OSSupplierOffer
 from app.os.quality_models import OSOfferVerification
 from app.os.schema import ensure_os_schema
 from app.os.supplier_mapping_service import _catalog_item_from_candidate
@@ -108,7 +108,9 @@ def sync_linked_supplier_offers(
                 OSSupplierOffer.supplier_product_id,
             )
             .join(OSSupplierOffer, OSSupplierOffer.supplier_id == OSSupplier.id)
+            .join(OSProduct, OSProduct.id == OSSupplierOffer.product_id)
             .filter(
+                OSProduct.tenant_id == int(tenant_id),
                 OSSupplier.code.in_(sorted(requested)),
                 OSSupplierOffer.status == "active",
             )
