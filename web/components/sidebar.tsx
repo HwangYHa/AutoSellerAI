@@ -16,9 +16,25 @@ type NavGroup = {
 };
 
 const groups: NavGroup[] = [
-  { icon: "🏠", label: "개요", href: "/" },
+  { icon: "⌂", label: "홈", href: "/" },
   {
-    icon: "📦",
+    icon: "🛒",
+    label: "주문",
+    items: [
+      { label: "주문 현황", href: "/orders" },
+      { label: "발주·배송", href: "/fulfillment" },
+    ],
+  },
+  {
+    icon: "💬",
+    label: "문의",
+    items: [
+      { label: "Threads 운영센터", href: "/threads" },
+    ],
+  },
+  { icon: "📦", label: "재고", href: "/inventory" },
+  {
+    icon: "🏷",
     label: "상품",
     items: [
       { label: "상품 소싱", href: "/sourcing" },
@@ -26,50 +42,40 @@ const groups: NavGroup[] = [
       { label: "상품 매핑", href: "/products/mapping" },
       { label: "SEO 최적화", href: "/seo" },
       { label: "가격 관리", href: "/pricing" },
-      { label: "재고", href: "/inventory" },
+      { label: "AI 이미지 스튜디오", href: "/image-studio" },
     ],
   },
   {
-    icon: "🛒",
-    label: "주문",
+    icon: "📊",
+    label: "통계",
     items: [
-      { label: "주문 현황", href: "/orders" },
-      { label: "발주·배송", href: "/fulfillment" },
-      { label: "정산·수익", href: "/settlement" },
+      { label: "성장 허브", href: "/growth" },
+      { label: "원큐 운영", href: "/flow" },
     ],
   },
+  { icon: "₩", label: "정산", href: "/settlement" },
   {
     icon: "⚡",
-    label: "자동화",
+    label: "작업",
     items: [
       { label: "승인 작업함", href: "/approvals" },
       { label: "워크플로우", href: "/automation" },
       { label: "AI 운영 에이전트", href: "/ai" },
     ],
   },
+  { icon: "≡", label: "로그", href: "/operations" },
   {
-    icon: "🎨",
-    label: "콘텐츠",
-    items: [
-      { label: "성장 허브", href: "/growth" },
-      { label: "AI 이미지 스튜디오", href: "/image-studio" },
-      { label: "Threads 운영센터", href: "/threads" },
-    ],
-  },
-  {
-    icon: "🔌",
-    label: "시스템",
+    icon: "⚙",
+    label: "설정",
     items: [
       { label: "연동", href: "/integrations" },
-      { label: "운영", href: "/operations" },
-      { label: "출시 준비", href: "/release" },
-      { label: "계정·권한", href: "/account" },
       { label: "환경설정", href: "/settings" },
+      { label: "계정·권한", href: "/account" },
+      { label: "출시 준비", href: "/release" },
+      { label: "시작하기", href: "/onboarding" },
     ],
   },
-  { icon: "🧭", label: "원큐 운영", href: "/flow" },
-  { icon: "🚀", label: "시작하기", href: "/onboarding" },
-];
+]
 
 function isActive(pathname: string, href: string) {
   if (href === "/") return pathname === "/";
