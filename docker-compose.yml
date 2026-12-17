@@ -86,7 +86,6 @@ services:
       DB_PATH: /app/sqlite/autoseller.db
       DATABASE_URL: postgresql+psycopg://autoseller:${POSTGRES_PASSWORD:-autoseller_local}@postgres:5432/autoseller
       REDIS_URL: redis://redis:6379/0
-      THREADS_OAUTH_SUCCESS_URL: http://127.0.0.1:3000/threads?notice=Threads%20계정%20연결%20완료
     depends_on:
       db-bootstrap:
         condition: service_completed_successfully
@@ -274,6 +273,7 @@ services:
       DB_PATH: /app/sqlite/autoseller.db
       DATABASE_URL: postgresql+psycopg://autoseller:${POSTGRES_PASSWORD:-autoseller_local}@postgres:5432/autoseller
       REDIS_URL: redis://redis:6379/0
+      THREADS_OAUTH_SUCCESS_URL: http://127.0.0.1:3000/threads?notice=Threads%20계정%20연결%20완료
     depends_on:
       db-bootstrap:
         condition: service_completed_successfully
