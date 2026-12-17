@@ -22,6 +22,7 @@ from app.os.models import (
 )
 from app.os.quality_models import OSOfferVerification
 from app.os.commerce_automation_models import OSChannelSettlement
+from app.os.cost_integrity import AMOUNT_MISMATCH_CODE
 
 
 _COST_ENTRY_TYPES = {
@@ -241,6 +242,8 @@ def finalization_blockers(db: Session, line: OSSettlementLine) -> list[str]:
     )
     if not fulfillment or str(fulfillment.status or "") != "completed":
         blockers.append("fulfillment_not_completed")
+    if fulfillment and str(fulfillment.failure_code or "") == AMOUNT_MISMATCH_CODE:
+        blockers.append("supplier_amount_mismatch")
 
     offer_id = int(
         (fulfillment.supplier_offer_id if fulfillment else None)
