@@ -71,8 +71,21 @@ FULFILLMENT_STATES = StateMachine({
     "shipping": frozenset({"shipped", "failed"}),
     "shipped": frozenset({"completed", "failed"}),
     "completed": frozenset(),
-    "failed": frozenset({"pending_approval", "cancelled"}),
+    "failed": frozenset({"pending_approval", "approved", "cancelled"}),
     "cancelled": frozenset(),
+})
+
+OFFER_VERIFICATION_STATES = StateMachine({
+    "unverified": frozenset({"verified", "needs_review"}),
+    "needs_review": frozenset({"verified", "invalidated"}),
+    "verified": frozenset({"stale", "invalidated"}),
+    "stale": frozenset({"verified", "needs_review", "invalidated"}),
+    "invalidated": frozenset(),
+})
+
+SETTLEMENT_STATES = StateMachine({
+    "estimated": frozenset({"confirmed"}),
+    "confirmed": frozenset(),
 })
 
 CLAIM_STATES = StateMachine({
@@ -132,19 +145,20 @@ def transition_status(
     actor: str = "system",
     reason: str = "",
     metadata: dict[str, Any] | None = None,
+    status_attr: str = "status",
 ) -> str:
     """Validate, apply and audit one canonical status transition.
 
     The transition event is written in the same database transaction as the
     domain row. Callers remain responsible for commit/rollback.
     """
-    current = str(getattr(row, "status", "") or "")
+    current = str(getattr(row, status_attr, "") or "")
     target = str(target or "")
     if current == target:
         return current
 
     machine.require(current, target)
-    setattr(row, "status", target)
+    setattr(row, status_attr, target)
 
     from app.os.domain_events import stage_workflow_event
     from app.os.outbox import record_state_transition
@@ -192,6 +206,7 @@ def transition_to_reachable_status(
     actor: str = "system",
     reason: str = "",
     metadata: dict[str, Any] | None = None,
+    status_attr: str = "status",
 ) -> list[str]:
     """Advance through the shortest valid state-machine path to an observed state.
 
@@ -200,7 +215,7 @@ def transition_to_reachable_status(
     canonical transition. If no forward path exists, the caller gets ValueError
     and may preserve the current state while recording an observation conflict.
     """
-    current = str(getattr(row, "status", "") or "")
+    current = str(getattr(row, status_attr, "") or "")
     target = str(target or "")
     if current == target:
         return [current]
@@ -237,5 +252,6 @@ def transition_to_reachable_status(
             actor=actor,
             reason=reason,
             metadata=base_metadata,
+            status_attr=status_attr,
         )
     return path
