@@ -306,6 +306,10 @@ class OSApprovalRequest(Base):
 
     __table_args__ = (
         Index("ix_os_approval_pending", "status", "risk_level", "requested_at"),
+        CheckConstraint(
+            "planner_mode IN ('llm','deterministic')",
+            name="planner_mode_valid",
+        ),
     )
 
 
