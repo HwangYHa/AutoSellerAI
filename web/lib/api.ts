@@ -660,6 +660,36 @@ export type SettlementBoard = {
 };
 
 
+export type CommerceIntelligence = {
+  tenant_id: number;
+  ad_attribution: {
+    ok: boolean;
+    observations: number;
+    pending: number;
+    attributed: number;
+    ambiguous: number;
+    unmatched: number;
+    observed_spend_krw: number;
+  };
+  learning: {
+    ok: boolean;
+    signal_count: number;
+    offer_count: number;
+    eligible_offer_count: number;
+    min_samples: number;
+    items: Array<{
+      offer_id: number;
+      samples: number;
+      eligible: boolean;
+      avg_margin_bps: number;
+      return_rate_bps: number;
+      avg_delay_hours: number;
+      avg_profit_krw: number;
+      score: number;
+    }>;
+  };
+};
+
 export type AutomationBoard = {
   metrics: {
     workflow_rules: number;
