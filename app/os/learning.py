@@ -9,6 +9,7 @@ import json
 from datetime import datetime
 
 from app.db import get_db
+from app.os.time_utils import utcnow
 from app.os.models import OSLearningSignal, OSSalesOrderItem, OSSettlementLine
 from app.os.schema import ensure_os_schema
 
@@ -26,7 +27,7 @@ def _upsert_signal(db, *, item: OSSalesOrderItem, line: OSSettlementLine, signal
         signal_type=signal_type,
         context_json=context_json,
     ).first()
-    observed_at = line.finalized_at or line.updated_at or datetime.utcnow()
+    observed_at = line.finalized_at or line.updated_at or utcnow()
     metrics = {
         "settlement_line_id": int(line.id),
         "settlement_stage": str(line.settlement_stage or ""),
