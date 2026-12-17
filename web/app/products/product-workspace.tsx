@@ -196,9 +196,18 @@ export function ProductWorkspace({
             <span className="eyebrow">통합 상품 운영</span>
             <h2>통합 상품 원장</h2>
           </div>
-          <div className="tableHeadMeta">
-            <span>현재 페이지 {items.length}건</span>
-            <span>시작 위치 {query.offset}</span>
+          <div className="gridHeadRight">
+            <div className="gridActionToolbar">
+              <Link href="/sourcing">상품 소싱</Link>
+              <Link href="/products/mapping">상품 매핑</Link>
+              <Link href="/seo">SEO 진단</Link>
+              <Link href="/pricing">가격</Link>
+              <Link href="/inventory">재고</Link>
+            </div>
+            <div className="tableHeadMeta">
+              <span>현재 페이지 {items.length}건</span>
+              <span>시작 위치 {query.offset}</span>
+            </div>
           </div>
         </div>
 
