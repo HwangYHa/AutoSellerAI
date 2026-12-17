@@ -177,6 +177,7 @@ class OSOutboxEvent(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
 
     __table_args__ = (
+        UniqueConstraint("idempotency_key", name="uq_os_outbox_events_idempotency_key"),
         Index(
             "ix_os_outbox_dispatch",
             "status", "available_at", "next_attempt_at", "id",
