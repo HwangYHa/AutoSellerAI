@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.db import get_db
+from app.observability import current_request_id
 from app.os.outbox import stage_outbox_event
 from app.os.saas_models import DEFAULT_TENANT_ID
 from app.os.schema import ensure_os_schema
@@ -48,7 +49,7 @@ def stage_command(
             aggregate_id=aggregate_id,
             payload=payload,
             event_key=event_key,
-            correlation_id=correlation_id,
+            correlation_id=str(correlation_id or current_request_id() or ""),
         )
         db.commit()
         return {
