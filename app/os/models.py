@@ -186,7 +186,7 @@ class OSListingVariant(Base):
     )
     external_item_id: Mapped[str] = mapped_column(String(220), index=True)
     external_parent_item_id: Mapped[str] = mapped_column(String(220), default="", index=True)
-    sale_price_krw: Mapped[int] = mapped_column(Integer, default=0)
+    sale_price_krw: Mapped[int] = mapped_column(BigInteger, default=0)
     stock_qty: Mapped[int | None] = mapped_column(Integer, nullable=True)
     status: Mapped[str] = mapped_column(String(30), default="active", index=True)
     last_synced_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
