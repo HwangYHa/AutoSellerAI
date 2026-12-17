@@ -110,11 +110,14 @@ services:
       - "127.0.0.1:3000:3000"
     environment:
       SELLER_API_INTERNAL_URL: http://seller-api:8001
+      SOCIAL_API_INTERNAL_URL: http://social-api:8000
       AUTOSELLER_TENANT_ID: ${AUTOSELLER_TENANT_ID:-1}
       SELLER_API_TOKEN: ${SELLER_API_TOKEN:-}
       AUTOSELLER_COOKIE_SECURE: ${AUTOSELLER_COOKIE_SECURE:-false}
     depends_on:
       seller-api:
+        condition: service_healthy
+      social-api:
         condition: service_healthy
     restart: unless-stopped
     healthcheck:
@@ -272,6 +275,7 @@ services:
       DB_PATH: /app/sqlite/autoseller.db
       DATABASE_URL: postgresql+psycopg://autoseller:${POSTGRES_PASSWORD:-autoseller_local}@postgres:5432/autoseller
       REDIS_URL: redis://redis:6379/0
+      THREADS_OAUTH_SUCCESS_URL: http://127.0.0.1:3000/threads?notice=Threads%20계정%20연결%20완료
     depends_on:
       db-bootstrap:
         condition: service_completed_successfully

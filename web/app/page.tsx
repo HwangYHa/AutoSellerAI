@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { PageShell } from "@/components/page-shell";
 import { commerceGet, type Overview, type RoadmapBoard } from "@/lib/api";
 
@@ -58,6 +59,33 @@ export default async function OverviewPage() {
             <span>DB</span><i>→</i><span>Outbox</span><i>→</i><span>Queue</span><i>→</i><span>Worker</span>
           </div>
         </article>
+      </section>
+
+      <section className="panel workspaceHub" style={{marginTop: 18}}>
+        <div className="panelHead">
+          <div>
+            <span className="eyebrow">운영 도구 허브</span>
+            <h2>8501 기능을 3000 데이터 흐름으로 연결</h2>
+          </div>
+          <Link className="ghostButton" href="/flow">원큐 운영 보기</Link>
+        </div>
+        <div className="roadmapGrid">
+          {[
+            ["🔎", "상품 소싱", "수요·검색량·공급처 후보를 비교하고 상품으로 가져옵니다.", "/sourcing"],
+            ["📈", "SEO 최적화", "쿠팡·스마트스토어 실상품 정보를 읽어 개선 우선순위를 진단합니다.", "/seo"],
+            ["💰", "가격·재고", "검증 원가와 공급처 재고를 기준으로 가격·품절 위험을 관리합니다.", "/pricing"],
+            ["🖼️", "AI 이미지 스튜디오", "Stable Diffusion 이미지 생성과 체형 프리셋을 운영합니다.", "/image-studio"],
+            ["🚀", "상품 성장 허브", "상세자산·Threads·추적링크·캠페인·수익 데이터를 연결합니다.", "/growth"],
+            ["🧵", "Threads 운영센터", "댓글·구매의도·예약 게시·주문 귀속을 관리합니다.", "/threads"],
+            ["🛒", "주문·발주·정산", "주문에서 공급처 발주·송장·정산·실순이익까지 이어서 봅니다.", "/orders"],
+            ["🤖", "AI 운영 에이전트", "운영 이상을 분석하고 승인 가능한 작업 제안을 생성합니다.", "/ai"],
+          ].map(([icon, title, desc, href]) => (
+            <Link className="roadmapPhase workspaceHubCard" href={href} key={href}>
+              <div className="roadmapPhaseHead"><strong>{icon} {title}</strong><span>→</span></div>
+              <small>{desc}</small>
+            </Link>
+          ))}
+        </div>
       </section>
 
       <section className="panel roadmapPanel" style={{marginTop: 18}}>

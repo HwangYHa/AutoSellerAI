@@ -2399,3 +2399,105 @@ td strong { color: #f1f4f8; }
   .seoActionForm { align-items: stretch; }
   .seoActionForm select { min-width: 0; width: 100%; }
 }
+
+
+/* 8501 content tools migration: image studio + Threads */
+.imageStudioLayout {
+  align-items: start;
+}
+.profileChipGrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 14px 0;
+}
+.generationGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0,1fr));
+  gap: 12px;
+  padding: 0 18px 18px;
+}
+.generationCard {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255,255,255,.012);
+}
+.generationCardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.generationThumbs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0,1fr));
+  gap: 6px;
+}
+.generationThumbs img {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: #080d13;
+}
+.emptyPreview {
+  min-height: 120px;
+  display: grid;
+  place-items: center;
+  border: 1px dashed #2b3745;
+  border-radius: 9px;
+  color: var(--muted);
+  font-size: 10px;
+}
+.warningPanel {
+  margin-bottom: 14px;
+  border-color: rgba(225,187,115,.28);
+}
+.warningPanel h2 { margin: 7px 0; }
+.warningPanel p { color: var(--muted); }
+.workflowForm textarea {
+  width: 100%;
+  min-height: 110px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #0c1118;
+  color: var(--text);
+  padding: 10px 11px;
+  resize: vertical;
+  font: inherit;
+}
+@media (max-width: 1100px) {
+  .generationGrid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+}
+@media (max-width: 680px) {
+  .generationGrid { grid-template-columns: 1fr; }
+}
+
+.growthActionStack {
+  display: grid;
+  gap: 6px;
+  min-width: 128px;
+}
+.growthActionStack form,
+.growthActionStack button {
+  width: 100%;
+}
+
+.workspaceHubCard {
+  color: inherit;
+  text-decoration: none;
+  transition: border-color .16s ease, transform .16s ease, background .16s ease;
+}
+.workspaceHubCard:hover {
+  border-color: rgba(121,226,183,.45);
+  background: rgba(121,226,183,.035);
+  transform: translateY(-1px);
+}
+.workspaceHubCard small {
+  line-height: 1.5;
+}

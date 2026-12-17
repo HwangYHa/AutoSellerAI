@@ -44,8 +44,16 @@ const groups: NavGroup[] = [
     items: [
       { label: "승인 작업함", href: "/approvals" },
       { label: "워크플로우", href: "/automation" },
-      { label: "성장 허브", href: "/growth" },
       { label: "AI 운영 에이전트", href: "/ai" },
+    ],
+  },
+  {
+    icon: "🎨",
+    label: "콘텐츠",
+    items: [
+      { label: "성장 허브", href: "/growth" },
+      { label: "AI 이미지 스튜디오", href: "/image-studio" },
+      { label: "Threads 운영센터", href: "/threads" },
     ],
   },
   {
