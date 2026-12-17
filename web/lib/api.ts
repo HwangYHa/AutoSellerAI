@@ -938,6 +938,37 @@ export type ApprovalRow = {
 };
 
 
+export type CommerceIntegrity = {
+  ok: boolean;
+  tenant_id: number;
+  checked_at: string;
+  issue_count: number;
+  blank_identity: Record<string, number>;
+  unmapped_open_order_items: number;
+  offer_truth_violations: number;
+  settlement_truth_violations: number;
+  outbox: {
+    dead: number;
+    overdue: number;
+    stale_processing: number;
+  };
+  missing_correlation: {
+    outbox: number;
+    tasks: number;
+    operations: number;
+  };
+  sequences: {
+    supported: boolean;
+    checked: number;
+    issues: Array<{
+      table: string;
+      max_id: number;
+      sequence: string;
+      last_value: number | null;
+    }>;
+  };
+};
+
 export type RuntimeHealth = {
   ok: boolean;
   ready: boolean;
