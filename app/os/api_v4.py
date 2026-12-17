@@ -98,6 +98,7 @@ class CommandReceipt(BaseModel):
     event_key: str
     event_type: str
     status: str
+    correlation_id: str = ""
 
 
 class SafeTaskRequest(BaseModel):
