@@ -21,6 +21,7 @@ from app.os.models import (
 )
 from app.os.quality_models import OSOfferVerification
 from app.os.schema import ensure_os_schema
+from app.os.time_utils import ensure_utc, utcnow
 
 
 _FALLBACK_FEE_RATE = {
@@ -415,7 +416,7 @@ def inventory_board(
     ensure_os_schema()
     tid = int(tenant_id)
     freshness_hours = 72
-    stale_before = datetime.utcnow() - timedelta(hours=freshness_hours)
+    stale_before = utcnow() - timedelta(hours=freshness_hours)
 
     with get_db() as db:
         query = db.query(OSProduct).filter(
@@ -538,8 +539,9 @@ def inventory_board(
                     verification.verified_at if verification else None,
                     verification.updated_at if verification else None,
                 ):
-                    if candidate is not None:
-                        evidence_times.append(candidate)
+                    normalized = ensure_utc(candidate)
+                    if normalized is not None:
+                        evidence_times.append(normalized)
             latest_sync = max(evidence_times) if evidence_times else None
 
             policy = policies.get(pid)
