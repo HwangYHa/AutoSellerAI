@@ -227,6 +227,62 @@ def finalization_blockers(db: Session, line: OSSettlementLine) -> list[str]:
     return blockers
 
 
+
+def apply_ad_cost_attribution(
+    db: Session,
+    line: OSSettlementLine,
+    *,
+    status: str,
+    ad_cost_krw: int = 0,
+    source_ref: str,
+    observed_at: datetime | None = None,
+) -> OSSettlementLine:
+    """Apply an explicit ad-spend fact and re-evaluate finalization.
+
+    not_run is an affirmative zero-spend fact. unattributed is uncertainty and
+    cannot finalize profit. attributed may be zero or positive when a source
+    explicitly completed attribution for the order item.
+    """
+    normalized = str(status or "").strip().lower()
+    if normalized not in {"not_run", "unattributed", "attributed"}:
+        raise ValueError(f"unsupported ad attribution status: {status}")
+
+    amount = int(ad_cost_krw)
+    if amount < 0:
+        raise ValueError("ad_cost_krw must be non-negative")
+    if normalized == "not_run" and amount != 0:
+        raise ValueError("not_run requires ad_cost_krw=0")
+    if not str(source_ref or "").strip():
+        raise ValueError("source_ref is required for ad attribution")
+
+    if normalized in {"not_run", "attributed"}:
+        sync_settlement_total(
+            db,
+            tenant_id=int(line.tenant_id),
+            order_item_id=int(line.order_item_id),
+            settlement_line_id=int(line.id),
+            fulfillment_id=int(line.fulfillment_id) if line.fulfillment_id else None,
+            entry_type="ad_cost",
+            target_amount_krw=-amount,
+            source_type="ad_attribution",
+            source_ref=str(source_ref),
+            is_confirmed=True,
+            observed_at=observed_at,
+            metadata={"attribution_status": normalized},
+        )
+        recompute_settlement_summary(db, line)
+
+    line.ad_cost_attribution_status = normalized
+    if normalized == "unattributed":
+        line.settlement_stage = "estimated"
+        line.is_finalized = False
+        line.finalized_at = None
+    else:
+        try_finalize_settlement(db, line)
+    db.add(line)
+    db.flush()
+    return line
+
 def try_finalize_settlement(db: Session, line: OSSettlementLine, *, now: datetime | None = None) -> bool:
     blockers = finalization_blockers(db, line)
     if blockers:
