@@ -293,6 +293,7 @@ def _task_callable(task_type: str) -> Callable[[dict[str, Any]], Any]:
                     "_tenant_id",
                     "_command_event_type",
                     "_outbox_event_id",
+                    "_correlation_id",
                 }
             }
             platform = str(command_payload.get("platform") or "").lower()
@@ -347,6 +348,7 @@ def _task_callable(task_type: str) -> Callable[[dict[str, Any]], Any]:
                 approval_id=approval_id,
                 require_approval=True,
                 actor="worker",
+                correlation_id=str(payload.get("_correlation_id") or ""),
             )
             if not execution.get("ok"):
                 raise RuntimeError(execution.get("error") or f"{event_type} 승인 실행 실패")
@@ -483,6 +485,7 @@ def run_task(task_id: int) -> dict[str, Any]:
 def enqueue_task(task_type: str, payload: dict[str, Any] | None = None, *, queue_name: str = "auto", dedupe_key: str = "") -> dict[str, Any]:
     ensure_os_schema(); payload = payload or {}
     queue_name = queue_for_task(task_type, queue_name)
+    correlation_id = str(payload.get("_correlation_id") or "")
 
     def create_journal_row() -> dict[str, Any]:
         with get_db() as db:
@@ -494,7 +497,7 @@ def enqueue_task(task_type: str, payload: dict[str, Any] | None = None, *, queue
                 ).order_by(OSBackgroundTask.id.desc()).first()
                 if existing:
                     return {"reused": True, "task_id": existing.id, "status": existing.status}
-            row = OSBackgroundTask(task_key=uuid4().hex, task_type=task_type, queue_name=queue_name, dedupe_key=dedupe_key, status="queued", payload_json=_dumps(payload), result_json="{}")
+            row = OSBackgroundTask(task_key=uuid4().hex, task_type=task_type, correlation_id=correlation_id, queue_name=queue_name, dedupe_key=dedupe_key, status="queued", payload_json=_dumps(payload), result_json="{}")
             db.add(row); db.commit(); db.refresh(row)
             return {"reused": False, "task_id": row.id, "status": row.status}
 
