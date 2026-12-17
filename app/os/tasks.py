@@ -24,6 +24,7 @@ from app.sqlite_runtime import retry_sqlite_write
 TASK_TIMEOUT_SECONDS: dict[str, int] = {
     "legacy_bridge": 1800,
     "catalog_sync": 3600,
+    "supplier_offer_sync": 3600,
     "seo_audit": 7200,
     "order_sync": 5400,
     "fulfillment_cycle": 1800,
@@ -79,6 +80,7 @@ DANGEROUS_TASK_TYPES = frozenset({
 TASK_DEFAULT_QUEUES: dict[str, str] = {
     "legacy_bridge": QUEUE_MARKETPLACE_SYNC,
     "catalog_sync": QUEUE_MARKETPLACE_SYNC,
+    "supplier_offer_sync": QUEUE_PROCUREMENT,
     "seo_audit": QUEUE_MARKETPLACE_SYNC,
     "order_sync": QUEUE_ORDER_COLLECT,
     "claim_sync": QUEUE_MARKETPLACE_SYNC,
@@ -179,6 +181,22 @@ def _task_callable(task_type: str) -> Callable[[dict[str, Any]], Any]:
             result["bridge"] = migrate_legacy_to_os()
             return result
         return sync_catalogs
+
+    if task_type == "supplier_offer_sync":
+        def supplier_offer_sync(payload: dict[str, Any]) -> Any:
+            from app.os.supplier_sync import sync_linked_supplier_offers
+            raw_codes = payload.get("supplier_codes")
+            supplier_codes = (
+                [str(x) for x in raw_codes]
+                if isinstance(raw_codes, list)
+                else None
+            )
+            return sync_linked_supplier_offers(
+                tenant_id=int(payload.get("tenant_id") or 1),
+                supplier_codes=supplier_codes,
+                limit=max(1, int(payload.get("limit", 500))),
+            )
+        return supplier_offer_sync
 
     if task_type == "seo_audit":
         def seo_audit(payload: dict[str, Any]) -> Any:
