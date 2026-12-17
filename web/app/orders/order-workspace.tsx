@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 
 import type { OrderRow } from "@/lib/api";
 import { koStatus } from "@/lib/ko-labels";
-import { bulkHoldOrders, bulkReleaseOrders } from "./actions";
+import { bulkHoldOrders, bulkReleaseOrders, reconcileOrderMappings } from "./actions";
 
 const won = new Intl.NumberFormat("ko-KR");
 
@@ -171,6 +171,10 @@ export function OrderWorkspace({
             </Link>
           ))}
         </div>
+        <form action={reconcileOrderMappings}>
+          <input type="hidden" name="return_to" value={returnTo} />
+          <button className="ghostButton" type="submit">안전 매핑 재조정</button>
+        </form>
       </section>
 
       {selected.size ? (
@@ -250,7 +254,7 @@ export function OrderWorkspace({
                 <th>공급처 / 발주</th>
                 <th>송장</th>
                 <th>보류 / 클레임</th>
-                <th>예외</th>
+                <th>매핑 / 예외</th>
                 <th>상태</th>
                 <th>주문일시</th>
               </tr>
@@ -316,8 +320,11 @@ export function OrderWorkspace({
                         클레임 {row.claim_blocked_count}
                       </small>
                     </td>
-                    <td className={row.exception_count ? "dangerText" : ""}>
-                      {row.exception_count}
+                    <td className={row.mapping_exception_count ? "dangerText" : ""}>
+                      <strong>{row.mapping_score_avg}/100</strong>
+                      <small className="cellSub">
+                        미확정 {row.mapping_exception_count} · 최저 {row.mapping_score_min}
+                      </small>
                     </td>
                     <td><span className={row.status === "exception" ? "riskPill" : "statePill"}>{koStatus(row.status)}</span></td>
                     <td className="mono">{new Date(row.ordered_at).toLocaleString("ko-KR")}</td>

@@ -75,3 +75,47 @@ export async function bulkHoldOrders(formData: FormData) {
 export async function bulkReleaseOrders(formData: FormData) {
   return applyBulkShipmentHold(formData, false);
 }
+
+
+type MappingReconcileResult = {
+  items: number;
+  listing_linked: number;
+  listing_variant_linked: number;
+  supplier_offer_linked: number;
+  mapping_ready: number;
+  mapping_exception: number;
+  ambiguous: number;
+};
+
+export async function reconcileOrderMappings(formData: FormData) {
+  const returnTo = safeReturnTo(formData.get("return_to"));
+  let result: MappingReconcileResult;
+  try {
+    result = await commerceWrite<MappingReconcileResult>(
+      "/orders/reconcile-mappings",
+      { limit: 2000 },
+    );
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "주문 매핑 재조정에 실패했습니다.";
+    redirect(
+      returnTo +
+        (returnTo.includes("?") ? "&" : "?") +
+        "error=" +
+        encodeURIComponent(message.slice(0, 300)),
+    );
+  }
+
+  const message =
+    "안전 매핑 재조정 완료" +
+    ` · 완전매핑 ${result.mapping_ready}건` +
+    ` · 예외 ${result.mapping_exception}건` +
+    ` · 신규 연결 ${result.listing_linked + result.listing_variant_linked + result.supplier_offer_linked}건` +
+    (result.ambiguous ? ` · 애매한 후보 ${result.ambiguous}건은 자동선택 안 함` : "");
+
+  redirect(
+    returnTo +
+      (returnTo.includes("?") ? "&" : "?") +
+      "notice=" +
+      encodeURIComponent(message),
+  );
+}

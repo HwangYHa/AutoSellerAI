@@ -132,17 +132,28 @@ export default async function OrdersPage({
                         <strong>{row.product_name}</strong>
                         <small className="mono">{row.external_item_id}</small>
                       </div>
-                      <span className={row.exception_code || row.claim_blocked ? "riskPill" : "statePill"}>
-                        {koStatus(row.status)}
+                      <span className={!row.mapping_ready || row.exception_code || row.claim_blocked ? "riskPill" : "statePill"}>
+                        {row.mapping_ready ? koStatus(row.status) : "매핑 확인"}
                       </span>
                     </div>
 
                     <div className="drawerMetaGrid">
                       <span>수량 <b>{row.quantity}</b></span>
                       <span>판매 <b>₩{won.format(row.amount_krw)}</b></span>
+                      <span>매핑 <b>{row.mapping_score}/100</b></span>
                       <span>보류 <b>{row.shipment_hold ? "예" : "아니요"}</b></span>
                       <span>클레임 <b>{row.claim_blocked ? "차단" : "—"}</b></span>
                     </div>
+
+                    {!row.mapping_ready ? (
+                      <div className="drawerSubCard">
+                        <span>자동매핑 확인 필요</span>
+                        <strong>신뢰도 {row.mapping_score}/100</strong>
+                        <small>
+                          {row.mapping_issues.length ? row.mapping_issues.join(" · ") : (row.exception_code || "연결 정보 확인 필요")}
+                        </small>
+                      </div>
+                    ) : null}
 
                     {row.fulfillment ? (
                       <div className="drawerSubCard">
