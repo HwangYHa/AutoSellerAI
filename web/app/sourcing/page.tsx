@@ -142,6 +142,16 @@ export default async function SourcingPage({
               ) : (
                 <div className="noticeBanner">{trend?.reason || "데이터랩 연결이 필요합니다."}</div>
               )}
+              {trend?.available && trend.series.length ? (
+                <div className="trendBars" aria-label="검색 관심도 추이">
+                  {trend.series.slice(-24).map((point) => (
+                    <div className="trendBarItem" key={point.period} title={`${point.period} · ${point.ratio.toFixed(1)}`}>
+                      <span style={{ height: `${Math.max(4, Math.min(100, point.ratio))}%` }} />
+                      <small>{point.period.slice(5, 10)}</small>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
               <p className="muted">{data.measurement_note.datalab}</p>
             </article>
 
@@ -162,6 +172,37 @@ export default async function SourcingPage({
             </article>
           </section>
 
+          <section className="panel tablePanel">
+            <div className="panelHead">
+              <div><span className="eyebrow">측정 기준</span><h2>소싱 판단에 사용하는 외부 지표</h2></div>
+            </div>
+            <div className="tableWrap">
+              <table>
+                <thead><tr><th>도구</th><th>주요 확인 지표</th><th>측정 기준</th><th>활용 목적</th></tr></thead>
+                <tbody>
+                  <tr>
+                    <td><strong>네이버 데이터랩</strong></td>
+                    <td>검색어 트렌드 · 관심도 변화</td>
+                    <td>조회 기간 내 최고 검색 관심도를 100으로 둔 상대값</td>
+                    <td>키워드의 시기별 관심도 · 상승/하락 추세 · 계절성 파악</td>
+                  </tr>
+                  <tr>
+                    <td><strong>네이버 검색광고 키워드 도구</strong></td>
+                    <td>월간 PC/모바일 검색수 · 연관 키워드 · 경쟁도</td>
+                    <td>최근 한 달 검색 규모와 광고 경쟁 지표</td>
+                    <td>실제 검색 규모 · 확장 키워드 · 시장 진입 경쟁 정도 확인</td>
+                  </tr>
+                  <tr>
+                    <td><strong>공급처 통합검색</strong></td>
+                    <td>공급가 · 배송비 · 재고 · MOQ · 후보 수</td>
+                    <td>현재 연결된 도매 공급처의 실시간/최근 조회 결과</td>
+                    <td>팔 수 있는 상품인지, 원가·재고·공급 안정성이 있는지 검증</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
           <section className="panel sourcingScorePanel">
             <div className="panelHead">
               <div>
@@ -175,6 +216,7 @@ export default async function SourcingPage({
               <div><span>최근 관심도</span><strong>{data.score.trend_score.toFixed(1)}</strong></div>
               <div><span>상승 추세</span><strong>{data.score.momentum_score.toFixed(1)}</strong></div>
               <div><span>공급 가능성</span><strong>{data.score.supply_score.toFixed(1)}</strong></div>
+              <div><span>광고 경쟁도</span><strong>{data.score.competition_score.toFixed(1)}</strong></div>
             </div>
             <p className="muted">{data.score.method}</p>
           </section>
