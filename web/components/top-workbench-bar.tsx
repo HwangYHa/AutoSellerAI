@@ -69,8 +69,28 @@ export function TopWorkbenchBar() {
         </form>
 
         <div className="quickActionBar">
-          <Link className="quickButton quickRegister" href="/sourcing">◆ 퀵등록</Link>
-          <Link className="quickButton quickCollect" href="/flow">⚡ 퀵수집</Link>
+          <details className="quickPopover">
+            <summary className="quickButton quickRegister">◆ 퀵등록</summary>
+            <div className="quickPopoverPanel">
+              <strong>빠른 상품 등록</strong>
+              <p>상품을 소싱하고 통합 상품으로 가져온 뒤 판매채널 등록 흐름으로 이어갑니다.</p>
+              <Link href="/sourcing">① 상품 소싱</Link>
+              <Link href="/products">② 통합 상품</Link>
+              <Link href="/products/mapping">③ 공급처 매핑</Link>
+              <Link href="/image-studio">④ 이미지 준비</Link>
+            </div>
+          </details>
+          <details className="quickPopover quickPopoverRight">
+            <summary className="quickButton quickCollect">⚡ 퀵수집</summary>
+            <div className="quickPopoverPanel">
+              <strong>안전한 데이터 수집</strong>
+              <p>외부 mutation 없이 주문·상품·정산 데이터를 안전 작업 큐로 수집합니다.</p>
+              <Link href="/flow">① 원큐 운영</Link>
+              <Link href="/orders">② 주문 현황</Link>
+              <Link href="/automation">③ 스케줄러 설정</Link>
+              <Link href="/operations">④ 작업 로그</Link>
+            </div>
+          </details>
           <Link className="quickSettings" href="/settings" title="환경설정">⚙</Link>
         </div>
       </div>
