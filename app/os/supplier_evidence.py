@@ -59,6 +59,29 @@ def _ownerclan_stock_evidence(raw: dict[str, Any]) -> tuple[int | None, bool]:
     return sum(quantities), True
 
 
+def _ownerclan_option_identity(raw: dict[str, Any]) -> tuple[bool, list[dict[str, Any]]]:
+    options = raw.get("options")
+    if not isinstance(options, list) or not options:
+        return True, []
+    rows = [row for row in options if isinstance(row, dict)]
+    verified = len(rows) == len(options) and all(
+        bool(str(row.get("key") or "").strip()) for row in rows
+    )
+    return verified, rows
+
+
+def _option_values(option: dict[str, Any]) -> dict[str, str]:
+    values: dict[str, str] = {}
+    for attr in option.get("optionAttributes") or []:
+        if not isinstance(attr, dict):
+            continue
+        name = str(attr.get("name") or "옵션").strip()
+        value = str(attr.get("value") or "").strip()
+        if value:
+            values[name] = value
+    return values
+
+
 def candidate_evidence(product: NormalizedProduct) -> dict[str, Any]:
     raw = product.raw_data if isinstance(product.raw_data, dict) else {}
     supplier = str(product.supplier_id or "").strip().lower()
@@ -74,6 +97,8 @@ def candidate_evidence(product: NormalizedProduct) -> dict[str, Any]:
         "moq_known": False,
         "moq": None,
         "variant_identity_verified": not bool(product.options),
+        "online_sale_allowed_known": False,
+        "online_sale_allowed": None,
     }
 
     if supplier == "ownerclan":
@@ -86,16 +111,22 @@ def candidate_evidence(product: NormalizedProduct) -> dict[str, Any]:
             "delivery_fee",
         )
         moq_value = _int_if_present(raw, "moq", "minimumQty", "minOrderQty")
+        variant_identity_verified, _ = _ownerclan_option_identity(raw)
+        online_value = raw.get("openmarketSellable")
+        online_known = isinstance(online_value, bool)
         evidence.update({
             "stock_known": stock_known,
             "stock_qty": stock_value,
             "shipping_fee_known": shipping_value is not None and shipping_value >= 0,
             "shipping_fee_krw": shipping_value if shipping_value is not None and shipping_value >= 0 else None,
+            # boxQuantity is deliberately not interpreted as MOQ. The official
+            # API exposes the field, but its semantics are not documented as a
+            # minimum-order constraint.
             "moq_known": moq_value is not None and moq_value >= 1,
             "moq": moq_value if moq_value is not None and moq_value >= 1 else None,
-            # Current OwnerClan item query exposes option attributes but no stable
-            # option identifier that can safely key an orderable variant.
-            "variant_identity_verified": not bool(product.options),
+            "variant_identity_verified": variant_identity_verified,
+            "online_sale_allowed_known": online_known,
+            "online_sale_allowed": bool(online_value) if online_known else None,
         })
     elif supplier == "onchannel":
         # The current authenticated scraper can prove the displayed supply price.
@@ -117,7 +148,55 @@ def catalog_item_from_candidate(product: NormalizedProduct) -> SupplierCatalogIt
     evidence = candidate_evidence(product)
     variants: tuple[SupplierCatalogVariant, ...] = ()
 
-    if product.options:
+    raw = product.raw_data if isinstance(product.raw_data, dict) else {}
+    if str(product.supplier_id or "").strip().lower() == "ownerclan":
+        identity_verified, option_rows = _ownerclan_option_identity(raw)
+        if option_rows and identity_verified:
+            built: list[SupplierCatalogVariant] = []
+            for option in option_rows:
+                option_id = str(option.get("key") or "").strip()
+                option_values = _option_values(option)
+                try:
+                    price = int(Decimal(str(option.get("price"))).quantize(
+                        Decimal("1"), rounding=ROUND_HALF_UP
+                    ))
+                except (TypeError, ValueError, ArithmeticError):
+                    price = 0
+                try:
+                    stock = int(option.get("quantity"))
+                except (TypeError, ValueError):
+                    stock = -1
+                built.append(SupplierCatalogVariant(
+                    supplier_variant_id=option_id,
+                    option_key=f"ownerclan:{option_id}",
+                    option_values=option_values,
+                    supply_price_krw=price if price > 0 else None,
+                    stock_qty=stock if stock >= 0 else None,
+                    status="active",
+                    raw=option,
+                ))
+            variants = tuple(built)
+        elif product.options:
+            variants = (
+                SupplierCatalogVariant(
+                    supplier_variant_id="",
+                    option_key="__unverified__",
+                    option_values={},
+                    supply_price_krw=(
+                        int(evidence["supply_price_krw"])
+                        if evidence["price_known"] and evidence["supply_price_krw"] is not None
+                        else None
+                    ),
+                    stock_qty=(
+                        int(evidence["stock_qty"])
+                        if evidence["stock_known"] and evidence["stock_qty"] is not None
+                        else None
+                    ),
+                    status="active",
+                    raw={"option_groups": product.options},
+                ),
+            )
+    elif product.options:
         variants = (
             SupplierCatalogVariant(
                 supplier_variant_id="",
@@ -170,7 +249,11 @@ def catalog_item_from_candidate(product: NormalizedProduct) -> SupplierCatalogIt
             else None
         ),
         lead_time_days=None,
-        online_sale_allowed=None,
+        online_sale_allowed=(
+            bool(evidence["online_sale_allowed"])
+            if evidence["online_sale_allowed_known"]
+            else None
+        ),
         authenticity_evidence_available=None,
         verification_source=f"{product.supplier_id}:live-detail",
         verification_note=(
