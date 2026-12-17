@@ -162,6 +162,61 @@ def test_order_mapping_auto_links_only_unambiguous_verified_graph():
             assessment = mapping_assessment(item, offer_verification=verification)
             assert assessment["mapping_score"] == 100
             assert assessment["mapping_ready"] is True
+
+            # Once an order item has a supplier mapping, reconciliation must not
+            # silently switch it even if another verified offer becomes active.
+            original_offer = db.get(OSSupplierOffer, ids["offer"])
+            assert original_offer is not None
+            original_offer.stock_qty = 0
+            second_supplier = OSSupplier(
+                code=f"map-supplier-2-{token}",
+                name="mapping supplier 2",
+                enabled=True,
+            )
+            db.add(second_supplier)
+            db.flush()
+            second_offer = OSSupplierOffer(
+                supplier_id=int(second_supplier.id),
+                product_id=ids["product"],
+                variant_id=ids["variant"],
+                supplier_product_id=f"SP2-{token}",
+                supplier_variant_id="v1",
+                supply_price_krw=9000,
+                shipping_fee_krw=2500,
+                stock_qty=20,
+                moq=1,
+                status="active",
+                last_synced_at=datetime.utcnow(),
+            )
+            db.add(second_offer)
+            db.flush()
+            second_verification = OSOfferVerification(
+                offer_id=int(second_offer.id),
+                price_known=True,
+                shipping_fee_known=True,
+                stock_known=True,
+                moq_known=True,
+                variant_identity_verified=True,
+                online_sale_allowed=True,
+                authenticity_evidence_available=True,
+                verification_status="verified",
+                verification_source="pytest",
+                verified_at=datetime.utcnow(),
+            )
+            db.add(second_verification)
+            listing_variant = db.get(OSListingVariant, ids["listing_variant"])
+            assert listing_variant is not None
+            listing_variant.active_supplier_offer_id = int(second_offer.id)
+            db.commit()
+            ids["supplier2"] = int(second_supplier.id)
+            ids["offer2"] = int(second_offer.id)
+            ids["verification2"] = int(second_verification.id)
+
+        reconcile_order_item_mappings(tenant_id=1, limit=1000)
+        with get_db() as db:
+            item = db.get(OSSalesOrderItem, ids["item"])
+            assert item is not None
+            assert item.supplier_offer_id == ids["offer"]
     finally:
         with get_db() as db:
             item = db.get(OSSalesOrderItem, ids["item"])
@@ -176,6 +231,14 @@ def test_order_mapping_auto_links_only_unambiguous_verified_graph():
             listing = db.get(OSListing, ids["listing"])
             if listing:
                 db.delete(listing)
+            if ids.get("verification2"):
+                verification2 = db.get(OSOfferVerification, ids["verification2"])
+                if verification2:
+                    db.delete(verification2)
+            if ids.get("offer2"):
+                offer2 = db.get(OSSupplierOffer, ids["offer2"])
+                if offer2:
+                    db.delete(offer2)
             verification = db.get(OSOfferVerification, ids["verification"])
             if verification:
                 db.delete(verification)
@@ -188,6 +251,10 @@ def test_order_mapping_auto_links_only_unambiguous_verified_graph():
             product = db.get(OSProduct, ids["product"])
             if product:
                 db.delete(product)
+            if ids.get("supplier2"):
+                supplier2 = db.get(OSSupplier, ids["supplier2"])
+                if supplier2:
+                    db.delete(supplier2)
             supplier = db.get(OSSupplier, ids["supplier"])
             if supplier:
                 db.delete(supplier)
