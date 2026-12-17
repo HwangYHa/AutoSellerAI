@@ -13,9 +13,14 @@ def test_mercantos_brand_is_consistent_in_primary_ui():
     ]
     combined = "\n".join(Path(path).read_text(encoding="utf-8") for path in paths)
 
-    assert "MercantOS" in combined
-    assert "MercantOS — AI Commerce Operations" in Path("web/app/layout.tsx").read_text(encoding="utf-8")
-    assert "<strong>MercantOS</strong>" in Path("web/components/sidebar.tsx").read_text(encoding="utf-8")
+    brand = Path("web/lib/brand.ts").read_text(encoding="utf-8")
+    layout = Path("web/app/layout.tsx").read_text(encoding="utf-8")
+    sidebar = Path("web/components/sidebar.tsx").read_text(encoding="utf-8")
+
+    assert 'PRODUCT_NAME = "MercantOS"' in brand
+    assert 'PRODUCT_TAGLINE = "AI Commerce Operations"' in brand
+    assert "PRODUCT_TITLE" in layout
+    assert "PRODUCT_NAME" in sidebar
     assert "AutoSellerAI Commerce OS" not in combined
 
 
