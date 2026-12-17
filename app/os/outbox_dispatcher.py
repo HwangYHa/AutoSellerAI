@@ -14,6 +14,7 @@ from typing import Any
 
 from app.db import get_db
 from app.os.commands import command_route
+from app.os.time_utils import utcnow
 from app.os.outbox import claim_outbox_events, mark_outbox_failed, mark_outbox_succeeded
 from app.os.saas_models import OSOutboxEvent
 from app.os.schema import ensure_os_schema
@@ -36,7 +37,7 @@ def _loads(value: str) -> dict[str, Any]:
 
 def recover_stale_claims(*, now: datetime | None = None) -> int:
     """Return abandoned processing claims to retry state."""
-    current = now or datetime.utcnow()
+    current = now or utcnow()
     cutoff = current - timedelta(seconds=STALE_PROCESSING_SECONDS)
     with get_db() as db:
         rows = (
