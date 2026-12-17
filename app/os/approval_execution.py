@@ -16,6 +16,7 @@ _ACTION_EVENT = {
     "marketplace.tracking.register": "marketplace.tracking.register",
     "marketplace.publish": "marketplace.listing.publish",
     "supplier.order": "supplier.order.create",
+    "supplier.offer.switch": "supplier.offer.switch",
 }
 
 
