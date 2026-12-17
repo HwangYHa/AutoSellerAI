@@ -8,13 +8,14 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import Any, Callable
 
 from app.db import get_db
 from app.os.models import OSAuditEvent, OSApprovalRequest, OSOperationExecution
 from app.os.saas_models import DEFAULT_TENANT_ID
 from app.os.schema import ensure_os_schema
+from app.os.time_utils import ensure_utc, utcnow
 from app.os.state import APPROVAL_STATES
 
 
@@ -47,7 +48,7 @@ def request_approval(
     ensure_os_schema()
     entity_id_s = str(entity_id)
     digest = payload_hash(payload)
-    now = datetime.utcnow()
+    now = utcnow()
     with get_db() as db:
         existing = (
             db.query(OSApprovalRequest)
@@ -62,7 +63,7 @@ def request_approval(
             .order_by(OSApprovalRequest.id.desc())
             .first()
         )
-        if existing and (not existing.expires_at or existing.expires_at > now):
+        if existing and (not existing.expires_at or ensure_utc(existing.expires_at) > now):
             return {"ok": True, "approval_id": existing.id, "status": existing.status, "reused": True}
 
         row = OSApprovalRequest(
@@ -106,7 +107,7 @@ def decide_approval(
     tenant_id: int | None = None,
 ) -> dict[str, Any]:
     ensure_os_schema()
-    now = datetime.utcnow()
+    now = utcnow()
     with get_db() as db:
         query = db.query(OSApprovalRequest).filter_by(id=int(approval_id))
         if tenant_id is not None:
@@ -116,7 +117,7 @@ def decide_approval(
             return {"ok": False, "error": "승인 요청을 찾을 수 없습니다."}
         if row.status != "pending":
             return {"ok": False, "error": f"이미 처리된 승인 요청입니다: {row.status}"}
-        if row.expires_at and row.expires_at <= now:
+        if row.expires_at and ensure_utc(row.expires_at) <= now:
             APPROVAL_STATES.require(row.status, "expired")
             row.status = "expired"
             row.decided_at = now
@@ -157,7 +158,7 @@ def get_pending_approvals(
     tenant_id: int | None = None,
 ) -> list[dict[str, Any]]:
     ensure_os_schema()
-    now = datetime.utcnow()
+    now = utcnow()
     with get_db() as db:
         # expire stale approvals before returning the work queue
         stale_query = db.query(OSApprovalRequest).filter(
@@ -259,7 +260,7 @@ def execute_idempotent(
                 }
             if approval.payload_hash != payload_hash(payload):
                 return {"ok": False, "error": "승인한 내용과 실행할 내용이 다릅니다."}
-            if approval.expires_at and approval.expires_at <= datetime.utcnow():
+            if approval.expires_at and ensure_utc(approval.expires_at) <= utcnow():
                 return {"ok": False, "error": "승인 유효시간이 만료되었습니다."}
 
         op = OSOperationExecution(
@@ -271,7 +272,7 @@ def execute_idempotent(
             approval_id=approval.id if approval else None,
             status="running",
             request_json=_json(payload),
-            started_at=datetime.utcnow(),
+            started_at=utcnow(),
         )
         db.add(op)
         db.flush()
@@ -287,7 +288,7 @@ def execute_idempotent(
             if op:
                 op.status = "failed"
                 op.error = f"{type(exc).__name__}: {exc}"
-                op.finished_at = datetime.utcnow()
+                op.finished_at = utcnow()
                 db.add(OSAuditEvent(
                     tenant_id=int(tenant_id),
                     actor=actor,
@@ -304,7 +305,7 @@ def execute_idempotent(
         if op:
             op.status = "succeeded"
             op.response_json = response_json
-            op.finished_at = datetime.utcnow()
+            op.finished_at = utcnow()
         if approval_id:
             approval = db.query(OSApprovalRequest).filter_by(
                 id=int(approval_id),
