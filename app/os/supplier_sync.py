@@ -111,6 +111,7 @@ def sync_linked_supplier_offers(
             .join(OSProduct, OSProduct.id == OSSupplierOffer.product_id)
             .filter(
                 OSProduct.tenant_id == int(tenant_id),
+                OSProduct.fulfillment_mode == "dropship",
                 OSSupplier.code.in_(sorted(requested)),
                 OSSupplierOffer.status == "active",
             )
