@@ -355,6 +355,10 @@ export type OrderRow = {
   order_item_ids: number[];
   product_names: string[];
   exception_count: number;
+  mapping_ready_count: number;
+  mapping_exception_count: number;
+  mapping_score_min: number;
+  mapping_score_avg: number;
   shipment_hold_count: number;
   claim_blocked_count: number;
   tracking_wait_count: number;
@@ -914,6 +918,39 @@ export type ApprovalRow = {
 };
 
 
+export type OperationsBriefing = {
+  ok: boolean;
+  tenant_id: number;
+  generated_at: string;
+  status: "healthy" | "attention" | "critical";
+  critical_count: number;
+  warning_count: number;
+  attention_category_count: number;
+  cards: Array<{
+    code: string;
+    severity: "ok" | "warning" | "critical";
+    count: number;
+    title: string;
+    message: string;
+    href: string;
+  }>;
+  attention: Array<{
+    code: string;
+    severity: "warning" | "critical";
+    count: number;
+    title: string;
+    message: string;
+    href: string;
+  }>;
+  blocked_actions: Array<{
+    action_type: string;
+    reasons: string[];
+    evidence: Record<string, unknown>;
+  }>;
+  guardrail_policy: Record<string, number>;
+};
+
+
 export type RuntimeHealth = {
   ok: boolean;
   ready: boolean;
@@ -1118,6 +1155,7 @@ export type OrderDetail = {
     product_id: number | null;
     variant_id: number | null;
     listing_id: number | null;
+    listing_variant_id: number | null;
     supplier_offer_id: number | null;
     product_name: string;
     quantity: number;
@@ -1125,6 +1163,9 @@ export type OrderDetail = {
     amount_krw: number;
     status: string;
     exception_code: string;
+    mapping_score: number;
+    mapping_ready: boolean;
+    mapping_issues: string[];
     shipment_hold: boolean;
     hold_reason: string;
     claim_blocked: boolean;
