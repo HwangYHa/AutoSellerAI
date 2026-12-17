@@ -30,6 +30,8 @@ def stage_outbox_event(
     payload: dict[str, Any] | None = None,
     tenant_id: int = DEFAULT_TENANT_ID,
     event_key: str = "",
+    queue_name: str = "",
+    is_dangerous: bool = False,
     available_at: datetime | None = None,
     max_attempts: int = 12,
 ) -> OSOutboxEvent:
@@ -49,6 +51,8 @@ def stage_outbox_event(
         event_type=str(event_type).strip(),
         aggregate_type=str(aggregate_type).strip(),
         aggregate_id=str(aggregate_id),
+        queue_name=str(queue_name or "")[:40],
+        is_dangerous=bool(is_dangerous),
         payload_json=_dumps(payload or {}),
         status="pending",
         attempts=0,
