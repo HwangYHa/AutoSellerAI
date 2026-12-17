@@ -95,6 +95,62 @@ def append_settlement_entry(
     return row
 
 
+
+def sync_settlement_total(
+    db: Session,
+    *,
+    tenant_id: int,
+    order_item_id: int,
+    settlement_line_id: int,
+    entry_type: str,
+    target_amount_krw: int,
+    source_type: str,
+    source_ref: str,
+    fulfillment_id: int | None = None,
+    is_confirmed: bool = False,
+    metadata: dict[str, Any] | None = None,
+    observed_at: datetime | None = None,
+) -> OSSettlementEntry | None:
+    """Append only the delta required to make one entry type equal target truth.
+
+    The current total includes legacy-backfilled entries, so authoritative facts
+    replace legacy snapshots without deleting or mutating accounting history.
+    """
+    current = int(
+        db.query(func.coalesce(func.sum(OSSettlementEntry.amount_krw), 0))
+        .filter(
+            OSSettlementEntry.tenant_id == int(tenant_id),
+            OSSettlementEntry.order_item_id == int(order_item_id),
+            OSSettlementEntry.entry_type == str(entry_type),
+        )
+        .scalar()
+        or 0
+    )
+    target = int(target_amount_krw)
+    delta = target - current
+    if delta == 0:
+        return None
+
+    key = (
+        f"sync:{source_type}:{source_ref}:{entry_type}:"
+        f"{current}:{target}"
+    )
+    return append_settlement_entry(
+        db,
+        tenant_id=tenant_id,
+        order_item_id=order_item_id,
+        settlement_line_id=settlement_line_id,
+        fulfillment_id=fulfillment_id,
+        entry_key=key,
+        entry_type=entry_type,
+        amount_krw=delta,
+        source_type=source_type,
+        source_ref=source_ref,
+        is_confirmed=is_confirmed,
+        metadata=metadata,
+        observed_at=observed_at,
+    )
+
 def recompute_settlement_summary(db: Session, line: OSSettlementLine) -> OSSettlementLine:
     """Recompute a summary exclusively from its append-only ledger entries."""
     rows = db.query(
