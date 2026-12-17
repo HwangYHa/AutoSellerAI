@@ -25,6 +25,7 @@ from app.os.models import OSApprovalRequest, OSFulfillment, OSSalesOrder, OSSale
 from app.os.domain_events import stage_workflow_event
 from app.os.saas_models import OSOutboxEvent
 from app.os.schema import ensure_os_schema
+from app.os.time_utils import utcnow
 from app.os.state import (
     FULFILLMENT_STATES,
     ORDER_ITEM_STATES,
@@ -373,7 +374,7 @@ def finalize_marketplace_tracking_registration(
                 },
             )
             changed = True
-        fulfillment.shipped_at = fulfillment.shipped_at or datetime.utcnow()
+        fulfillment.shipped_at = fulfillment.shipped_at or utcnow()
 
         if item.status in {"approved", "ordered"}:
             transition_to_reachable_status(
