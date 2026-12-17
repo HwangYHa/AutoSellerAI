@@ -65,6 +65,8 @@ def test_sourcing_intelligence_combines_demand_and_supplier_signals(monkeypatch)
     assert result["keyword"] == "캠핑 랜턴"
     assert result["keyword_tool"]["monthly_total"] == 10000
     assert result["score"]["score"] > 0
+    assert result["score"]["competition_score"] == 60.0
+    assert "광고경쟁도" in result["score"]["method"]
     assert result["items"][0]["supplier_id"] == "onchannel"
     assert result["items"][0]["suggested_sale_price"] > 15000
     assert result["items"][0]["sourcing_score"] > 0

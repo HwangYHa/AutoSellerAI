@@ -24,6 +24,7 @@ from app.sqlite_runtime import retry_sqlite_write
 TASK_TIMEOUT_SECONDS: dict[str, int] = {
     "legacy_bridge": 1800,
     "catalog_sync": 3600,
+    "seo_audit": 7200,
     "order_sync": 5400,
     "fulfillment_cycle": 1800,
     "claim_sync": 1800,
@@ -70,6 +71,7 @@ COMMERCE_QUEUE_NAMES = (
 TASK_DEFAULT_QUEUES: dict[str, str] = {
     "legacy_bridge": QUEUE_MARKETPLACE_SYNC,
     "catalog_sync": QUEUE_MARKETPLACE_SYNC,
+    "seo_audit": QUEUE_MARKETPLACE_SYNC,
     "order_sync": QUEUE_ORDER_COLLECT,
     "claim_sync": QUEUE_MARKETPLACE_SYNC,
     "inquiry_sync": QUEUE_MARKETPLACE_SYNC,
@@ -165,6 +167,21 @@ def _task_callable(task_type: str) -> Callable[[dict[str, Any]], Any]:
             result["bridge"] = migrate_legacy_to_os()
             return result
         return sync_catalogs
+
+    if task_type == "seo_audit":
+        def seo_audit(payload: dict[str, Any]) -> Any:
+            from app.os.seo_console import run_seo_audit
+            tenant_id = int(payload.get("tenant_id") or 1)
+            raw_ids = payload.get("os_product_ids")
+            product_ids = [int(x) for x in raw_ids] if isinstance(raw_ids, list) else None
+            platforms = payload.get("platforms") or ["coupang", "smartstore"]
+            return run_seo_audit(
+                tenant_id,
+                os_product_ids=product_ids,
+                platforms=platforms,
+                deep=bool(payload.get("deep", True)),
+            )
+        return seo_audit
 
     if task_type == "order_sync":
         def sync_orders(payload: dict[str, Any]) -> Any:

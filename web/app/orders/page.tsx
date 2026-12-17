@@ -112,6 +112,17 @@ export default async function OrdersPage({
             </div>
 
             <section className="drawerSection">
+              <div className="drawerSectionHead"><h3>연결된 운영 화면</h3><span>주문 #{detail.order.id}</span></div>
+              <div className="linkedWorkspaceGrid">
+                <Link className="ghostButton" href="/fulfillment">발주·배송</Link>
+                <Link className="ghostButton" href={`/settlement?keyword=${encodeURIComponent(detail.order.external_order_id)}`}>정산·실순이익</Link>
+                <Link className="ghostButton" href="/approvals">승인 작업함</Link>
+                <Link className="ghostButton" href="/operations">운영 관제</Link>
+              </div>
+              <small className="muted">같은 주문번호를 기준으로 발주·송장·손익 데이터를 이어서 확인합니다.</small>
+            </section>
+
+            <section className="drawerSection">
               <div className="drawerSectionHead"><h3>주문 품목</h3><span>{detail.items.length}</span></div>
               <div className="drawerList">
                 {detail.items.map((row) => (
@@ -122,7 +133,7 @@ export default async function OrdersPage({
                         <small className="mono">{row.external_item_id}</small>
                       </div>
                       <span className={row.exception_code || row.claim_blocked ? "riskPill" : "statePill"}>
-                        {row.status}
+                        {koStatus(row.status)}
                       </span>
                     </div>
 
@@ -158,6 +169,11 @@ export default async function OrdersPage({
                       </div>
                     ) : null}
 
+                    <div className="rowActionLinks">
+                      {row.product_id ? <Link href={`/products?selected=${row.product_id}`}>상품 보기</Link> : null}
+                      {row.product_id ? <Link href={`/seo?product_id=${row.product_id}`}>SEO 진단</Link> : null}
+                      <Link href={`/settlement?keyword=${encodeURIComponent(row.external_item_id || detail.order.external_order_id)}`}>손익 보기</Link>
+                    </div>
                     {row.hold_reason ? <small className="dangerText">{row.hold_reason}</small> : null}
                   </article>
                 ))}
@@ -174,7 +190,7 @@ export default async function OrdersPage({
                       <small>{row.reason || "사유 없음"} · 원본 상태 {row.raw_status || "—"}</small>
                     </div>
                     <span className={["requested", "approved", "processing"].includes(row.status) ? "riskPill" : "statePill"}>
-                      {row.status}
+                      {koStatus(row.status)}
                     </span>
                   </article>
                 )) : <p className="muted">클레임이 없습니다.</p>}

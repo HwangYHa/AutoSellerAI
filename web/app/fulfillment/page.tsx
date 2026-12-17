@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { PageShell } from "@/components/page-shell";
 import { commerceGet, type FulfillmentBoard } from "@/lib/api";
 import { koStatus } from "@/lib/ko-labels";
@@ -78,7 +79,12 @@ export default async function FulfillmentPage() {
                       />
                     </td>
                     <td>{row.platform}</td>
-                    <td className="mono">{row.external_order_id}</td>
+                    <td>
+                      <Link className="rowLink mono" href={`/orders?selected=${row.order_id}`}>
+                        {row.external_order_id}
+                      </Link>
+                      <small className="cellSub"><Link href={`/settlement?keyword=${encodeURIComponent(row.external_order_id)}`}>정산 보기</Link></small>
+                    </td>
                     <td>
                       <strong>{row.product_name}</strong>
                       <small className="cellSub">수량 {row.quantity} · item #{row.order_item_id}</small>

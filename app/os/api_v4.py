@@ -42,6 +42,7 @@ from app.os.inventory_ops_service import create_inventory_stock_proposals, updat
 from app.os.product_bulk import create_bulk_price_proposals, create_listing_price_proposals
 from app.os.supplier_mapping_read_model import supplier_mapping_board
 from app.os.sourcing_intelligence import import_sourcing_item, provider_status, search_sourcing_intelligence
+from app.os.seo_console import seo_board
 from app.os.growth_console import create_growth_workflow, growth_board, plan_growth_workflow
 from app.orchestration.oneclick import get_process_status, get_next_stage, run_safe_oneclick
 from app.os.supplier_mapping_service import link_supplier_candidate, search_supplier_candidates
@@ -63,7 +64,7 @@ from app.os.read_model_v4 import (
     products,
     transitions,
 )
-from app.os.tasks import COMMERCE_QUEUE_NAMES
+from app.os.tasks import COMMERCE_QUEUE_NAMES, enqueue_task
 
 
 T = TypeVar("T")
@@ -210,6 +211,16 @@ class SourcingImportRequest(BaseModel):
     source_id: str = Field(min_length=1, max_length=220)
     sell_price: float = Field(gt=0)
     ai_enhance: bool = True
+
+
+class SeoAuditRequest(BaseModel):
+    product_ids: list[int] = Field(default_factory=list, max_length=50)
+    platforms: list[str] = Field(default_factory=lambda: ["coupang", "smartstore"])
+    deep: bool = True
+
+
+class SeoCatalogSyncRequest(BaseModel):
+    platforms: list[str] = Field(default_factory=lambda: ["coupang", "smartstore"])
 
 
 class SafeOneclickRequest(BaseModel):
@@ -437,6 +448,62 @@ def post_sourcing_import(
     if result.get("status") == "error":
         raise HTTPException(status_code=422, detail=str(result.get("error") or "상품 가져오기 실패"))
     return result
+
+
+@router.get("/seo")
+def get_seo_board(
+    platform: str = "",
+    product_id: int = Query(default=0, ge=0),
+    limit: int = Query(default=300, ge=1, le=2000),
+    tid: int = Depends(tenant_id),
+) -> dict[str, Any]:
+    return seo_board(
+        tid,
+        platform=platform,
+        os_product_id=product_id or None,
+        limit=limit,
+    )
+
+
+@router.post("/seo/audit")
+def post_seo_audit(
+    body: SeoAuditRequest,
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    platforms = [x for x in body.platforms if x in {"coupang", "smartstore"}]
+    if not platforms:
+        raise HTTPException(status_code=422, detail="진단할 판매채널이 필요합니다.")
+    payload = {
+        "tenant_id": tid,
+        "os_product_ids": body.product_ids,
+        "platforms": platforms,
+        "deep": body.deep,
+    }
+    dedupe = f"seo_audit:{tid}:{','.join(map(str, sorted(body.product_ids)))}:{','.join(sorted(platforms))}:{int(body.deep)}"
+    return enqueue_task(
+        "seo_audit",
+        payload,
+        queue_name="auto",
+        dedupe_key=dedupe,
+    )
+
+
+@router.post("/seo/sync-catalog")
+def post_seo_sync_catalog(
+    body: SeoCatalogSyncRequest,
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    platforms = [x for x in body.platforms if x in {"coupang", "smartstore"}]
+    if not platforms:
+        raise HTTPException(status_code=422, detail="동기화할 판매채널이 필요합니다.")
+    return enqueue_task(
+        "catalog_sync",
+        {"tenant_id": tid, "platforms": platforms},
+        queue_name="auto",
+        dedupe_key=f"catalog_sync:{tid}:{','.join(sorted(platforms))}",
+    )
 
 
 @router.get("/operating-flow")

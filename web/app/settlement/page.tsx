@@ -290,12 +290,23 @@ export default async function SettlementPage({
                 <tr key={row.settlement_line_id}>
                   <td>
                     <strong>{row.platform}</strong>
-                    <small className="cellSub mono">{row.external_order_id}</small>
-                    <small className="cellSub">{row.order_status}</small>
+                    <Link className="rowLink" href={`/orders?selected=${row.order_id}`}>
+                      <small className="cellSub mono">{row.external_order_id}</small>
+                    </Link>
+                    <small className="cellSub">{koStatus(row.order_status)}</small>
                   </td>
                   <td className="productIdentityCell">
-                    <strong>{row.product_name || "상품명 미확인"}</strong>
-                    <small className="cellSub mono">{row.sku || row.external_item_id}</small>
+                    {row.product_id ? (
+                      <Link className="rowLink" href={`/products?selected=${row.product_id}`}>
+                        <strong>{row.product_name || "상품명 미확인"}</strong>
+                        <small className="cellSub mono">{row.sku || row.external_item_id}</small>
+                      </Link>
+                    ) : (
+                      <>
+                        <strong>{row.product_name || "상품명 미확인"}</strong>
+                        <small className="cellSub mono">{row.sku || row.external_item_id}</small>
+                      </>
+                    )}
                     <small className="cellSub">수량 {row.quantity} · {row.supplier_code || "공급처 미확인"}</small>
                   </td>
                   <td>₩{won.format(row.gross_revenue_krw)}</td>

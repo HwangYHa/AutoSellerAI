@@ -24,6 +24,7 @@ const groups: NavGroup[] = [
       { label: "상품 소싱", href: "/sourcing" },
       { label: "통합 상품", href: "/products" },
       { label: "상품 매핑", href: "/products/mapping" },
+      { label: "SEO 최적화", href: "/seo" },
       { label: "가격 관리", href: "/pricing" },
       { label: "재고", href: "/inventory" },
     ],
