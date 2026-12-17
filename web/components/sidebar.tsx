@@ -64,6 +64,7 @@ const groups: NavGroup[] = [
       { label: "운영", href: "/operations" },
       { label: "출시 준비", href: "/release" },
       { label: "계정·권한", href: "/account" },
+      { label: "환경설정", href: "/settings" },
     ],
   },
   { icon: "🧭", label: "원큐 운영", href: "/flow" },
@@ -84,11 +85,11 @@ export function Sidebar() {
 
   return (
     <aside className="sidebar">
-      <div className="brand">
+      <div className="brand compactBrand">
         <span className="brandMark">A</span>
         <div>
           <strong>AutoSellerAI</strong>
-          <small>커머스 운영체제</small>
+          <small>Commerce OS v4</small>
         </div>
       </div>
 
