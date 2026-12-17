@@ -246,10 +246,26 @@ export default async function SupplierMappingDetailPage({
                   <label>
                     <input
                       type="checkbox"
+                      name="online_sale_allowed_known"
+                      defaultChecked={offer.verification.online_sale_allowed_known}
+                    />
+                    온라인 판매조건 확인 완료
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
                       name="online_sale_allowed"
                       defaultChecked={offer.verification.online_sale_allowed}
                     />
-                    온라인 판매 허용 확인
+                    온라인 판매 허용됨
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      name="authenticity_evidence_known"
+                      defaultChecked={offer.verification.authenticity_evidence_known}
+                    />
+                    정품/진위 조건 확인 완료
                   </label>
                   <label>
                     <input
@@ -257,7 +273,7 @@ export default async function SupplierMappingDetailPage({
                       name="authenticity_evidence_available"
                       defaultChecked={offer.verification.authenticity_evidence_available}
                     />
-                    정품/진위 근거 확인
+                    정품/진위 근거 있음
                   </label>
                 </div>
 
@@ -296,6 +312,18 @@ export default async function SupplierMappingDetailPage({
                     {knownBadge(
                       offer.verification.variant_identity_verified,
                       "옵션 식별",
+                    )}
+                    {knownBadge(
+                      offer.verification.online_sale_allowed_known,
+                      offer.verification.online_sale_allowed
+                        ? "온라인 판매 허용"
+                        : "온라인 판매 조건",
+                    )}
+                    {knownBadge(
+                      offer.verification.authenticity_evidence_known,
+                      offer.verification.authenticity_evidence_available
+                        ? "정품 근거 있음"
+                        : "정품 근거 조건",
                     )}
                   </div>
                   <button className="primaryButton" type="submit">
