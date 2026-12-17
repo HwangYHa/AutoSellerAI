@@ -3127,3 +3127,54 @@ tbody tr:hover { background: rgba(70,149,226,.055); }
   .primaryRailItem { min-width: 64px; }
   .secondaryRail { display: none; }
 }
+
+
+.quickPopover {
+  position: relative;
+}
+.quickPopover > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.quickPopover > summary::-webkit-details-marker { display: none; }
+.quickPopover[open] > summary {
+  box-shadow: 0 0 0 1px rgba(255,255,255,.1), 0 6px 18px rgba(0,0,0,.2);
+}
+.quickPopoverPanel {
+  position: absolute;
+  z-index: 120;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 260px;
+  display: grid;
+  gap: 7px;
+  padding: 12px;
+  border: 1px solid #31445a;
+  border-radius: 7px;
+  background: #0b131d;
+  box-shadow: 0 22px 55px rgba(0,0,0,.42);
+}
+.quickPopover:first-child .quickPopoverPanel { right: auto; left: 0; }
+.quickPopoverPanel strong { font-size: 11px; }
+.quickPopoverPanel p {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.5;
+}
+.quickPopoverPanel a {
+  min-height: 29px;
+  display: flex;
+  align-items: center;
+  padding: 0 9px;
+  border: 1px solid #223246;
+  border-radius: 4px;
+  background: #101a27;
+  color: #b7c8da;
+  font-size: 9px;
+}
+.quickPopoverPanel a:hover {
+  border-color: #3f78b8;
+  color: #fff;
+  background: #14253a;
+}
