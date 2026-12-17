@@ -10,7 +10,7 @@ from datetime import datetime
 from typing import Any
 
 from app.db import get_db
-from app.os.models import OSSupplier, OSSupplierOffer
+from app.os.models import OSProduct, OSSupplier, OSSupplierOffer
 from app.os.quality_models import OSOfferVerification
 from app.os.schema import ensure_os_schema
 from app.os.supplier_evidence import SUPPORTED_LIVE_SUPPLIERS, candidate_evidence
@@ -65,11 +65,16 @@ def refresh_supplier_offers(
         rows = (
             db.query(OSSupplierOffer.id, OSSupplier.code)
             .join(OSSupplier, OSSupplier.id == OSSupplierOffer.supplier_id)
+            .join(OSProduct, OSProduct.id == OSSupplierOffer.product_id)
             .filter(
+                OSProduct.tenant_id == int(tenant_id),
                 OSSupplierOffer.status == "active",
                 OSSupplier.code.in_(sorted(selected)),
             )
-            .order_by(OSSupplierOffer.id.asc())
+            .order_by(
+                OSSupplierOffer.last_synced_at.asc().nullsfirst(),
+                OSSupplierOffer.id.asc(),
+            )
             .limit(max_rows)
             .all()
         )
