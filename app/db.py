@@ -622,6 +622,9 @@ def _get_engine():
         kwargs = {"pool_pre_ping": True}
         if url.startswith("sqlite"):
             kwargs["connect_args"] = {"check_same_thread": False, "timeout": 30}
+        elif url.startswith("postgresql"):
+            # Canonical MercantOS timestamps are stored as UTC TIMESTAMPTZ.
+            kwargs["connect_args"] = {"options": "-c timezone=UTC"}
         _engine = create_engine(url, **kwargs)
     return _engine
 
