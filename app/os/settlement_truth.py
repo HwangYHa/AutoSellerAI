@@ -194,6 +194,8 @@ def finalization_blockers(db: Session, line: OSSettlementLine) -> list[str]:
         if offer_id else None
     )
     offer = db.get(OSSupplierOffer, offer_id) if offer_id else None
+    if not verification or str(verification.verification_status or "") != "verified":
+        blockers.append("supplier_verification_not_verified")
     if not verification or not verification.price_known or not offer or offer.supply_price_krw is None:
         blockers.append("supply_cost_unconfirmed")
     if not verification or not verification.shipping_fee_known or not offer or offer.shipping_fee_krw is None:
