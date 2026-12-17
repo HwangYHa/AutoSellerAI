@@ -13,7 +13,10 @@ from app.db import get_db
 from app.os.models import OSProduct, OSSupplier, OSSupplierOffer
 from app.os.quality_models import OSOfferVerification
 from app.os.schema import ensure_os_schema
-from app.os.supplier_evidence import SUPPORTED_LIVE_SUPPLIERS, candidate_evidence
+from app.os.supplier_evidence import (
+    SUPPORTED_LIVE_SUPPLIERS,
+    commercial_evidence_for_offer,
+)
 from app.suppliers.registry import get_adapter
 
 
@@ -63,7 +66,11 @@ def refresh_supplier_offers(
 
     with get_db() as db:
         rows = (
-            db.query(OSSupplierOffer.id, OSSupplier.code)
+            db.query(
+                OSSupplierOffer.id,
+                OSSupplier.code,
+                OSSupplierOffer.supplier_product_id,
+            )
             .join(OSSupplier, OSSupplier.id == OSSupplierOffer.supplier_id)
             .join(OSProduct, OSProduct.id == OSSupplierOffer.product_id)
             .filter(
@@ -94,7 +101,25 @@ def refresh_supplier_offers(
     }
 
     product_cache: dict[tuple[str, str], Any] = {}
-    for offer_id, supplier_code in rows:
+
+    # OwnerClan officially supports itemsByKeys batch lookup. Preload mapped
+    # products once per cycle to avoid one HTTP request per offer.
+    owner_keys = list(dict.fromkeys(
+        str(product_key or "").strip()
+        for _, supplier_code, product_key in rows
+        if str(supplier_code or "").strip().lower() == "ownerclan"
+        and str(product_key or "").strip()
+    ))
+    if owner_keys:
+        adapter = get_adapter("ownerclan")
+        if adapter and adapter.is_available() and hasattr(adapter, "get_products_by_ids"):
+            bulk = adapter.get_products_by_ids(owner_keys)
+            if isinstance(bulk, dict):
+                for key, product in bulk.items():
+                    product_cache[("ownerclan", str(key))] = product
+                stats["remote_products"] += len(bulk)
+
+    for offer_id, supplier_code, row_product_key in rows:
         try:
             with get_db() as db:
                 offer = db.get(OSSupplierOffer, int(offer_id))
@@ -102,8 +127,12 @@ def refresh_supplier_offers(
                 if offer is None or supplier is None:
                     continue
                 code = str(supplier.code or supplier_code or "").strip().lower()
-                product_key = str(offer.supplier_product_id or "").strip()
-                variant_specific = bool(offer.variant_id or str(offer.supplier_variant_id or "").strip())
+                product_key = str(offer.supplier_product_id or row_product_key or "").strip()
+                supplier_variant_id = str(offer.supplier_variant_id or "").strip()
+                variant_specific = bool(
+                    supplier_variant_id
+                    and supplier_variant_id != "__default__"
+                )
                 old = {
                     "supply_price_krw": offer.supply_price_krw,
                     "shipping_fee_krw": offer.shipping_fee_krw,
@@ -135,7 +164,10 @@ def refresh_supplier_offers(
                 })
                 continue
 
-            evidence = candidate_evidence(normalized)
+            evidence = commercial_evidence_for_offer(
+                normalized,
+                supplier_variant_id=supplier_variant_id,
+            )
             has_unstable_options = bool(normalized.options) and not bool(
                 evidence["variant_identity_verified"]
             )
@@ -157,6 +189,25 @@ def refresh_supplier_offers(
                     # No current adapter provides a stable option identifier for
                     # these option groups, so automatic ordering must remain gated.
                     verification.variant_identity_verified = False
+                if variant_specific and not bool(evidence.get("variant_match_found")):
+                    verification.variant_identity_verified = False
+                    verification.verification_status = "needs_review"
+                    verification.verification_source = f"{code}:auto-refresh"
+                    verification.note = (
+                        "Supplier variant key was not present in the current live "
+                        "response; variant-specific price/stock were not mutated."
+                    )
+                    offer.last_synced_at = datetime.utcnow()
+                    offer.raw_json = _json(normalized.raw_data)
+                    db.commit()
+                    stats["variant_blocked"] += 1
+                    stats["details"].append({
+                        "offer_id": int(offer.id),
+                        "supplier": code,
+                        "status": "variant_key_missing",
+                    })
+                    continue
+
                 if has_unstable_options and variant_specific:
                     verification.verification_status = "needs_review"
                     verification.verification_source = f"{code}:auto-refresh"
@@ -205,6 +256,11 @@ def refresh_supplier_offers(
 
                 if evidence["variant_identity_verified"]:
                     verification.variant_identity_verified = True
+
+                if evidence.get("online_sale_allowed_known"):
+                    verification.online_sale_allowed = bool(
+                        evidence.get("online_sale_allowed")
+                    )
 
                 verification.verification_status = _recompute_status(verification)
                 verification.verification_source = f"{code}:auto-refresh"
