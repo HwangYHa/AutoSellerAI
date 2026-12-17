@@ -17,6 +17,7 @@ from app.os.models import OSProduct, OSProductVariant, OSSupplier, OSSupplierOff
 from app.os.quality_models import OSOfferVerification
 from app.os.schema import ensure_os_schema
 from app.os.state import OFFER_VERIFICATION_STATES, transition_to_reachable_status
+from app.os.time_utils import utcnow
 
 
 def _json(value: Any) -> str:
@@ -183,7 +184,7 @@ def _upsert_offer_verification(
             metadata={"offer_id": int(offer.id)},
             status_attr="verification_status",
         )
-    row.verified_at = datetime.now(timezone.utc) if target == "verified" else None
+    row.verified_at = utcnow() if target == "verified" else None
     return row
 
 
@@ -283,7 +284,7 @@ def ingest_supplier_catalog_item(
             offer.lead_time_days = max(0, int(item.lead_time_days or 0))
             offer.status = variant.status or "active"
             offer.raw_json = _json({"item": item.raw, "variant": variant.raw})
-            offer.last_synced_at = datetime.utcnow()
+            offer.last_synced_at = utcnow()
             offer_ids.append(offer.id)
 
             verification = _upsert_offer_verification(
