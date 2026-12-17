@@ -21,7 +21,7 @@ export default async function ThreadsPage({ searchParams }: { searchParams: Prom
     socialGet<ThreadsSchedule[]>("/api/v1/threads/schedules?limit=100"),
     socialGet<ThreadsAttribution>("/api/v1/attribution?limit=200"),
   ]);
-  const oauth = results[0].status === "fulfilled" ? results[0].value : { connected: false, error: String(results[0].reason || "") };
+  const oauth: ThreadsOauthStatus = results[0].status === "fulfilled" ? results[0].value : { connected: false, error: String(results[0].reason || "") };
   const comments = results[1].status === "fulfilled" ? results[1].value : [];
   const leads = results[2].status === "fulfilled" ? results[2].value : [];
   const schedules = results[3].status === "fulfilled" ? results[3].value : [];
