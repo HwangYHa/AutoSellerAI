@@ -58,8 +58,8 @@ def supplier_offer_verification_board(
                 "supplier_product_id": str(offer.supplier_product_id or ""),
                 "supplier_variant_id": str(offer.supplier_variant_id or ""),
                 "source_url": str(offer.source_url or ""),
-                "supply_price_krw": int(offer.supply_price_krw or 0),
-                "shipping_fee_krw": int(offer.shipping_fee_krw or 0),
+                "supply_price_krw": int(offer.supply_price_krw) if offer.supply_price_krw is not None else None,
+                "shipping_fee_krw": int(offer.shipping_fee_krw) if offer.shipping_fee_krw is not None else None,
                 "stock_qty": int(offer.stock_qty) if offer.stock_qty is not None else None,
                 "moq": int(offer.moq or 1),
                 "lead_time_days": int(offer.lead_time_days or 0),
@@ -198,8 +198,8 @@ def update_supplier_offer_verification(
             db.flush()
 
         before = {
-            "supply_price_krw": int(offer.supply_price_krw or 0),
-            "shipping_fee_krw": int(offer.shipping_fee_krw or 0),
+            "supply_price_krw": int(offer.supply_price_krw) if offer.supply_price_krw is not None else None,
+            "shipping_fee_krw": int(offer.shipping_fee_krw) if offer.shipping_fee_krw is not None else None,
             "stock_qty": int(offer.stock_qty) if offer.stock_qty is not None else None,
             "moq": int(offer.moq or 1),
             "price_known": bool(verification.price_known),
@@ -253,8 +253,8 @@ def update_supplier_offer_verification(
         )
 
         after = {
-            "supply_price_krw": int(offer.supply_price_krw or 0),
-            "shipping_fee_krw": int(offer.shipping_fee_krw or 0),
+            "supply_price_krw": int(offer.supply_price_krw) if offer.supply_price_krw is not None else None,
+            "shipping_fee_krw": int(offer.shipping_fee_krw) if offer.shipping_fee_krw is not None else None,
             "stock_qty": int(offer.stock_qty) if offer.stock_qty is not None else None,
             "moq": int(offer.moq or 1),
             "price_known": bool(verification.price_known),
