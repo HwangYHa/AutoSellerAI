@@ -31,7 +31,9 @@ def _recompute_status(row: OSOfferVerification) -> str:
         row.stock_known,
         row.moq_known,
         row.variant_identity_verified,
+        row.online_sale_allowed_known,
         row.online_sale_allowed,
+        row.authenticity_evidence_known,
         row.authenticity_evidence_available,
     )):
         return "verified"
@@ -258,6 +260,7 @@ def refresh_supplier_offers(
                     verification.variant_identity_verified = True
 
                 if evidence.get("online_sale_allowed_known"):
+                    verification.online_sale_allowed_known = True
                     verification.online_sale_allowed = bool(
                         evidence.get("online_sale_allowed")
                     )
@@ -268,8 +271,11 @@ def refresh_supplier_offers(
                     "Periodic supplier refresh. Only facts proven by the current "
                     "raw response were updated; missing fields preserved prior truth."
                 )
-                if verification.verification_status == "verified":
-                    verification.verified_at = datetime.utcnow()
+                verification.verified_at = (
+                    datetime.utcnow()
+                    if verification.verification_status == "verified"
+                    else None
+                )
 
                 offer.source_url = str(normalized.raw_url or offer.source_url or "")
                 offer.raw_json = _json(normalized.raw_data)
