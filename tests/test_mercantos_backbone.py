@@ -32,7 +32,7 @@ def test_sqlalchemy_naming_convention_is_deterministic():
     assert convention["ix"] == "ix_%(column_0_label)s"
     assert convention["uq"] == "uq_%(table_name)s_%(column_0_name)s"
     assert convention["ck"] == "ck_%(table_name)s_%(constraint_name)s"
-    assert convention["fk"] == "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s"
+    assert convention["fk"] == "fk_%(table_name)s_%(column_0_name)s"
     assert convention["pk"] == "pk_%(table_name)s"
 
 
@@ -252,3 +252,19 @@ def test_learning_uses_only_confirmed_finalized_profit():
                 if row:
                     db.delete(row)
                 db.commit()
+
+
+
+def test_explicit_backbone_migration_identifiers_fit_postgresql_limit():
+    from pathlib import Path
+    import re
+
+    text = Path(
+        "migrations/versions/20261217_0014_mercantos_backbone_expand.py"
+    ).read_text(encoding="utf-8")
+    names = re.findall(r'"((?:fk|ix|ck|uq|pk)_[A-Za-z0-9_]+)"', text)
+    assert names
+    assert max(map(len, names)) <= 63, sorted(
+        ((len(name), name) for name in names),
+        reverse=True,
+    )[:10]
