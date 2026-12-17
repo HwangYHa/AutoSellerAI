@@ -1,6 +1,15 @@
+import Link from "next/link";
 import { PageShell } from "@/components/page-shell";
 import { commerceGet, type IntegrationBoard } from "@/lib/api";
 import { koCapability, koStatus } from "@/lib/ko-labels";
+
+function hasCap(capabilities: string[], ...candidates: string[]) {
+  return candidates.some((name) => capabilities.includes(name));
+}
+
+function CapabilityMark({ ok }: { ok: boolean }) {
+  return <span className={ok ? "capabilityCell capabilityYes" : "capabilityCell capabilityNo"}>{ok ? "✓" : "—"}</span>;
+}
 
 export default async function IntegrationsPage() {
   const data = await commerceGet<IntegrationBoard>("/integrations");
@@ -10,6 +19,18 @@ export default async function IntegrationsPage() {
       title="연동"
       description="판매채널과 공급처 계정을 표준 어댑터로 연결하고, 자격증명 원문을 노출하지 않은 채 연동 상태를 관리합니다."
     >
+      <section className="integrationToolbar panel">
+        <div>
+          <strong>쇼핑몰 계정 관리</strong>
+          <span>판매채널 계정과 지원 기능을 한 화면에서 확인합니다.</span>
+        </div>
+        <div className="rowActionLinks">
+          <Link href="/settings">환경설정</Link>
+          <Link href="/onboarding">연동 가이드</Link>
+          <Link href="/flow">전체 수집</Link>
+        </div>
+      </section>
+
       <section className="metricGrid">
         <article className="metricCard"><span>판매채널</span><strong>{data.metrics.marketplaces_configured}/{data.metrics.marketplaces}</strong><small>설정 완료</small></article>
         <article className="metricCard"><span>공급처</span><strong>{data.metrics.suppliers_configured}/{data.metrics.suppliers}</strong><small>설정 완료</small></article>
@@ -19,15 +40,19 @@ export default async function IntegrationsPage() {
         <div className="panelHead"><h2>판매채널 어댑터</h2><span className="muted">상품·주문·가격·재고·송장</span></div>
         <div className="tableWrap">
           <table>
-            <thead><tr><th>채널</th><th>계정</th><th>연동 상태</th><th>설정</th><th>지원 기능</th><th>연결 방식</th></tr></thead>
+            <thead><tr><th>채널</th><th>계정</th><th>연동 상태</th><th>상품등록</th><th>상품수정</th><th>주문수집</th><th>가격</th><th>재고</th><th>송장</th><th>연결 방식</th></tr></thead>
             <tbody>
               {data.marketplaces.map((row) => (
                 <tr key={`${row.platform}:${row.account_key}`}>
                   <td><strong>{row.platform}</strong></td>
                   <td>{row.display_name || row.account_key}<small className="cellSub mono">{row.account_key}</small></td>
                   <td><span className={row.configured ? "statePill" : "riskPill"}>{koStatus(row.status)}</span></td>
-                  <td>{row.configured ? "자격증명 확인됨" : "설정 필요"}</td>
-                  <td>{row.capabilities.map(koCapability).join(" · ") || "—"}</td>
+                  <td><CapabilityMark ok={hasCap(row.capabilities, "products", "product", "listing")} /></td>
+                  <td><CapabilityMark ok={hasCap(row.capabilities, "products", "product", "listing")} /></td>
+                  <td><CapabilityMark ok={hasCap(row.capabilities, "orders", "order")} /></td>
+                  <td><CapabilityMark ok={hasCap(row.capabilities, "price", "pricing")} /></td>
+                  <td><CapabilityMark ok={hasCap(row.capabilities, "stock", "inventory")} /></td>
+                  <td><CapabilityMark ok={hasCap(row.capabilities, "tracking", "shipment")} /></td>
                   <td>{row.source === "runtime" ? "런타임" : row.source}</td>
                 </tr>
               ))}
