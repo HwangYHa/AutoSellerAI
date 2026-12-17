@@ -44,7 +44,7 @@ export function TopWorkbenchBar() {
           <Link href="/operations" title="작업 알림">●</Link>
           <Link href="/account" title="계정">♟</Link>
         </div>
-        <span className="topAnnouncement">AutoSellerAI Commerce OS · 개인 전용 무제한 운영</span>
+        <span className="topAnnouncement">MercantOS · AI Commerce Operations · 개인 전용</span>
       </div>
 
       <div className="workbenchTabRow">
