@@ -23,12 +23,12 @@ from app.os.quality_models import OSOfferVerification
 from app.os.schema import ensure_os_schema
 
 
-_FALLBACK_FEE_RATE = {
-    "coupang": 0.105,
-    "smartstore": 0.06,
+_FALLBACK_FEE_BPS = {
+    "coupang": 1050,
+    "smartstore": 600,
 }
-_TARGET_MARGIN_RATE = 0.36
-_MAX_PRICE_INCREASE_RATE = 0.05
+_TARGET_MARGIN_BPS = 3600
+_MAX_PRICE_INCREASE_BPS = 500
 
 
 def fulfillment_board(tenant_id: int, *, limit: int = 300) -> dict[str, Any]:
@@ -249,23 +249,27 @@ def pricing_board(
             cost_verified = offer is not None
             supply_price = int(offer.supply_price_krw or 0) if offer else 0
             supplier_shipping = int(offer.shipping_fee_krw or 0) if offer else 0
-            fee_rate = float(
-                _FALLBACK_FEE_RATE.get(
+            fee_rate_bps = int(
+                _FALLBACK_FEE_BPS.get(
                     str(listing.platform or "").lower(),
-                    0.10,
+                    1000,
                 )
             )
-            fee_amount = int(round(sale_price * fee_rate)) if sale_price > 0 else 0
+            fee_amount = (
+                (sale_price * fee_rate_bps + 5_000) // 10_000
+                if sale_price > 0 else 0
+            )
             contribution = (
                 sale_price - supply_price - supplier_shipping - fee_amount
                 if cost_verified
                 else 0
             )
-            margin_rate = (
-                contribution / sale_price
+            margin_bps = (
+                (contribution * 10_000) // sale_price
                 if cost_verified and sale_price > 0
-                else 0.0
+                else 0
             )
+            margin_rate = margin_bps / 10_000
 
             real_count = int(real_offer_counts.get(pid, 0))
             if not cost_verified:
@@ -283,7 +287,7 @@ def pricing_board(
                 if contribution < 0:
                     risk_code = "NEGATIVE"
                     metrics["negative_margin"] += 1
-                elif margin_rate < _TARGET_MARGIN_RATE:
+                elif margin_bps < _TARGET_MARGIN_BPS:
                     risk_code = "BELOW_TARGET"
                     metrics["below_target"] += 1
                 else:
@@ -293,15 +297,18 @@ def pricing_board(
             uncapped_target_price = 0
             recommended_price = 0
             recommendation_capped = False
-            denominator = 1.0 - fee_rate - _TARGET_MARGIN_RATE
-            if cost_verified and sale_price > 0 and denominator > 0.01:
-                uncapped_target_price = int(
-                    ((supply_price + supplier_shipping) / denominator + 9) // 10 * 10
-                )
+            denominator_bps = 10_000 - fee_rate_bps - _TARGET_MARGIN_BPS
+            if cost_verified and sale_price > 0 and denominator_bps > 100:
+                base_cost = supply_price + supplier_shipping
+                raw_target = (
+                    base_cost * 10_000 + denominator_bps - 1
+                ) // denominator_bps
+                uncapped_target_price = ((raw_target + 9) // 10) * 10
                 if uncapped_target_price > sale_price:
-                    max_safe_price = int(
-                        (sale_price * (1.0 + _MAX_PRICE_INCREASE_RATE)) // 10 * 10
-                    )
+                    max_safe_price = (
+                        sale_price * (10_000 + _MAX_PRICE_INCREASE_BPS)
+                    ) // 10_000
+                    max_safe_price = (max_safe_price // 10) * 10
                     max_safe_price = max(sale_price, max_safe_price)
                     recommended_price = min(uncapped_target_price, max_safe_price)
                     recommendation_capped = recommended_price < uncapped_target_price
@@ -338,7 +345,7 @@ def pricing_board(
                 "verified_cost_offer_count": int(verified_cost_counts.get(pid, 0)),
                 "supply_price_krw": supply_price,
                 "supplier_shipping_krw": supplier_shipping,
-                "estimated_fee_rate": fee_rate,
+                "estimated_fee_rate": fee_rate_bps / 10_000,
                 "estimated_fee_krw": fee_amount,
                 "estimated_contribution_krw": contribution,
                 "estimated_margin_rate": margin_rate,
@@ -383,9 +390,14 @@ def pricing_board(
         return {
             "metrics": metrics,
             "policy": {
-                "target_margin_rate": _TARGET_MARGIN_RATE,
-                "max_price_increase_rate": _MAX_PRICE_INCREASE_RATE,
-                "fallback_fee_rate": dict(_FALLBACK_FEE_RATE),
+                "target_margin_rate": _TARGET_MARGIN_BPS / 10_000,
+                "max_price_increase_rate": _MAX_PRICE_INCREASE_BPS / 10_000,
+                "fallback_fee_rate": {
+                    key: value / 10_000 for key, value in _FALLBACK_FEE_BPS.items()
+                },
+                "target_margin_bps": _TARGET_MARGIN_BPS,
+                "max_price_increase_bps": _MAX_PRICE_INCREASE_BPS,
+                "fallback_fee_bps": dict(_FALLBACK_FEE_BPS),
                 "fee_estimated": True,
                 "supplier_cost_requires_verification": True,
             },
