@@ -18,6 +18,7 @@ from app.os.quality_models import OSOfferVerification
 from app.os.schema import ensure_os_schema
 from app.os.settlement_truth import (
     append_settlement_entry,
+    apply_ad_cost_attribution,
     recompute_settlement_summary,
     sync_settlement_total,
     try_finalize_settlement,
@@ -408,8 +409,14 @@ def test_settlement_finalizes_only_after_explicit_not_run_ad_fact():
         with get_db() as db:
             line = db.get(OSSettlementLine, ids["line_id"])
             assert line is not None
-            line.ad_cost_attribution_status = "not_run"
-            assert try_finalize_settlement(db, line) is True
+            apply_ad_cost_attribution(
+                db,
+                line,
+                status="not_run",
+                ad_cost_krw=0,
+                source_ref=f"pytest:no-ad:{ids['token']}",
+            )
+            assert line.is_finalized is True
             db.commit()
 
         board = settlement_board(1, keyword=ids["sku"], limit=100)
@@ -469,5 +476,29 @@ def test_append_only_delta_reconciliation_is_idempotent():
             recompute_settlement_summary(db, line)
             assert line.gross_revenue_krw == 31000
             db.commit()
+    finally:
+        _cleanup(ids)
+
+
+
+def test_explicit_ad_attribution_updates_ledger_and_profit():
+    ids = _seed_settlement(shipping=0, shipping_known=True, channel_linked=True)
+    try:
+        with get_db() as db:
+            line = db.get(OSSettlementLine, ids["line_id"])
+            assert line is not None
+            initial_profit = int(line.net_profit_krw)
+            apply_ad_cost_attribution(
+                db,
+                line,
+                status="attributed",
+                ad_cost_krw=2500,
+                source_ref=f"pytest:ad-report:{ids['token']}",
+            )
+            db.commit()
+            assert line.ad_cost_krw == 2500
+            assert line.net_profit_krw == initial_profit - 2500
+            assert line.ad_cost_attribution_status == "attributed"
+            assert line.is_finalized is True
     finally:
         _cleanup(ids)
