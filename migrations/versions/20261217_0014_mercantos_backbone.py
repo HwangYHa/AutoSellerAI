@@ -516,7 +516,7 @@ def upgrade() -> None:
         )
         _add_column_if_missing(
             "os_outbox_events",
-            sa.Column("idempotency_key", sa.String(180), nullable=False, server_default=""),
+            sa.Column("idempotency_key", sa.String(180), nullable=True),
         )
         _add_column_if_missing(
             "os_outbox_events",
