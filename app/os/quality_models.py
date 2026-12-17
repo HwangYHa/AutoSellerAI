@@ -37,4 +37,6 @@ class OSOfferVerification(Base):
             self.stock_known,
             self.moq_known,
             self.variant_identity_verified,
+            self.online_sale_allowed,
+            self.authenticity_evidence_available,
         ))
