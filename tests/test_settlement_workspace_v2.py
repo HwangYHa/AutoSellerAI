@@ -88,7 +88,10 @@ def _seed_settlement(
             stock_known=True,
             moq_known=True,
             variant_identity_verified=True,
+            online_sale_allowed_known=True,
+
             online_sale_allowed=True,
+            authenticity_evidence_known=True,
             authenticity_evidence_available=True,
             verification_status=(
                 "verified" if price_known and shipping_known else "needs_review"
