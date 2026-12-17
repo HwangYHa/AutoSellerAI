@@ -343,19 +343,26 @@ def reconcile_channel_settlements() -> dict[str, int]:
                     str(line.status or ""),
                 )
             fulfillment = db.query(OSFulfillment).filter_by(order_item_id=item.id).first()
-            line.gross_revenue_krw = int(ch.gross_revenue_krw or line.gross_revenue_krw or 0)
+            line.gross_revenue_krw = int(ch.gross_revenue_krw or 0)
             line.platform_fee_krw = int(ch.platform_fee_krw or 0)
             if fulfillment:
-                line.supply_cost_krw = int(fulfillment.supply_cost_krw or line.supply_cost_krw or 0)
-                line.shipping_cost_krw = int(fulfillment.shipping_cost_krw or line.shipping_cost_krw or 0)
+                line.fulfillment_id = int(fulfillment.id)
+                if fulfillment.supply_cost_krw is not None:
+                    line.supply_cost_krw = int(fulfillment.supply_cost_krw)
+                if fulfillment.shipping_cost_krw is not None:
+                    line.shipping_cost_krw = int(fulfillment.shipping_cost_krw)
             revenue = int(line.gross_revenue_krw or 0)
             costs = (
                 int(line.supply_cost_krw or 0) + int(line.platform_fee_krw or 0)
                 + int(line.shipping_cost_krw or 0) + int(line.ad_cost_krw or 0)
                 + int(line.return_cost_krw or 0) + int(line.tax_cost_krw or 0)
+                + int(line.other_cost_krw or 0)
             )
             line.net_profit_krw = revenue - costs
-            line.status = "settled" if ch.settlement_date else "provisional"
+            line.settlement_stage = "estimated"
+            line.is_finalized = False
+            line.finalized_at = None
+            line.status = "provisional" if ch.settlement_date else "estimated"
             if ch.settlement_date:
                 try:
                     line.settled_at = datetime.fromisoformat(ch.settlement_date[:10])
