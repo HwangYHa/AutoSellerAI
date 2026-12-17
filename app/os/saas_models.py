@@ -12,7 +12,7 @@ from datetime import datetime
 from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db import Base
+from app.db import Base, UTCDateTime
 
 
 def _utcnow() -> datetime:
@@ -31,8 +31,8 @@ class OSTenant(Base):
     name: Mapped[str] = mapped_column(String(160))
     status: Mapped[str] = mapped_column(String(30), default="active", index=True)
     settings_json: Mapped[str] = mapped_column(Text, default="{}")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, onupdate=_utcnow)
 
 
 class OSUser(Base):
@@ -49,11 +49,11 @@ class OSUser(Base):
     display_name: Mapped[str] = mapped_column(String(120), default="")
     role: Mapped[str] = mapped_column(String(30), default="owner", index=True)
     status: Mapped[str] = mapped_column(String(30), default="active", index=True)
-    last_login_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    last_login_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
     password_hash: Mapped[str] = mapped_column(String(255), default="")
-    password_changed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    password_changed_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, onupdate=_utcnow)
 
     __table_args__ = (
         UniqueConstraint("tenant_id", "email", name="uq_os_users_tenant_email"),
@@ -73,10 +73,10 @@ class OSUserSession(Base):
         index=True,
     )
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
-    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
-    last_seen_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
-    revoked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime(), index=True)
+    last_seen_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
+    revoked_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
 
     __table_args__ = (
         Index("ix_os_user_session_active", "tenant_id", "user_id", "revoked_at", "expires_at"),
@@ -100,9 +100,9 @@ class OSMarketplaceAccount(Base):
     credentials_ref: Mapped[str] = mapped_column(String(240), default="")
     capabilities_json: Mapped[str] = mapped_column(Text, default="[]")
     metadata_json: Mapped[str] = mapped_column(Text, default="{}")
-    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    last_checked_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, onupdate=_utcnow)
 
     __table_args__ = (
         UniqueConstraint(
@@ -133,9 +133,9 @@ class OSSupplierAccount(Base):
     credentials_ref: Mapped[str] = mapped_column(String(240), default="")
     capabilities_json: Mapped[str] = mapped_column(Text, default="[]")
     metadata_json: Mapped[str] = mapped_column(Text, default="{}")
-    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    last_checked_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, onupdate=_utcnow)
 
     __table_args__ = (
         UniqueConstraint(
@@ -161,18 +161,23 @@ class OSOutboxEvent(Base):
     aggregate_type: Mapped[str] = mapped_column(String(80), index=True)
     aggregate_id: Mapped[str] = mapped_column(String(160), index=True)
     payload_json: Mapped[str] = mapped_column(Text, default="{}")
+    queue_name: Mapped[str] = mapped_column(String(80), default="default", index=True)
+    is_dangerous: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(180), nullable=True, index=True)
     status: Mapped[str] = mapped_column(String(30), default="pending", index=True)
     # pending | processing | succeeded | retry | dead
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     max_attempts: Mapped[int] = mapped_column(Integer, default=12)
-    available_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
-    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
-    processed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    available_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, index=True)
+    next_attempt_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True, index=True)
+    processed_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    published_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True, index=True)
     last_error: Mapped[str] = mapped_column(Text, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, onupdate=_utcnow)
 
     __table_args__ = (
+        UniqueConstraint("idempotency_key", name="uq_os_outbox_events_idempotency_key"),
         Index(
             "ix_os_outbox_dispatch",
             "status", "available_at", "next_attempt_at", "id",
@@ -201,7 +206,7 @@ class OSStateTransitionEvent(Base):
     reason: Mapped[str] = mapped_column(String(500), default="")
     actor: Mapped[str] = mapped_column(String(120), default="system", index=True)
     metadata_json: Mapped[str] = mapped_column(Text, default="{}")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, index=True)
 
     __table_args__ = (
         Index(
@@ -224,7 +229,7 @@ class OSFeatureFlag(Base):
     key: Mapped[str] = mapped_column(String(120), index=True)
     enabled: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     value_json: Mapped[str] = mapped_column(Text, default="{}")
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, onupdate=_utcnow)
 
     __table_args__ = (
         UniqueConstraint("tenant_id", "key", name="uq_os_feature_flags_tenant_key"),

@@ -63,6 +63,14 @@ ORDER_ITEM_STATES = StateMachine({
     "cancelled": frozenset(),
 })
 
+OFFER_VERIFICATION_STATES = StateMachine({
+    "unverified": frozenset({"verified", "needs_review"}),
+    "needs_review": frozenset({"verified", "invalidated"}),
+    "verified": frozenset({"stale", "invalidated"}),
+    "stale": frozenset({"verified", "needs_review", "invalidated"}),
+    "invalidated": frozenset(),
+})
+
 FULFILLMENT_STATES = StateMachine({
     "pending_approval": frozenset({"approved", "cancelled"}),
     "approved": frozenset({"ordering", "cancelled"}),
@@ -71,7 +79,7 @@ FULFILLMENT_STATES = StateMachine({
     "shipping": frozenset({"shipped", "failed"}),
     "shipped": frozenset({"completed", "failed"}),
     "completed": frozenset(),
-    "failed": frozenset({"pending_approval", "cancelled"}),
+    "failed": frozenset({"pending_approval", "approved", "cancelled"}),
     "cancelled": frozenset(),
 })
 
@@ -82,6 +90,11 @@ CLAIM_STATES = StateMachine({
     "completed": frozenset(),
     "rejected": frozenset(),
     "cancelled": frozenset(),
+})
+
+SETTLEMENT_STAGES = StateMachine({
+    "estimated": frozenset({"confirmed"}),
+    "confirmed": frozenset(),
 })
 
 APPROVAL_STATES = StateMachine({

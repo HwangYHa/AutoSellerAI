@@ -80,10 +80,14 @@ def _seed_settlement(
             shipping_fee_known=shipping_known,
             stock_known=True,
             moq_known=True,
+            option_id_known=True,
             variant_identity_verified=True,
-            online_sale_allowed=False,
-            authenticity_evidence_available=False,
+            online_sale_allowed=True,
+            authenticity_evidence_available=True,
+            authenticity_verified=True,
+            verification_status="verified" if price_known and shipping_known else "needs_review",
             verification_source="pytest",
+            verified_by="pytest",
             note="",
         )
         db.add(verification)
@@ -124,19 +128,32 @@ def _seed_settlement(
         )
         db.add(fulfillment)
 
-        total_cost = supply + fee + shipping + ad + returns + tax
+        recorded_cost = (
+            (supply if price_known else 0)
+            + (fee if channel_linked else 0)
+            + (shipping if shipping_known else 0)
+            + ad
+            + returns
+            + tax
+        )
+        confirmed = bool(line_status in {"settled", "adjusted"} and channel_linked)
         line = OSSettlementLine(
             tenant_id=1,
             order_item_id=int(item.id),
+            fulfillment_id=int(fulfillment.id),
             platform=platform,
+            settlement_stage="confirmed" if confirmed else "estimated",
             gross_revenue_krw=gross,
-            supply_cost_krw=supply,
-            platform_fee_krw=fee,
-            shipping_cost_krw=shipping,
+            supply_cost_krw=supply if price_known else None,
+            platform_fee_krw=fee if channel_linked else None,
+            shipping_cost_krw=shipping if shipping_known else None,
             ad_cost_krw=ad,
+            ad_cost_attribution_status="attributed" if ad > 0 else "not_run",
             return_cost_krw=returns,
             tax_cost_krw=tax,
-            net_profit_krw=gross - total_cost,
+            other_cost_krw=0,
+            net_profit_krw=gross - recorded_cost,
+            is_finalized=confirmed,
             status=line_status,
         )
         db.add(line)
@@ -225,14 +242,16 @@ def test_settlement_board_marks_verified_zero_shipping_as_core_complete():
         assert row["platform_fee_known"] is True
         assert row["channel_settlement_linked"] is True
         assert row["ad_cost_attributed"] is False
-        assert row["ad_cost_status"] == "ZERO_OR_UNATTRIBUTED"
+        assert row["ad_cost_status"] == "NOT_RUN"
         assert row["risk"] == "OK"
-        assert row["profit_confidence"] == "CORE_COMPLETE"
+        assert row["settlement_stage"] == "confirmed"
+        assert row["is_finalized"] is True
+        assert row["profit_confidence"] == "CONFIRMED"
         assert row["missing_costs"] == []
         assert board["metrics"]["core_complete_lines"] == 1
         assert board["metrics"]["cost_incomplete_lines"] == 0
-        assert board["policy"]["ad_zero_is_ambiguous"] is True
-        assert board["policy"]["final_profit_claimed"] is False
+        assert board["policy"]["ad_zero_is_ambiguous"] is False
+        assert board["policy"]["final_profit_claimed"] is True
     finally:
         _cleanup(ids)
 
@@ -325,6 +344,8 @@ def test_settlement_board_filters_platform_status_and_keyword():
         assert visible["count"] == 1
         assert visible["items"][0]["platform"] == "smartstore"
         assert visible["items"][0]["risk"] == "PROVISIONAL"
+        assert visible["items"][0]["settlement_stage"] == "estimated"
+        assert visible["items"][0]["is_finalized"] is False
         assert hidden["count"] == 0
     finally:
         _cleanup(ids)

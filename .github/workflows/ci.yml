@@ -58,7 +58,7 @@ jobs:
       - name: Upgrade canonical Seller OS schema
         run: alembic upgrade head
       - name: Verify migration head
-        run: alembic current | grep 20261215_0013
+        run: alembic current | grep 20261217_0016
       - name: Verify canonical tables
         run: |
           python - <<'PY'
@@ -70,6 +70,19 @@ jobs:
           assert 'os_tenant_usage_daily' not in names
           tenant_columns = {row['name'] for row in inspect(e).get_columns('os_tenants')}
           assert 'plan_code' not in tenant_columns
+
+          offer_columns = {row['name']: row for row in inspect(e).get_columns('os_supplier_offers')}
+          assert offer_columns['supply_price_krw']['nullable'] is True
+          assert offer_columns['shipping_fee_krw']['nullable'] is True
+
+          verification_columns = {row['name'] for row in inspect(e).get_columns('os_offer_verifications')}
+          assert {'option_id_known','authenticity_verified','verification_status','verified_by'} <= verification_columns
+
+          settlement_columns = {row['name'] for row in inspect(e).get_columns('os_settlement_lines')}
+          assert {'settlement_stage','ad_cost_attribution_status','other_cost_krw','is_finalized','finalized_at','fulfillment_id'} <= settlement_columns
+
+          outbox_columns = {row['name'] for row in inspect(e).get_columns('os_outbox_events')}
+          assert {'queue_name','is_dangerous','idempotency_key','published_at'} <= outbox_columns
           print('migration tables ok:', len(names))
           PY
 
@@ -277,6 +290,18 @@ jobs:
           test "$(docker compose exec -T postgres psql -U autoseller -d autoseller -tAc "SELECT payload FROM legacy_width_fixture WHERE id=1")" = "0123456789ABCDEF"
           test "$(docker compose exec -T postgres psql -U autoseller -d autoseller -tAc "SELECT data_type FROM information_schema.columns WHERE table_name='legacy_width_fixture' AND column_name='payload'")" = "text"
           test "$(docker compose exec -T postgres psql -U autoseller -d autoseller -tAc "SELECT data_type FROM information_schema.columns WHERE table_name='legacy_width_fixture' AND column_name='short_value'")" = "character varying"
+      - name: Verify MercantOS PostgreSQL 17 backbone contract
+        run: |
+          set -e
+          test "$(docker compose exec -T postgres psql -U autoseller -d autoseller -tAc "SELECT version_num FROM alembic_version")" = "20261217_0016"
+          test "$(docker compose exec -T postgres psql -U autoseller -d autoseller -tAc "SELECT data_type FROM information_schema.columns WHERE table_name='os_supplier_offers' AND column_name='supply_price_krw'")" = "bigint"
+          test "$(docker compose exec -T postgres psql -U autoseller -d autoseller -tAc "SELECT data_type FROM information_schema.columns WHERE table_name='os_settlement_lines' AND column_name='net_profit_krw'")" = "bigint"
+          test "$(docker compose exec -T postgres psql -U autoseller -d autoseller -tAc "SELECT is_nullable FROM information_schema.columns WHERE table_name='os_supplier_offers' AND column_name='shipping_fee_krw'")" = "YES"
+          test "$(docker compose exec -T postgres psql -U autoseller -d autoseller -tAc "SELECT data_type FROM information_schema.columns WHERE table_name='os_sales_orders' AND column_name='ordered_at'")" = "timestamp with time zone"
+          test "$(docker compose exec -T postgres psql -U autoseller -d autoseller -tAc "SELECT COUNT(*) FROM pg_constraint WHERE conname='ck_os_settlement_lines_settlement_net_profit_formula'")" = "1"
+          test "$(docker compose exec -T postgres psql -U autoseller -d autoseller -tAc "SELECT COUNT(*) FROM pg_constraint WHERE conname='ck_os_offer_verifications_offer_verification_status_valid'")" = "1"
+          test "$(docker compose exec -T postgres psql -U autoseller -d autoseller -tAc "SELECT COUNT(*) FROM pg_constraint WHERE conname='uq_os_fulfillments_idempotency_key'")" = "1"
+          test "$(docker compose exec -T postgres psql -U autoseller -d autoseller -tAc "SELECT COUNT(*) FROM pg_constraint WHERE conname='uq_os_outbox_events_idempotency_key'")" = "1"
       - name: Verify PostgreSQL order PII encryption at rest
         run: |
           docker compose exec -T seller-api python - <<'PY'

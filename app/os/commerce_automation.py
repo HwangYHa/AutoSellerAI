@@ -33,7 +33,8 @@ from app.os.models import (
     OSSupplierOffer,
 )
 from app.os.schema import ensure_os_schema
-from app.os.state import LISTING_STATES, transition_status
+from app.os.settlement_backbone import calculate_net_profit_krw, settlement_confirmation_blockers
+from app.os.state import LISTING_STATES, SETTLEMENT_STAGES, transition_status
 from app.platforms.commerce_ops_api import (
     answer_coupang_inquiry,
     answer_naver_product_inquiry,
@@ -295,7 +296,14 @@ def _upsert_settlement(row: dict[str, Any]) -> bool:
 def reconcile_channel_settlements() -> dict[str, int]:
     """Promote marketplace settlement facts into the canonical order-item P&L ledger."""
     ensure_os_schema()
-    stats = {"matched": 0, "created": 0, "updated": 0, "unmatched": 0}
+    stats = {
+        "matched": 0,
+        "created": 0,
+        "updated": 0,
+        "unmatched": 0,
+        "confirmed": 0,
+        "finalized_skipped": 0,
+    }
     with get_db() as db:
         channels = db.query(OSChannelSettlement).all()
         for ch in channels:
@@ -330,6 +338,30 @@ def reconcile_channel_settlements() -> dict[str, int]:
                     platform=ch.platform,
                 )
                 db.add(line)
+            elif bool(line.is_finalized) or str(line.settlement_stage or "") == "confirmed":
+                incoming_gross = int(ch.gross_revenue_krw or 0)
+                incoming_fee = int(ch.platform_fee_krw or 0)
+                if (
+                    incoming_gross != int(line.gross_revenue_krw or 0)
+                    or incoming_fee != int(line.platform_fee_krw or 0)
+                ):
+                    stage_workflow_event(
+                        db,
+                        tenant_id=tenant_id,
+                        workflow_event_type="settlement.finalized.conflict",
+                        aggregate_type="order_item",
+                        aggregate_id=int(item.id),
+                        facts={
+                            "settlement_line_id": int(line.id),
+                            "stored_gross_revenue_krw": int(line.gross_revenue_krw or 0),
+                            "incoming_gross_revenue_krw": incoming_gross,
+                            "stored_platform_fee_krw": int(line.platform_fee_krw or 0),
+                            "incoming_platform_fee_krw": incoming_fee,
+                        },
+                    )
+                stats["matched"] += 1
+                stats["finalized_skipped"] += 1
+                continue
             else:
                 before = (
                     int(line.gross_revenue_krw or 0),
@@ -343,24 +375,46 @@ def reconcile_channel_settlements() -> dict[str, int]:
                     str(line.status or ""),
                 )
             fulfillment = db.query(OSFulfillment).filter_by(order_item_id=item.id).first()
-            line.gross_revenue_krw = int(ch.gross_revenue_krw or line.gross_revenue_krw or 0)
+            line.gross_revenue_krw = int(ch.gross_revenue_krw or 0)
             line.platform_fee_krw = int(ch.platform_fee_krw or 0)
             if fulfillment:
-                line.supply_cost_krw = int(fulfillment.supply_cost_krw or line.supply_cost_krw or 0)
-                line.shipping_cost_krw = int(fulfillment.shipping_cost_krw or line.shipping_cost_krw or 0)
+                line.fulfillment_id = int(fulfillment.id)
+                if fulfillment.supply_cost_krw is not None:
+                    line.supply_cost_krw = int(fulfillment.supply_cost_krw)
+                if fulfillment.shipping_cost_krw is not None:
+                    line.shipping_cost_krw = int(fulfillment.shipping_cost_krw)
             revenue = int(line.gross_revenue_krw or 0)
             costs = (
                 int(line.supply_cost_krw or 0) + int(line.platform_fee_krw or 0)
                 + int(line.shipping_cost_krw or 0) + int(line.ad_cost_krw or 0)
                 + int(line.return_cost_krw or 0) + int(line.tax_cost_krw or 0)
+                + int(line.other_cost_krw or 0)
             )
             line.net_profit_krw = revenue - costs
-            line.status = "settled" if ch.settlement_date else "provisional"
+            line.settlement_stage = "estimated"
+            line.is_finalized = False
+            line.finalized_at = None
+            line.status = "provisional" if ch.settlement_date else "estimated"
             if ch.settlement_date:
                 try:
                     line.settled_at = datetime.fromisoformat(ch.settlement_date[:10])
                 except Exception:
                     line.settled_at = line.settled_at or datetime.utcnow()
+
+            db.flush()
+            blockers = settlement_confirmation_blockers(db, line)
+            if not blockers:
+                SETTLEMENT_STAGES.require(
+                    str(line.settlement_stage or "estimated"),
+                    "confirmed",
+                )
+                line.net_profit_krw = calculate_net_profit_krw(line)
+                line.settlement_stage = "confirmed"
+                line.is_finalized = True
+                line.finalized_at = datetime.utcnow()
+                line.status = "settled"
+                line.settled_at = line.settled_at or line.finalized_at
+                stats["confirmed"] += 1
 
             after = (
                 int(line.gross_revenue_krw or 0),

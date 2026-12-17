@@ -74,7 +74,17 @@ def dispatch_once(*, limit: int = CLAIM_LIMIT) -> dict[str, Any]:
             if event is None or event.status != "processing":
                 continue
             try:
-                task_type, queue_name = command_route(event.event_type)
+                task_type, routed_queue = command_route(event.event_type)
+                stored_queue = str(event.queue_name or "default").strip()
+                queue_name = routed_queue if stored_queue in {"", "default"} else stored_queue
+                if queue_name != routed_queue:
+                    raise RuntimeError(
+                        f"OUTBOX_ROUTE_MISMATCH: stored={queue_name} expected={routed_queue}"
+                    )
+                if bool(event.is_dangerous) != (routed_queue == "dangerous"):
+                    raise RuntimeError(
+                        "OUTBOX_DANGER_FLAG_MISMATCH: dangerous metadata does not match command route"
+                    )
                 payload = _loads(event.payload_json)
                 payload["_command_event_type"] = str(event.event_type)
                 payload["_outbox_event_id"] = int(event.id)
@@ -83,7 +93,7 @@ def dispatch_once(*, limit: int = CLAIM_LIMIT) -> dict[str, Any]:
                     task_type,
                     payload,
                     queue_name=queue_name,
-                    dedupe_key=f"outbox:{event.event_key}",
+                    dedupe_key=f"outbox:{event.idempotency_key or event.event_key}",
                 )
                 if not result.get("ok"):
                     raise RuntimeError(result.get("error") or "RQ enqueue failed")
