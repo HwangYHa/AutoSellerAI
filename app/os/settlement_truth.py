@@ -71,11 +71,9 @@ def append_settlement_entry(
         return existing
 
     amount = int(amount_krw)
-    if kind == "sale" and amount < 0:
-        raise ValueError("sale entry amount must be non-negative")
-    if kind in _COST_ENTRY_TYPES and amount > 0:
-        raise ValueError("cost entry amount must be zero or negative")
-
+    # Individual delta entries may reverse a prior fact, so their sign can be
+    # opposite to the category's normal direction. The summary target remains
+    # revenue-positive / cost-negative and is enforced by sync_settlement_total.
     row = OSSettlementEntry(
         tenant_id=int(tenant_id),
         order_item_id=int(order_item_id),
@@ -127,6 +125,10 @@ def sync_settlement_total(
         or 0
     )
     target = int(target_amount_krw)
+    if entry_type == "sale" and target < 0:
+        raise ValueError("sale target must be non-negative")
+    if entry_type in _COST_ENTRY_TYPES and target > 0:
+        raise ValueError("cost target must be zero or negative")
     delta = target - current
     if delta == 0:
         return None
