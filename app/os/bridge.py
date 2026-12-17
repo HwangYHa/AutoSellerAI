@@ -32,6 +32,7 @@ from app.os.models import (
     OSSupplierOffer,
 )
 from app.os.schema import ensure_os_schema
+from app.os.time_utils import ensure_utc, utcnow
 from app.os.state import (
     FULFILLMENT_STATES,
     ORDER_ITEM_STATES,
@@ -160,20 +161,28 @@ def _sync_offers(db, product_map: dict[int, OSProduct], variant_map: dict[int, O
                 supplier_product_id=str(legacy.source_id or ""),
                 supplier_variant_id="",
                 source_url=legacy.source_url or "",
-                supply_price_krw=int(round(float(legacy.supply_price or 0))),
-                shipping_fee_krw=0,
+                supply_price_krw=(
+                    int(round(float(legacy.supply_price)))
+                    if legacy.supply_price is not None and float(legacy.supply_price) > 0
+                    else None
+                ),
+                shipping_fee_krw=None,
                 stock_qty=stock,
                 moq=moq,
                 status="active",
                 raw_json=raw_json,
-                last_synced_at=raw.updated_at if raw else legacy.updated_at,
+                last_synced_at=ensure_utc(raw.updated_at if raw else legacy.updated_at),
             )
             db.add(offer)
             changed += 1
         else:
             offer.product_id = os_product.id
             offer.variant_id = variant.id if variant else None
-            offer.supply_price_krw = int(round(float(legacy.supply_price or 0)))
+            offer.supply_price_krw = (
+                int(round(float(legacy.supply_price)))
+                if legacy.supply_price is not None and float(legacy.supply_price) > 0
+                else None
+            )
             offer.stock_qty = stock
             offer.moq = moq
             offer.raw_json = raw_json
@@ -199,7 +208,7 @@ def _sync_listings(db, product_map: dict[int, OSProduct], variant_map: dict[int,
                 sale_price_krw=int(_loads(product.content_json, {}).get("legacy_sell_price", 0) or 0),
                 title=product.name,
                 error=legacy.error or "",
-                last_synced_at=legacy.created_at,
+                last_synced_at=ensure_utc(legacy.created_at),
             )
             db.add(row)
             db.flush()
@@ -307,7 +316,7 @@ def _sync_orders(db, product_map: dict[int, OSProduct], variant_map: dict[int, O
                 receiver_phone=legacy.receiver_phone or "",
                 shipping_address=legacy.shipping_address or "",
                 shipping_message=legacy.shipping_message or "",
-                ordered_at=legacy.ordered_at,
+                ordered_at=ensure_utc(legacy.ordered_at),
             )
             db.add(order)
             db.flush()
@@ -451,8 +460,8 @@ def _sync_orders(db, product_map: dict[int, OSProduct], variant_map: dict[int, O
                         delivery_company=legacy.delivery_company or "",
                         tracking_number=legacy.tracking_number or "",
                         invoice_registered=bool(legacy.invoice_registered),
-                        ordered_at=legacy.fulfilled_at,
-                        shipped_at=legacy.shipped_at,
+                        ordered_at=ensure_utc(legacy.fulfilled_at),
+                        shipped_at=ensure_utc(legacy.shipped_at),
                     )
                     db.add(fulfillment)
                     db.flush()
@@ -477,7 +486,7 @@ def _sync_orders(db, product_map: dict[int, OSProduct], variant_map: dict[int, O
                     fulfillment.delivery_company = legacy.delivery_company or fulfillment.delivery_company
                     fulfillment.tracking_number = legacy.tracking_number or fulfillment.tracking_number
                     fulfillment.invoice_registered = bool(legacy.invoice_registered)
-                    fulfillment.shipped_at = legacy.shipped_at or fulfillment.shipped_at
+                    fulfillment.shipped_at = ensure_utc(legacy.shipped_at) or fulfillment.shipped_at
                     reconcile_state(
                         fulfillment,
                         FULFILLMENT_STATES,
@@ -566,5 +575,5 @@ def migrate_legacy_to_os() -> dict[str, Any]:
             "new_orders": orders,
             "new_order_items": order_items,
             "new_settlements": settlements,
-            "synced_at": datetime.utcnow().isoformat(),
+            "synced_at": utcnow().isoformat(),
         }
