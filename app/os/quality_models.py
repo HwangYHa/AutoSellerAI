@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, synonym
 
 from app.db import Base
@@ -50,6 +50,13 @@ class OSOfferVerification(Base):
     variant_identity_verified = synonym("option_id_known")
     authenticity_evidence_available = synonym("authenticity_verified")
     note = synonym("notes")
+
+    __table_args__ = (
+        CheckConstraint(
+            "verification_status IN ('unverified','verified','needs_review','stale','invalidated')",
+            name="verification_status_valid",
+        ),
+    )
 
     def commercial_facts_complete(self) -> bool:
         return all(
