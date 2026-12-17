@@ -251,20 +251,19 @@ jobs:
 
       - name: Start services
         run: docker compose up -d
-      - name: Wait for Seller OS, Seller API and Social API
+      - name: Wait for Seller API, Social API and Commerce Web
         run: |
           set -e
           for i in {1..50}; do
-            if curl -fsS http://localhost:8501/_stcore/health >/dev/null \
-              && curl -fsS http://localhost:8001/health >/dev/null \
+            if curl -fsS http://localhost:8001/health >/dev/null \
               && curl -fsS http://localhost:8000/health >/dev/null \
               && curl -fsS http://localhost:3000 >/dev/null; then
-              echo "Seller OS, Seller API, Social API and Commerce Web are healthy"
+              echo "Seller API, Social API and Commerce Web are healthy"
               exit 0
             fi
             sleep 5
           done
-          echo "Services failed to become healthy"
+          echo "Default services failed to become healthy"
           docker compose ps
           docker compose logs --no-color --tail=400
           exit 1
