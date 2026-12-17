@@ -32,8 +32,8 @@ class OSProductMatchRule(Base):
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
     priority: Mapped[int] = mapped_column(Integer, default=100, index=True)
     note: Mapped[str] = mapped_column(String(400), default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, onupdate=_utcnow)
 
     __table_args__ = (UniqueConstraint("platform", "external_item_id", name="uq_os_match_rule_platform_item"),)
 
@@ -68,9 +68,9 @@ class OSOrderClaim(Base):
     raw_status: Mapped[str] = mapped_column(String(100), default="", index=True)
     reason: Mapped[str] = mapped_column(String(500), default="")
     raw_json: Mapped[str] = mapped_column(Text, default="{}")
-    detected_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
-    resolved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    detected_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, index=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True, index=True)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, onupdate=_utcnow)
 
     __table_args__ = (
         UniqueConstraint(
@@ -88,12 +88,12 @@ class OSOrderOpsState(Base):
     order_item_id: Mapped[int] = mapped_column(ForeignKey("os_sales_order_items.id", ondelete="CASCADE"), unique=True, index=True)
     shipment_hold: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     hold_reason: Mapped[str] = mapped_column(String(500), default="")
-    shipment_deadline: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
+    shipment_deadline: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True, index=True)
     delay_notified: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     claim_blocked: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     operator_note: Mapped[str] = mapped_column(Text, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, onupdate=_utcnow)
 
 
 class OSOrderWorkMeta(Base):
@@ -107,9 +107,9 @@ class OSOrderWorkMeta(Base):
     cs_memo: Mapped[str] = mapped_column(Text, default="")
     gift_note: Mapped[str] = mapped_column(String(400), default="")
     checked: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
-    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    last_checked_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, onupdate=_utcnow)
 
 
 class OSInventoryPolicy(Base):
@@ -122,8 +122,8 @@ class OSInventoryPolicy(Base):
     auto_soldout: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
     sellable: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
     note: Mapped[str] = mapped_column(String(500), default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, onupdate=_utcnow)
 
 
 class OSChannelTemplate(Base):
@@ -135,7 +135,7 @@ class OSChannelTemplate(Base):
     category_hint: Mapped[str] = mapped_column(String(240), default="")
     template_json: Mapped[str] = mapped_column(Text, default="{}")
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, onupdate=_utcnow)
 
     __table_args__ = (UniqueConstraint("platform", "name", name="uq_os_channel_template_platform_name"),)
