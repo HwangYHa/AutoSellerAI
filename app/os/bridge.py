@@ -509,17 +509,33 @@ def _sync_financials(db, product_map: dict[int, OSProduct]) -> int:
         if not item:
             continue
         line = db.query(OSSettlementLine).filter_by(order_item_id=item.id).first()
+        gross = int(round(float(legacy.gross_revenue or 0)))
+        supply = int(round(float(legacy.supply_cost or 0)))
+        platform_fee = int(round(float(legacy.platform_fee or 0)))
+        supplier_shipping = int(round(float(legacy.net_shipping_cost or 0)))
+        ad_cost = int(round(float(legacy.ad_cost or 0)))
+        fulfillment = db.query(OSFulfillment).filter_by(order_item_id=item.id).first()
         values = {
-            "gross_revenue_krw": int(round(float(legacy.gross_revenue or 0))),
-            "supply_cost_krw": int(round(float(legacy.supply_cost or 0))),
-            "platform_fee_krw": int(round(float(legacy.platform_fee or 0))),
-            "shipping_cost_krw": int(round(float(legacy.net_shipping_cost or 0))),
-            "ad_cost_krw": int(round(float(legacy.ad_cost or 0))),
+            "fulfillment_id": int(fulfillment.id) if fulfillment else None,
+            "gross_sales_krw": gross if gross > 0 else None,
+            "gross_revenue_krw": gross,
+            "supply_cost_krw": supply if supply > 0 else None,
+            "platform_fee_krw": platform_fee if legacy.settled_at else None,
+            "supplier_shipping_krw": supplier_shipping if supplier_shipping > 0 else None,
+            "shipping_cost_krw": supplier_shipping,
+            "ad_cost_krw": ad_cost,
+            # Legacy rows cannot prove whether a zero means no advertising or
+            # missing attribution. Keep them unattributed until explicit evidence.
+            "ad_cost_attribution_status": "unattributed",
             "return_cost_krw": int(round(float(legacy.return_cost or 0))),
             "tax_cost_krw": int(round(float(legacy.vat_payable or 0))),
-            "net_profit_krw": int(round(float(legacy.net_profit or 0))),
-            "status": "settled" if legacy.settled_at else "provisional",
-            "settled_at": legacy.settled_at,
+            "other_cost_krw": 0,
+            "net_profit_krw": None,
+            "settlement_stage": "estimated",
+            "is_finalized": False,
+            "finalized_at": None,
+            "status": "provisional",
+            "settled_at": None,
         }
         if not line:
             line = OSSettlementLine(order_item_id=item.id, platform=legacy.platform, **values)
