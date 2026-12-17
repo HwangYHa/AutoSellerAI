@@ -17,6 +17,19 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
+    # Alembic's historical PostgreSQL version table was created as VARCHAR(32).
+    # New descriptive revision IDs exceed that width. Widen it before Alembic
+    # records this revision; SQLite does not enforce VARCHAR length.
+    bind = op.get_bind()
+    if bind.dialect.name == "postgresql":
+        op.alter_column(
+            "alembic_version",
+            "version_num",
+            existing_type=sa.String(32),
+            type_=sa.String(128),
+            existing_nullable=False,
+        )
+
     with op.batch_alter_table("os_learning_signals") as batch:
         batch.add_column(sa.Column("supplier_id", sa.Integer(), nullable=True))
         batch.add_column(sa.Column("supplier_offer_id", sa.Integer(), nullable=True))
@@ -60,6 +73,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # Keep alembic_version widened. Shrinking it here would fail while the
+    # current revision identifier itself is longer than 32 characters.
     with op.batch_alter_table("os_learning_signals") as batch:
         batch.alter_column(
             "value_int",
