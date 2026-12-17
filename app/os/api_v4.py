@@ -53,6 +53,7 @@ from app.os.growth_console import create_growth_workflow, growth_board, plan_gro
 from app.orchestration.oneclick import get_process_status, get_next_stage, run_safe_oneclick
 from app.os.supplier_mapping_service import link_supplier_candidate, search_supplier_candidates
 from app.os.supplier_verification_service import supplier_offer_verification_board, update_supplier_offer_verification
+from app.os.integrity_audit import commerce_integrity_report
 from app.os.learning import learning_feedback_summary
 from app.os.live_ops_read_model import fulfillment_board, inventory_board, pricing_board, settlement_board
 from app.os.settlement_truth import apply_ad_cost_attribution
@@ -1293,6 +1294,13 @@ def post_ad_cost_observation(
         return {**ingested, "attribution": attribution}
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/operations/integrity")
+def get_operations_integrity(
+    tid: int = Depends(tenant_id),
+) -> dict[str, Any]:
+    return commerce_integrity_report(tenant_id=tid)
 
 
 @router.get("/operations/runtime")
