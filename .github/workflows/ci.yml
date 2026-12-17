@@ -58,7 +58,7 @@ jobs:
       - name: Upgrade canonical Seller OS schema
         run: alembic upgrade head
       - name: Verify migration head
-        run: alembic current | grep 20261217_0015
+        run: alembic current | grep 20261217_0016
       - name: Verify canonical tables
         run: |
           python - <<'PY'
