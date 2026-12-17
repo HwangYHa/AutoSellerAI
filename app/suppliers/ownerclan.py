@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import json
 import logging
 import time
 from typing import Any
@@ -192,14 +193,18 @@ class OwnerClanClient:
         # The official itemsByKeys example documents option.key and supports up
         # to 5000 keys. Compliance-only fields are intentionally omitted here;
         # periodic refresh preserves previously verified compliance facts.
+        # The official example uses an inline String array. JSON string
+        # escaping is compatible with GraphQL string literals and avoids guessing
+        # a stricter variable nullability signature than the published schema.
+        keys_literal = json.dumps(normalized, ensure_ascii=False)
         query = f"""
-        query OwnerClanItemsByKeys($keys: [String!]!) {{
-          itemsByKeys(keys: $keys) {{
+        query OwnerClanItemsByKeys {{
+          itemsByKeys(keys: {keys_literal}) {{
             {self._item_fields(include_compliance=False)}
           }}
         }}
         """
-        data = self.graphql(query, {"keys": normalized})
+        data = self.graphql(query)
         rows = data.get("itemsByKeys") or []
         return [row for row in rows if isinstance(row, dict)]
 
