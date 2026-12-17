@@ -7,6 +7,7 @@ from typing import Any
 
 from app.db import get_db
 from app.os.commerce_automation_models import OSPaymentSession
+from app.os.cost_integrity import preserve_approved_cost_split
 from app.os.drivers import get_supplier_order_driver
 from app.os.models import OSFulfillment, OSSalesOrderItem
 from app.os.ports import SupplierOrderCommand, SupplierPaymentPort
@@ -81,8 +82,13 @@ def _mark_fulfillment_paid(db, session: OSPaymentSession, supplier_order_id: str
     fulfillment.status = "ordered"
     fulfillment.supplier_order_id = str(supplier_order_id or fulfillment.supplier_order_id or "")
     fulfillment.ordered_at = fulfillment.ordered_at or datetime.utcnow()
-    if int(amount_krw or 0) > 0:
-        fulfillment.supply_cost_krw = int(amount_krw)
+    preserve_approved_cost_split(
+        fulfillment,
+        expected_supply_krw=int(fulfillment.supply_cost_krw or 0),
+        expected_shipping_krw=int(fulfillment.shipping_cost_krw or 0),
+        actual_total_krw=int(amount_krw or 0),
+        source="supplier payment",
+    )
     if item and item.status == "approved":
         ORDER_ITEM_STATES.require("approved", "ordered")
         item.status = "ordered"
