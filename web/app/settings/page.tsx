@@ -54,7 +54,7 @@ export default async function SettingsPage() {
       <SettingSection title="일반 설정" rows={[
         { label: "리스트 기본 조회 기간", value: "최근 30일", note: "주문·정산·작업 이력은 최근 30일을 기본 범위로 사용합니다." },
         { label: "표시 언어", value: "한국어", note: "운영 UI/상태/큐/작업명을 한국어로 표시합니다." },
-        { label: "운영 테마", value: "AutoSellerAI Workbench", note: "고밀도 업무형 인터페이스와 다크 운영 테마를 사용합니다." },
+        { label: "운영 테마", value: "MercantOS Unified Dark", note: "단일 토큰 기반의 다크 운영 테마와 통일된 컴포넌트 규칙을 사용합니다." },
         { label: "개인 전용 권한", value: "무제한", note: "Plan_code 제한 없이 전체 기능을 사용합니다.", href: "/account" },
       ]} />
 

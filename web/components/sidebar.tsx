@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { PRODUCT_NAME, PRODUCT_TAGLINE } from "@/lib/brand";
 
 type NavItem = {
   label: string;
@@ -97,10 +98,10 @@ export function Sidebar() {
   return (
     <aside className="sidebar playautoSidebar">
       <div className="brand compactBrand">
-        <span className="brandMark">A</span>
+        <span className="brandMark">M</span>
         <div>
-          <strong>AutoSellerAI</strong>
-          <small>Commerce OS v4</small>
+          <strong>{PRODUCT_NAME}</strong>
+          <small>{PRODUCT_TAGLINE}</small>
         </div>
       </div>
 

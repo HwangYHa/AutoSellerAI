@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@/lib/brand";
 import { loginAction } from "./actions";
 
 export default async function LoginPage({
@@ -12,10 +13,10 @@ export default async function LoginPage({
     <div className="loginShell">
       <section className="loginCard">
         <div className="brand loginBrand">
-          <span className="brandMark">A</span>
+          <span className="brandMark">M</span>
           <div>
-            <strong>AutoSellerAI</strong>
-            <small>커머스 운영체제</small>
+            <strong>{PRODUCT_NAME}</strong>
+            <small>AI Commerce Operations</small>
           </div>
         </div>
         <div>

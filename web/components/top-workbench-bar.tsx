@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { PRODUCT_NAME, PRODUCT_TAGLINE } from "@/lib/brand";
 
 const tabs = [
   ["⌂", "홈", "/"],
@@ -44,7 +45,7 @@ export function TopWorkbenchBar() {
           <Link href="/operations" title="작업 알림">●</Link>
           <Link href="/account" title="계정">♟</Link>
         </div>
-        <span className="topAnnouncement">AutoSellerAI Commerce OS · 개인 전용 무제한 운영</span>
+        <span className="topAnnouncement">{PRODUCT_NAME} · {PRODUCT_TAGLINE} · 개인 전용</span>
       </div>
 
       <div className="workbenchTabRow">

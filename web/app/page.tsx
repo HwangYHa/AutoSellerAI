@@ -50,7 +50,7 @@ export default async function OverviewPage() {
 
         <article className="panel accentPanel">
           <span className="eyebrow">자동화 구성</span>
-          <h2>Commerce OS v4</h2>
+          <h2>MercantOS Core</h2>
           <p>
             PostgreSQL → 트랜잭션 아웃박스 → 디스패처 → 도메인 큐 → 워커 →
             판매채널/공급처 어댑터 순서로 작업을 처리합니다.
@@ -92,11 +92,11 @@ export default async function OverviewPage() {
         <div className="panelHead">
           <div>
             <span className="eyebrow">개발 진행률</span>
-            <h2>AutoSellerAI 개발 진행률</h2>
+            <h2>MercantOS 개발 진행률</h2>
           </div>
           <strong className="roadmapPercent">{roadmap.overall_percent.toFixed(1)}%</strong>
         </div>
-        <div className="progressTrack" aria-label="AutoSellerAI 개발 진행률">
+        <div className="progressTrack" aria-label="MercantOS 개발 진행률">
           <div className="progressFill" style={{width: `${roadmap.overall_percent}%`}} />
         </div>
         <div className="roadmapSummary">

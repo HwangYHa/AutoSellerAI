@@ -49,7 +49,7 @@ export default async function AccountPage({
         <div className="settingsRows">
           <div className="settingsRow accountStaticRow"><div>운영 주체</div><strong>{me.display_name || "소유자"}</strong><span>현재 로그인 계정 기준</span></div>
           <div className="settingsRow accountStaticRow"><div>판매채널</div><strong>쿠팡 · 네이버 스마트스토어</strong><span>연동 화면에서 자격증명 상태 관리</span></div>
-          <div className="settingsRow accountStaticRow"><div>사용 모드</div><strong>개인 전용 Commerce OS</strong><span>Plan_code 제한 없음</span></div>
+          <div className="settingsRow accountStaticRow"><div>사용 모드</div><strong>개인 전용 MercantOS</strong><span>Plan_code 제한 없음</span></div>
         </div>
       </section>
 
@@ -59,7 +59,7 @@ export default async function AccountPage({
           <span className="statePill">무제한</span>
         </div>
         <p className="muted">
-          AutoSellerAI는 개인 전용 운영 모드입니다. AI 에이전트, 워크플로우, 대량 작업,
+          MercantOS는 개인 전용 AI 커머스 운영 모드입니다. AI 에이전트, 워크플로우, 대량 작업,
           판매채널/공급처 연동에 플랜 또는 일일 사용량 제한을 적용하지 않습니다.
         </p>
       </section>
