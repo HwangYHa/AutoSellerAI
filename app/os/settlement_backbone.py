@@ -195,6 +195,19 @@ def set_ad_attribution(
         line.ad_cost_attribution_status = normalized
         line.ad_cost_krw = amount
         line.net_profit_krw = calculate_net_profit_krw(line)
+        db.flush()
+
+        auto_finalized = False
+        blockers = settlement_confirmation_blockers(db, line)
+        if not blockers and str(line.settlement_stage or "estimated") == "estimated":
+            SETTLEMENT_STAGES.require("estimated", "confirmed")
+            line.settlement_stage = "confirmed"
+            line.is_finalized = True
+            line.finalized_at = datetime.utcnow()
+            line.status = "settled"
+            line.settled_at = line.settled_at or line.finalized_at
+            auto_finalized = True
+
         db.commit()
         return {
             "ok": True,
@@ -202,4 +215,8 @@ def set_ad_attribution(
             "ad_cost_attribution_status": normalized,
             "ad_cost_krw": line.ad_cost_krw,
             "net_profit_krw": int(line.net_profit_krw or 0),
+            "settlement_stage": str(line.settlement_stage or "estimated"),
+            "is_finalized": bool(line.is_finalized),
+            "auto_finalized": auto_finalized,
+            "blockers": [] if auto_finalized else blockers,
         }
