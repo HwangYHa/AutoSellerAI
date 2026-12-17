@@ -8,7 +8,13 @@ import {
   type ProductRow,
 } from "@/lib/api";
 import { koStatus } from "@/lib/ko-labels";
-import { buildGrowthPlan, createGrowthCampaign } from "./actions";
+import {
+  buildGrowthPlan,
+  createGrowthCampaign,
+  generateDetailAssets,
+  prepareCampaignAssets,
+  prepareThreadsDrafts,
+} from "./actions";
 
 const won = new Intl.NumberFormat("ko-KR");
 
@@ -119,7 +125,7 @@ export default async function GrowthPage({
         <div className="tableWrap">
           <table>
             <thead>
-              <tr><th>캠페인</th><th>상품</th><th>상태</th><th>상세</th><th>초안</th><th>추적</th><th>게시</th><th>주문</th><th>순이익</th><th>계획</th></tr>
+              <tr><th>캠페인</th><th>상품</th><th>상태</th><th>상세</th><th>초안</th><th>추적</th><th>게시</th><th>주문</th><th>순이익</th><th>캠페인 작업</th></tr>
             </thead>
             <tbody>
               {board.workflows.map((row) => (
@@ -134,11 +140,28 @@ export default async function GrowthPage({
                   <td>{row.performance?.attributed_orders ?? 0}</td>
                   <td>₩{won.format(row.profit?.net_profit ?? 0)}</td>
                   <td>
-                    <form action={buildGrowthPlan}>
-                      <input type="hidden" name="workflow_id" value={row.id} />
-                      <input type="hidden" name="product_id" value={productId || 0} />
-                      <button className="ghostButton" type="submit">AI 실행 계획</button>
-                    </form>
+                    <div className="growthActionStack">
+                      <form action={buildGrowthPlan}>
+                        <input type="hidden" name="workflow_id" value={row.id} />
+                        <input type="hidden" name="product_id" value={productId || row.os_product_id || 0} />
+                        <button className="ghostButton" type="submit">AI 실행 계획</button>
+                      </form>
+                      <form action={prepareThreadsDrafts}>
+                        <input type="hidden" name="workflow_id" value={row.id} />
+                        <input type="hidden" name="product_id" value={productId || row.os_product_id || 0} />
+                        <button className="ghostButton" type="submit">Threads 초안</button>
+                      </form>
+                      <form action={prepareCampaignAssets}>
+                        <input type="hidden" name="workflow_id" value={row.id} />
+                        <input type="hidden" name="product_id" value={productId || row.os_product_id || 0} />
+                        <button className="ghostButton" type="submit">캠페인 자동 준비</button>
+                      </form>
+                      <form action={generateDetailAssets}>
+                        <input type="hidden" name="workflow_id" value={row.id} />
+                        <input type="hidden" name="product_id" value={productId || row.os_product_id || 0} />
+                        <button className="dangerButton" type="submit" title="이미지 API 비용이 발생할 수 있습니다.">AI 상세이미지</button>
+                      </form>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -162,9 +185,9 @@ export default async function GrowthPage({
           </div>
         </article>
         <article className="panel">
-          <span className="eyebrow">다음 이관 대상</span>
-          <h2>8501 콘텐츠 기능의 안전한 이전</h2>
-          <p className="muted">AI 콘텐츠 생성·이미지 생성·Threads 예약 발행은 비용/외부 게시가 발생할 수 있으므로 3000에서도 명시 승인 경계를 유지합니다.</p>
+          <span className="eyebrow">콘텐츠 운영</span>
+          <h2>8501 콘텐츠 기능을 같은 캠페인 안에서 실행</h2>
+          <p className="muted">AI 콘텐츠·상세이미지·Threads 준비는 campaign_key와 workflow_id를 유지합니다. 비용이 발생할 수 있는 상세 이미지 생성은 별도 버튼으로만 실행합니다.</p>
           <div className="pipeline">
             <span>AI 카피</span><i>→</i><span>이미지 생성</span><i>→</i><span>예약 게시</span><i>→</i><span>수익 학습</span>
           </div>
