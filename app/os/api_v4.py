@@ -282,7 +282,9 @@ class SupplierOfferVerificationRequest(BaseModel):
     stock_known: bool = False
     moq_known: bool = False
     variant_identity_verified: bool = False
+    online_sale_allowed_known: bool = False
     online_sale_allowed: bool = False
+    authenticity_evidence_known: bool = False
     authenticity_evidence_available: bool = False
     verification_source: str = Field(default="operator:manual", max_length=80)
     note: str = Field(default="", max_length=4000)
@@ -745,7 +747,9 @@ def post_supplier_offer_verification(
             stock_known=body.stock_known,
             moq_known=body.moq_known,
             variant_identity_verified=body.variant_identity_verified,
+            online_sale_allowed_known=body.online_sale_allowed_known,
             online_sale_allowed=body.online_sale_allowed,
+            authenticity_evidence_known=body.authenticity_evidence_known,
             authenticity_evidence_available=body.authenticity_evidence_available,
             verification_source=body.verification_source,
             note=body.note,
