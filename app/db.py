@@ -2,11 +2,12 @@
 inventory, purchase_orders, purchase_order_items, stock_movements, seo_revisions."""
 from __future__ import annotations
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Generator
 
 from sqlalchemy import create_engine, DateTime, Float, Integer, String, Text, Index, MetaData
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
+from sqlalchemy.types import TypeDecorator
 
 from app.config import get_settings
 from app.security.data_protection import EncryptedText
@@ -19,6 +20,40 @@ NAMING_CONVENTION = {
     "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
     "pk": "pk_%(table_name)s",
 }
+
+
+class UTCDateTime(TypeDecorator):
+    """UTC timestamp stored as TIMESTAMPTZ on PostgreSQL.
+
+    Existing application code still uses naive UTC datetimes extensively. This
+    adapter binds those values as UTC for PostgreSQL and normalizes loaded values
+    back to naive UTC, preserving application compatibility while the database
+    remains timezone-aware.
+    """
+
+    impl = DateTime
+    cache_ok = True
+
+    def load_dialect_impl(self, dialect):
+        return dialect.type_descriptor(DateTime(timezone=dialect.name == "postgresql"))
+
+    def process_bind_param(self, value, dialect):
+        if value is None:
+            return None
+        if dialect.name == "postgresql":
+            if value.tzinfo is None:
+                return value.replace(tzinfo=timezone.utc)
+            return value.astimezone(timezone.utc)
+        if value.tzinfo is not None:
+            return value.astimezone(timezone.utc).replace(tzinfo=None)
+        return value
+
+    def process_result_value(self, value, dialect):
+        if value is None:
+            return None
+        if value.tzinfo is not None:
+            return value.astimezone(timezone.utc).replace(tzinfo=None)
+        return value
 
 
 class Base(DeclarativeBase):
