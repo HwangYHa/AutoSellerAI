@@ -2477,3 +2477,13 @@ td strong { color: #f1f4f8; }
 @media (max-width: 680px) {
   .generationGrid { grid-template-columns: 1fr; }
 }
+
+.growthActionStack {
+  display: grid;
+  gap: 6px;
+  min-width: 128px;
+}
+.growthActionStack form,
+.growthActionStack button {
+  width: 100%;
+}
