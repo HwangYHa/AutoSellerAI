@@ -21,6 +21,7 @@ from app.os.models import (
 )
 from app.os.quality_models import OSOfferVerification
 from app.os.schema import ensure_os_schema
+from app.os.time_utils import ensure_utc, utcnow
 
 
 _FALLBACK_FEE_RATE = {
@@ -415,7 +416,7 @@ def inventory_board(
     ensure_os_schema()
     tid = int(tenant_id)
     freshness_hours = 72
-    stale_before = datetime.utcnow() - timedelta(hours=freshness_hours)
+    stale_before = utcnow() - timedelta(hours=freshness_hours)
 
     with get_db() as db:
         query = db.query(OSProduct).filter(
@@ -538,8 +539,9 @@ def inventory_board(
                     verification.verified_at if verification else None,
                     verification.updated_at if verification else None,
                 ):
-                    if candidate is not None:
-                        evidence_times.append(candidate)
+                    normalized = ensure_utc(candidate)
+                    if normalized is not None:
+                        evidence_times.append(normalized)
             latest_sync = max(evidence_times) if evidence_times else None
 
             policy = policies.get(pid)
@@ -852,17 +854,44 @@ def settlement_board(
         all_items: list[dict[str, Any]] = []
 
         for line, item, order, fulfillment, product in rows:
-            gross = int(line.gross_revenue_krw or 0)
-            supply = int(line.supply_cost_krw or 0)
-            fee = int(line.platform_fee_krw or 0)
-            shipping = int(line.shipping_cost_krw or 0)
+            gross_value = (
+                int(line.gross_sales_krw)
+                if line.gross_sales_krw is not None
+                else None
+            )
+            supply_value = (
+                int(line.supply_cost_krw)
+                if line.supply_cost_krw is not None
+                else None
+            )
+            fee_value = (
+                int(line.platform_fee_krw)
+                if line.platform_fee_krw is not None
+                else None
+            )
+            shipping_value = (
+                int(line.supplier_shipping_krw)
+                if line.supplier_shipping_krw is not None
+                else None
+            )
+            profit_value = (
+                int(line.net_profit_krw)
+                if line.net_profit_krw is not None
+                else None
+            )
+            gross = int(gross_value or 0)
+            supply = int(supply_value or 0)
+            fee = int(fee_value or 0)
+            shipping = int(shipping_value or 0)
             ad = int(line.ad_cost_krw or 0)
             returns = int(line.return_cost_krw or 0)
             tax = int(line.tax_cost_krw or 0)
-            profit = int(line.net_profit_krw or 0)
-            margin_rate = (profit / gross) if gross > 0 else 0.0
+            other = int(line.other_cost_krw or 0)
+            profit = int(profit_value or 0)
+            margin_rate = (profit / gross) if gross > 0 and profit_value is not None else 0.0
             line_status = str(line.status or "").lower()
-            settled_like = line_status in {"settled", "adjusted"}
+            settlement_stage = str(line.settlement_stage or "estimated").lower()
+            finalized = bool(line.is_finalized and settlement_stage == "confirmed")
 
             platform_name = str(line.platform or order.platform or "").lower()
             external_order_id = str(order.external_order_id or "")
@@ -884,22 +913,10 @@ def settlement_board(
             )
             verification = verification_by_offer.get(offer_id)
 
-            revenue_known = gross > 0
-            supply_cost_known = bool(
-                supply > 0
-                or (
-                    verification is not None
-                    and bool(verification.price_known)
-                )
-            )
-            shipping_cost_known = bool(
-                shipping > 0
-                or (
-                    verification is not None
-                    and bool(verification.shipping_fee_known)
-                )
-            )
-            platform_fee_known = bool(channel is not None or fee > 0)
+            revenue_known = gross_value is not None
+            supply_cost_known = supply_value is not None
+            shipping_cost_known = shipping_value is not None
+            platform_fee_known = fee_value is not None
 
             missing_costs: list[str] = []
             if not revenue_known:
@@ -912,29 +929,33 @@ def settlement_board(
                 missing_costs.append("platform_fee")
 
             core_complete = not missing_costs
-            ad_attributed = ad > 0
+            ad_status = str(line.ad_cost_attribution_status or "unattributed").lower()
+            ad_attributed = ad_status == "attributed"
+            ad_resolved = ad_status in {"attributed", "not_run"}
             if core_complete:
                 metrics["core_complete_lines"] += 1
             else:
                 metrics["cost_incomplete_lines"] += 1
-            if profit < 0:
+            if profit_value is not None and profit < 0:
                 metrics["negative_lines"] += 1
             if ad_attributed:
                 metrics["ad_attributed_lines"] += 1
 
             if not core_complete:
                 risk_code = "COST_GAP"
-            elif profit < 0:
+            elif not ad_resolved:
+                risk_code = "AD_UNATTRIBUTED"
+            elif profit_value is not None and profit < 0:
                 risk_code = "NEGATIVE"
-            elif not settled_like:
+            elif not finalized:
                 risk_code = "PROVISIONAL"
             else:
                 risk_code = "OK"
 
-            if not core_complete:
+            if not core_complete or not ad_resolved:
                 confidence = "LOW"
-            elif settled_like:
-                confidence = "CORE_COMPLETE"
+            elif finalized:
+                confidence = "CONFIRMED"
             else:
                 confidence = "PROVISIONAL"
 
@@ -946,7 +967,7 @@ def settlement_board(
             metrics["return_cost_krw"] += returns
             metrics["tax_cost_krw"] += tax
             metrics["net_profit_krw"] += profit
-            if settled_like:
+            if finalized:
                 metrics["settled_lines"] += 1
             else:
                 metrics["provisional_lines"] += 1
@@ -971,8 +992,9 @@ def settlement_board(
                 "ad_cost_krw": ad,
                 "return_cost_krw": returns,
                 "tax_cost_krw": tax,
-                "total_cost_krw": supply + fee + shipping + ad + returns + tax,
-                "net_profit_krw": profit,
+                "other_cost_krw": other,
+                "total_cost_krw": supply + fee + shipping + ad + returns + tax + other,
+                "net_profit_krw": profit_value,
                 "margin_rate": margin_rate,
                 "revenue_known": revenue_known,
                 "supply_cost_known": supply_cost_known,
@@ -981,9 +1003,10 @@ def settlement_board(
                 "core_cost_complete": core_complete,
                 "missing_costs": missing_costs,
                 "ad_cost_attributed": ad_attributed,
-                "ad_cost_status": (
-                    "ATTRIBUTED" if ad_attributed else "ZERO_OR_UNATTRIBUTED"
-                ),
+                "ad_cost_status": ad_status.upper(),
+                "settlement_stage": settlement_stage,
+                "is_finalized": finalized,
+                "profit_is_confirmed": finalized and profit_value is not None,
                 "channel_settlement_linked": channel is not None,
                 "supplier_offer_id": offer_id or None,
                 "supplier_code": (
@@ -1000,8 +1023,8 @@ def settlement_board(
                 "ordered_at": order.ordered_at,
                 "updated_at": line.updated_at,
                 "profit_scope_note": (
-                    "순이익은 현재 원장에 기록된 비용 기준입니다. "
-                    "광고비 0원은 광고 미집행과 미귀속을 구분하지 못하므로 별도 상태로 표시합니다."
+                    "확정 순이익은 fulfillment 완료, 공급원가·배송비·판매채널 정산, "
+                    "광고비 귀속 상태가 모두 확정된 settlement_stage=confirmed 행만 의미합니다."
                 ),
             })
 
@@ -1070,7 +1093,7 @@ def settlement_board(
             entry["lines"] += 1
             entry["gross_revenue_krw"] += int(row["gross_revenue_krw"])
             entry["total_cost_krw"] += int(row["total_cost_krw"])
-            entry["net_profit_krw"] += int(row["net_profit_krw"])
+            entry["net_profit_krw"] += int(row["net_profit_krw"] or 0)
             if row["risk"] == "NEGATIVE":
                 entry["negative_lines"] += 1
             if not row["core_cost_complete"]:
@@ -1099,8 +1122,19 @@ def settlement_board(
                     "shipping_cost",
                     "platform_fee",
                 ],
-                "ad_zero_is_ambiguous": True,
-                "final_profit_claimed": False,
+                "ad_zero_is_ambiguous": False,
+                "ad_zero_requires_status": True,
+                "final_profit_requires": [
+                    "settlement_stage=confirmed",
+                    "is_finalized=true",
+                    "fulfillment completed or claim settlement complete",
+                    "supplier costs known",
+                    "marketplace settlement known",
+                    "ad attribution resolved",
+                ],
+                "final_profit_claimed": any(
+                    bool(row.get("profit_is_confirmed")) for row in filtered
+                ),
             },
             "platforms": platforms,
             "items": page,

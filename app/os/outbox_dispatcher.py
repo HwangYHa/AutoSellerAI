@@ -14,6 +14,7 @@ from typing import Any
 
 from app.db import get_db
 from app.os.commands import command_route
+from app.os.time_utils import utcnow
 from app.os.outbox import claim_outbox_events, mark_outbox_failed, mark_outbox_succeeded
 from app.os.saas_models import OSOutboxEvent
 from app.os.schema import ensure_os_schema
@@ -36,7 +37,7 @@ def _loads(value: str) -> dict[str, Any]:
 
 def recover_stale_claims(*, now: datetime | None = None) -> int:
     """Return abandoned processing claims to retry state."""
-    current = now or datetime.utcnow()
+    current = now or utcnow()
     cutoff = current - timedelta(seconds=STALE_PROCESSING_SECONDS)
     with get_db() as db:
         rows = (
@@ -75,6 +76,15 @@ def dispatch_once(*, limit: int = CLAIM_LIMIT) -> dict[str, Any]:
                 continue
             try:
                 task_type, queue_name = command_route(event.event_type)
+                persisted_queue = str(event.queue_name or "")
+                if persisted_queue and persisted_queue != queue_name:
+                    raise RuntimeError(
+                        f"OUTBOX_ROUTE_MISMATCH: persisted={persisted_queue} resolved={queue_name}"
+                    )
+                if bool(event.is_dangerous) != (queue_name == "dangerous"):
+                    raise RuntimeError(
+                        "OUTBOX_DANGER_CLASSIFICATION_MISMATCH"
+                    )
                 payload = _loads(event.payload_json)
                 payload["_command_event_type"] = str(event.event_type)
                 payload["_outbox_event_id"] = int(event.id)

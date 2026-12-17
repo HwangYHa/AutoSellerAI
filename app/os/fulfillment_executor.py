@@ -18,6 +18,7 @@ from app.os.models import OSApprovalRequest, OSFulfillment, OSSalesOrder, OSSale
 from app.os.ports import SupplierOrderCommand, SupplierPaymentPort
 from app.os.quality_models import OSOfferVerification
 from app.os.schema import ensure_os_schema
+from app.os.time_utils import utcnow
 from app.os.state import FULFILLMENT_STATES, ORDER_ITEM_STATES, transition_status
 
 
@@ -87,10 +88,14 @@ def execute_supplier_order(approval_id: int, *, actor: str = "worker") -> dict:
             return {"ok": False, "error": "승인 이후 공급처 Offer 연결이 변경되었습니다. 새 승인이 필요합니다."}
         if int(payload.get("quantity") or 0) != int(item.quantity or 0):
             return {"ok": False, "error": "승인 이후 주문 수량이 변경되었습니다. 새 승인이 필요합니다."}
+        if offer.supply_price_krw is None:
+            return {"ok": False, "error": "공급가가 미확인(NULL) 상태라 실제 발주를 중단했습니다."}
+        if offer.shipping_fee_krw is None:
+            return {"ok": False, "error": "공급처 배송비가 미확인(NULL) 상태라 실제 발주를 중단했습니다."}
         expected_supply = int(payload.get("expected_supply_cost_krw") or 0)
-        current_supply = int(offer.supply_price_krw or 0) * max(1, int(item.quantity or 1))
+        current_supply = int(offer.supply_price_krw) * max(1, int(item.quantity or 1))
         expected_shipping = int(payload.get("expected_shipping_cost_krw") or 0)
-        current_shipping = int(offer.shipping_fee_krw or 0)
+        current_shipping = int(offer.shipping_fee_krw)
         if expected_supply != current_supply or expected_shipping != current_shipping:
             return {"ok": False, "error": "승인 이후 공급가/배송비가 변경되었습니다. 새 승인이 필요합니다."}
         if int(offer.moq or 1) > int(item.quantity or 1):
@@ -109,6 +114,9 @@ def execute_supplier_order(approval_id: int, *, actor: str = "worker") -> dict:
 
         op_payload = dict(payload)
         idempotency_key = make_idempotency_key("supplier.order", "fulfillment", str(fulfillment.id), op_payload)
+        fulfillment.approval_id = int(approval.id)
+        fulfillment.supplier_id = int(offer.supplier_id)
+        fulfillment.idempotency_key = idempotency_key
         command = SupplierOrderCommand(
             order_item_id=item.id,
             supplier_product_id=str(offer.supplier_product_id or ""),
@@ -241,7 +249,7 @@ def execute_supplier_order(approval_id: int, *, actor: str = "worker") -> dict:
                             metadata={"approval_id": int(approval_id)},
                         )
                     fulfillment.supplier_order_id = str(response.get("supplier_order_id") or "")
-                    fulfillment.ordered_at = datetime.utcnow()
+                    fulfillment.ordered_at = utcnow()
                     fulfillment.delivery_company = str(response.get("delivery_company") or "")
                     fulfillment.tracking_number = str(response.get("tracking_number") or "")
                     actual = int(response.get("amount_krw") or 0)

@@ -151,8 +151,9 @@ def test_v4_inventory_and_settlement_boards_are_tenant_scoped_contracts():
     assert "net_profit_krw" in sbody["metrics"]
     assert "total_cost_krw" in sbody["metrics"]
     assert "core_complete_rate" in sbody["metrics"]
-    assert sbody["policy"]["ad_zero_is_ambiguous"] is True
-    assert sbody["policy"]["final_profit_claimed"] is False
+    assert sbody["policy"]["ad_zero_is_ambiguous"] is False
+    assert sbody["policy"]["ad_zero_requires_status"] is True
+    assert "settlement_stage=confirmed" in sbody["policy"]["final_profit_requires"]
 
 
 

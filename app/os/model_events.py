@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from sqlalchemy import event
 
-from app.os.models import OSListing
+from app.os.models import OSListing, OSSalesOrderItem
 
 
 @event.listens_for(OSListing, "before_insert")
@@ -18,3 +18,15 @@ def _ensure_pending_listing_identity(mapper, connection, target: OSListing) -> N
     """
     if not str(target.external_product_id or "").strip():
         target.external_product_id = f"__pending__:{target.product_id}"
+
+
+
+@event.listens_for(OSSalesOrderItem, "before_insert")
+@event.listens_for(OSSalesOrderItem, "before_update")
+def _maintain_order_item_line_gross(mapper, connection, target: OSSalesOrderItem) -> None:  # noqa: ARG001
+    """Keep item gross amount deterministic in integer KRW."""
+    quantity = int(target.quantity or 0)
+    unit_price = int(target.unit_sale_price_krw or 0)
+    if quantity <= 0:
+        return
+    target.line_gross_krw = quantity * unit_price

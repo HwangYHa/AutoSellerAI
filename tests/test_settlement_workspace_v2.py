@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from uuid import uuid4
 
 from app.db import get_db
@@ -123,20 +124,38 @@ def _seed_settlement(
             invoice_registered=True,
         )
         db.add(fulfillment)
+        db.flush()
 
         total_cost = supply + fee + shipping + ad + returns + tax
+        finalized = (
+            line_status == "settled"
+            and channel_linked
+            and shipping_known
+        )
         line = OSSettlementLine(
             tenant_id=1,
             order_item_id=int(item.id),
             platform=platform,
+            fulfillment_id=int(fulfillment.id),
+            gross_sales_krw=gross,
             gross_revenue_krw=gross,
             supply_cost_krw=supply,
-            platform_fee_krw=fee,
+            platform_fee_krw=fee if channel_linked else None,
+            supplier_shipping_krw=shipping if shipping_known else None,
             shipping_cost_krw=shipping,
             ad_cost_krw=ad,
+            ad_cost_attribution_status="attributed" if ad > 0 else "not_run",
             return_cost_krw=returns,
             tax_cost_krw=tax,
-            net_profit_krw=gross - total_cost,
+            other_cost_krw=0,
+            net_profit_krw=(
+                gross - total_cost
+                if channel_linked and shipping_known
+                else None
+            ),
+            settlement_stage="confirmed" if finalized else "estimated",
+            is_finalized=finalized,
+            finalized_at=datetime.utcnow() if finalized else None,
             status=line_status,
         )
         db.add(line)
@@ -225,14 +244,18 @@ def test_settlement_board_marks_verified_zero_shipping_as_core_complete():
         assert row["platform_fee_known"] is True
         assert row["channel_settlement_linked"] is True
         assert row["ad_cost_attributed"] is False
-        assert row["ad_cost_status"] == "ZERO_OR_UNATTRIBUTED"
+        assert row["ad_cost_status"] == "NOT_RUN"
         assert row["risk"] == "OK"
-        assert row["profit_confidence"] == "CORE_COMPLETE"
+        assert row["profit_confidence"] == "CONFIRMED"
+        assert row["settlement_stage"] == "confirmed"
+        assert row["is_finalized"] is True
+        assert row["profit_is_confirmed"] is True
         assert row["missing_costs"] == []
         assert board["metrics"]["core_complete_lines"] == 1
         assert board["metrics"]["cost_incomplete_lines"] == 0
-        assert board["policy"]["ad_zero_is_ambiguous"] is True
-        assert board["policy"]["final_profit_claimed"] is False
+        assert board["policy"]["ad_zero_is_ambiguous"] is False
+        assert board["policy"]["ad_zero_requires_status"] is True
+        assert board["policy"]["final_profit_claimed"] is True
     finally:
         _cleanup(ids)
 
@@ -249,7 +272,7 @@ def test_settlement_board_flags_positive_profit_when_core_cost_evidence_missing(
         assert board["count"] == 1
         row = board["items"][0]
 
-        assert row["net_profit_krw"] > 0
+        assert row["net_profit_krw"] is None
         assert row["core_cost_complete"] is False
         assert row["risk"] == "COST_GAP"
         assert "shipping_cost" in row["missing_costs"]

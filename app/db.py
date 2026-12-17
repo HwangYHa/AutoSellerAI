@@ -5,15 +5,26 @@ from contextlib import contextmanager
 from datetime import datetime
 from typing import Generator
 
-from sqlalchemy import create_engine, DateTime, Float, Integer, String, Text, Index
+from sqlalchemy import create_engine, DateTime, Float, Integer, String, Text, Index, MetaData
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 from app.config import get_settings
 from app.security.data_protection import EncryptedText
 
 
+NAMING_CONVENTION = {
+    "ix": "ix_%(column_0_label)s",
+    "uq": "uq_%(table_name)s_%(column_0_name)s",
+    "ck": "ck_%(table_name)s_%(constraint_name)s",
+    "fk": "fk_%(table_name)s_%(column_0_name)s",
+    "pk": "pk_%(table_name)s",
+}
+
+
 class Base(DeclarativeBase):
-    pass
+    """Shared SQLAlchemy 2.x declarative base for MercantOS canonical schema."""
+
+    metadata = MetaData(naming_convention=NAMING_CONVENTION)
 
 
 class Product(Base):
@@ -611,6 +622,9 @@ def _get_engine():
         kwargs = {"pool_pre_ping": True}
         if url.startswith("sqlite"):
             kwargs["connect_args"] = {"check_same_thread": False, "timeout": 30}
+        elif url.startswith("postgresql"):
+            # Canonical MercantOS timestamps are stored as UTC TIMESTAMPTZ.
+            kwargs["connect_args"] = {"options": "-c timezone=UTC"}
         _engine = create_engine(url, **kwargs)
     return _engine
 
