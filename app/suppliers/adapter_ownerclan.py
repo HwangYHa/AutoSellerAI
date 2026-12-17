@@ -53,6 +53,19 @@ class OwnerClanAdapter(BaseSupplierAdapter):
             logger.warning("오너클랜 상품 조회 실패 [%s]: %s", product_id, exc)
             return None
 
+    def get_products_by_ids(self, product_ids: list[str]) -> dict[str, NormalizedProduct]:
+        try:
+            rows = get_ownerclan_client().get_items_by_keys(product_ids)
+            result: dict[str, NormalizedProduct] = {}
+            for raw in rows:
+                product = self._normalize(raw)
+                if product.raw_id:
+                    result[product.raw_id] = product
+            return result
+        except Exception as exc:
+            logger.warning("오너클랜 상품 배치 조회 실패: %s", exc)
+            return {}
+
     def _normalize(self, raw: dict) -> NormalizedProduct:
         options_raw = raw.get("options") or []
         prices: list[float] = []
@@ -67,7 +80,9 @@ class OwnerClanAdapter(BaseSupplierAdapter):
             if price > 0:
                 prices.append(price)
             try:
-                stocks.append(max(0, int(option.get("quantity") or 0)))
+                quantity = int(option.get("quantity"))
+                if quantity >= 0:
+                    stocks.append(quantity)
             except (TypeError, ValueError):
                 pass
             for attr in option.get("optionAttributes") or []:
@@ -76,10 +91,23 @@ class OwnerClanAdapter(BaseSupplierAdapter):
                 if value and value not in grouped.setdefault(name, []):
                     grouped[name].append(value)
 
-        supply_price = min(prices) if prices else 0.0
+        try:
+            item_price = float(raw.get("price") or 0)
+        except (TypeError, ValueError):
+            item_price = 0.0
+        supply_price = min(prices) if prices else max(0.0, item_price)
         options = [{"name": name, "values": values} for name, values in grouped.items() if values]
         key = str(raw.get("key") or "").strip()
         name = str(raw.get("name") or raw.get("model") or key).strip()
+        category = raw.get("category") if isinstance(raw.get("category"), dict) else {}
+        images = [str(value) for value in (raw.get("images") or []) if value]
+
+        shipping_fee = 0.0
+        try:
+            if raw.get("shippingFee") is not None:
+                shipping_fee = float(raw.get("shippingFee"))
+        except (TypeError, ValueError):
+            shipping_fee = 0.0
 
         return NormalizedProduct(
             supplier_id=self.supplier_id,
@@ -87,16 +115,18 @@ class OwnerClanAdapter(BaseSupplierAdapter):
             raw_url=f"https://ownerclan.com/V2/product/view.php?itemCode={key}" if key else "",
             name=name,
             supply_price=supply_price,
-            retail_price=supply_price,
+            retail_price=float(raw.get("fixedPrice") or supply_price or 0),
+            # MOQ remains a compatibility field. Canonical evidence does not
+            # promote this value unless the raw API explicitly proves MOQ.
             moq=1,
             stock=sum(stocks) if stocks else 0,
-            shipping_fee=3000.0,
+            shipping_fee=shipping_fee,
             lead_time_days=3,
-            category="",
-            brand="",
-            origin="",
+            category=str(category.get("fullName") or category.get("name") or ""),
+            brand=str(raw.get("production") or ""),
+            origin=str(raw.get("origin") or ""),
             material="",
-            images=[],
+            images=images,
             detail_images=[],
             options=options,
             supplier_reliability=0.90,
