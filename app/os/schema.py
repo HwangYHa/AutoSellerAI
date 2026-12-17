@@ -49,7 +49,7 @@ def ensure_os_schema() -> None:
             tenant = OSTenant(
                 id=DEFAULT_TENANT_ID,
                 slug=DEFAULT_TENANT_SLUG,
-                name="AutoSellerAI Owner",
+                name="MercantOS Owner",
                 status="active",
                 settings_json="{}",
             )
