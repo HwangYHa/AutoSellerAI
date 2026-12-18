@@ -259,6 +259,8 @@ class OSSalesOrder(Base):
     receiver_name: Mapped[str] = mapped_column(EncryptedText(), default="")
     receiver_phone: Mapped[str] = mapped_column(EncryptedText(), default="")
     shipping_address: Mapped[str] = mapped_column(EncryptedText(), default="")
+    shipping_address_detail: Mapped[str] = mapped_column(EncryptedText(), default="")
+    shipping_postal_code: Mapped[str] = mapped_column(EncryptedText(), default="")
     shipping_message: Mapped[str] = mapped_column(EncryptedText(), default="")
     ordered_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, index=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
