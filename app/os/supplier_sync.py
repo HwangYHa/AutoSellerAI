@@ -16,7 +16,7 @@ from app.os.supplier_mapping_service import _catalog_item_from_candidate
 from app.suppliers.registry import get_adapter
 
 
-_SUPPORTED = {"onchannel", "ownerclan"}
+_SUPPORTED = {"domeggook", "domemai", "onchannel", "ownerclan", "domesin"}
 
 
 def _snapshot_compliance(db, *, supplier_id: int, supplier_product_id: str) -> dict[str, dict[str, Any]]:
