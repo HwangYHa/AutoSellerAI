@@ -336,8 +336,10 @@ jobs:
             -e DATABASE_URL=postgresql+psycopg://autoseller:autoseller_local@postgres:5432/autoseller_truth_edge \
             db-bootstrap alembic upgrade head
 
-          test "$(docker compose exec -T postgres psql -U autoseller -d autoseller_truth_edge -tAc "SELECT version_num FROM alembic_version")" = "20261217_0017_timestamptz_utc"
+          test "$(docker compose exec -T postgres psql -U autoseller -d autoseller_truth_edge -tAc "SELECT version_num FROM alembic_version")" = "20261217_0018_fulfillment_modes"
           test "$(docker compose exec -T postgres psql -U autoseller -d autoseller_truth_edge -tAc "SELECT is_nullable FROM information_schema.columns WHERE table_name='os_supplier_offers' AND column_name='supply_price_krw'")" = "YES"
+          test "$(docker compose exec -T postgres psql -U autoseller -d autoseller_truth_edge -tAc "SELECT COUNT(*) FROM information_schema.columns WHERE table_name='os_products' AND column_name='fulfillment_mode'")" = "1"
+          test "$(docker compose exec -T postgres psql -U autoseller -d autoseller_truth_edge -tAc "SELECT COUNT(*) FROM information_schema.columns WHERE table_name='os_fulfillments' AND column_name='supply_cost_known'")" = "1"
           test "$(docker compose exec -T postgres psql -U autoseller -d autoseller_truth_edge -tAc "SELECT data_type FROM information_schema.columns WHERE table_name='os_supplier_offers' AND column_name='supply_price_krw'")" = "bigint"
           test "$(docker compose exec -T postgres psql -U autoseller -d autoseller_truth_edge -tAc "SELECT COUNT(*) FROM os_supplier_offers WHERE supplier_product_id='CI-NULL-BACKFILL-PRODUCT' AND supply_price_krw IS NULL AND shipping_fee_krw IS NULL AND moq IS NULL")" = "1"
 
