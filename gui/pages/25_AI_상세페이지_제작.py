@@ -12,8 +12,8 @@ import streamlit as st
 
 from app.config import get_settings
 from app.db import Product, get_db
-from app.media.ai_detail_page import build_detail_html, generate_detail_images
-from app.media.thumbnail import generate_thumbnail
+from app.media.ai_detail_page import build_detail_html
+from app.os.paid_ai import request_paid_image_generation
 from app.suppliers.registry import get_adapter
 from gui.korean_runtime import apply_korean_patch
 
@@ -115,12 +115,20 @@ payload = {
     "sell_price": selected["sell_price"],
 }
 
-if st.button("🎯 AI 썸네일 생성", type="primary", use_container_width=True, disabled=not s.image_ai_enabled):
+if st.button("🎯 AI 썸네일 생성 승인 요청", type="primary", use_container_width=True, disabled=not s.image_ai_enabled):
     try:
-        with st.spinner("1:1 상품 썸네일을 제작하고 있습니다..."):
-            thumb = generate_thumbnail(payload, reference_url=thumbnail_reference, style=style)
-        st.session_state["generated_thumbnail"] = thumb
-        st.success(f"썸네일을 생성했습니다. 사용 모델: {thumb.model}")
+        result = request_paid_image_generation(
+            tenant_id=1,
+            product=payload,
+            generation_type="thumbnail",
+            reference_url=thumbnail_reference,
+            style=style,
+            requested_by="legacy-streamlit",
+        )
+        st.success(
+            f"유료 AI 생성 승인 요청 #{result['approval_id']}을 만들었습니다. "
+            "MercantOS :3000 승인 작업함에서 승인 후 실행하세요."
+        )
     except Exception as exc:
         st.error(str(exc))
 
@@ -157,15 +165,23 @@ reference = st.selectbox(
 count = st.slider("생성할 상세페이지 섹션 수", min_value=1, max_value=5, value=min(max(s.image_ai_detail_count, 1), 5))
 confirm = st.checkbox("원본 상품과 다른 기능·성능을 임의로 만들지 않도록 reference 기반으로 제작합니다.", value=bool(reference))
 
-if st.button("✨ AI 상세페이지 이미지 생성", type="primary", use_container_width=True, disabled=not s.image_ai_enabled):
+if st.button("✨ AI 상세페이지 이미지 생성 승인 요청", type="primary", use_container_width=True, disabled=not s.image_ai_enabled):
     if not reference and not confirm:
         st.error("제품 정확성을 위해 기준 이미지를 선택하거나 생성 조건을 확인하세요.")
     else:
         try:
-            with st.spinner("AI 상세페이지 이미지를 제작하고 있습니다..."):
-                generated = generate_detail_images(payload, count=count, reference_url=reference)
-            st.session_state["generated_detail_images"] = generated
-            st.success(f"AI 상세페이지 이미지 {len(generated)}장을 생성했습니다. 사용 모델: {s.image_ai_model}")
+            result = request_paid_image_generation(
+                tenant_id=1,
+                product=payload,
+                generation_type="detail",
+                reference_url=reference,
+                count=count,
+                requested_by="legacy-streamlit",
+            )
+            st.success(
+                f"유료 AI 생성 승인 요청 #{result['approval_id']}을 만들었습니다. "
+                "MercantOS :3000 승인 작업함에서 승인 후 실행하세요."
+            )
         except Exception as exc:
             st.error(str(exc))
 
@@ -202,7 +218,8 @@ with st.expander("이미지 제작 규칙 보기"):
 - 원본 데이터의 HTML에서 `img src`, `data-src`, `data-original`, `data-lazy-src`, `srcset`을 추가 수집합니다.
 - 상세설명 영역으로 판단되는 컨테이너 내부 이미지는 상세이미지로 분류합니다.
 - 단건 상품 조회 시 `IMAGE_SOURCE_PAGE_FETCH=true`이면 실제 상품 페이지 HTML도 한 번 확인합니다.
-- AI 이미지는 자동 생성하지 않으며 `IMAGE_AI_ENABLED=true`이고 사용자가 생성 버튼을 눌렀을 때만 제작합니다.
+- AI 이미지는 자동 생성하지 않으며 `IMAGE_AI_ENABLED=true`여도 생성 버튼은 승인 요청만 만듭니다.
+- 실제 OpenAI 유료 호출은 Approval → Outbox → dangerous queue → seller-dangerous-worker 이후에만 실행합니다.
 - 이미지 생성 모델은 `gpt-image-2`, `gpt-image-1.5`, `gpt-image-1-mini`만 허용합니다.
 - `gpt-5.6-luna` 같은 텍스트 모델이 IMAGE_AI_MODEL에 들어가면 `gpt-image-2`로 자동 교정합니다.
 - 썸네일은 1:1 정사각형으로 제작하며 상품을 화면 중심에 크게 배치하고 가격/할인/가짜 스펙 텍스트를 생성하지 않습니다.
