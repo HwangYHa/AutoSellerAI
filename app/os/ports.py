@@ -18,6 +18,8 @@ class SupplierOrderCommand:
     receiver_name: str
     receiver_phone: str
     address: str
+    postal_code: str = ""
+    address_detail: str = ""
     shipping_message: str = ""
     idempotency_key: str = ""
 
