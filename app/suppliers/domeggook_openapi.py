@@ -17,7 +17,7 @@ import httpx
 from app.config import get_settings
 from app.suppliers.base import NormalizedProduct
 
-API_BASE = "https://domeggook.com/ssl/api/"
+API_BASE = "https://www.domeggook.com/ssl/api/"
 UA = "AutoSellerAI/1.0"
 
 
@@ -98,6 +98,7 @@ def search_products(
     min_price: int = 0,
     max_moq: int = 999999,
     sort: str = "se",
+    market: str = "dome",
 ) -> list[NormalizedProduct]:
     keyword = (keyword or "").strip()
     if not keyword:
@@ -105,7 +106,7 @@ def search_products(
     data = _request({
         "ver": "4.1",
         "mode": "getItemList",
-        "market": "dome",
+        "market": "supply" if str(market).lower() == "supply" else "dome",
         "kw": keyword,
         "sz": min(max(int(limit), 1), 200),
         "pg": max(int(page), 1),
@@ -181,7 +182,7 @@ def _find_first(mapping: Any, keys: tuple[str, ...], default: Any = "") -> Any:
     return default
 
 
-def get_product(product_id: str) -> NormalizedProduct | None:
+def get_product(product_id: str, *, preferred_market: str = "dome") -> NormalizedProduct | None:
     product_id = str(product_id or "").strip()
     if not product_id:
         return None
@@ -200,7 +201,11 @@ def get_product(product_id: str) -> NormalizedProduct | None:
     if not title:
         return None
 
-    supply_price = _number(price_info.get("dome") or price_info.get("supply"))
+    preferred = str(preferred_market or "dome").lower()
+    if preferred == "supply":
+        supply_price = _number(price_info.get("supply") or price_info.get("dome"))
+    else:
+        supply_price = _number(price_info.get("dome") or price_info.get("supply"))
     resale = price_info.get("resale") if isinstance(price_info.get("resale"), dict) else {}
     retail_price = _number(resale.get("Recommand") or resale.get("recommand") or price_info.get("domeOrg")) or supply_price
     images: list[str] = []
