@@ -496,6 +496,71 @@ class OSSettlementEntry(Base):
     )
 
 
+class OSAdCostFact(Base):
+    """Canonical advertisement-spend evidence before item-level ledger attribution."""
+
+    __tablename__ = "os_ad_cost_facts"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    tenant_id: Mapped[int] = mapped_column(
+        ForeignKey("os_tenants.id", ondelete="CASCADE"),
+        default=DEFAULT_TENANT_ID,
+        server_default=str(DEFAULT_TENANT_ID),
+        index=True,
+    )
+    fact_key: Mapped[str] = mapped_column(String(200), index=True)
+    platform: Mapped[str] = mapped_column(String(40), index=True)
+    source_type: Mapped[str] = mapped_column(String(60), default="report", index=True)
+    source_ref: Mapped[str] = mapped_column(String(240), index=True)
+    external_order_id: Mapped[str] = mapped_column(String(220), default="", index=True)
+    external_item_id: Mapped[str] = mapped_column(String(220), default="", index=True)
+    external_product_id: Mapped[str] = mapped_column(String(220), default="", index=True)
+    attribution_status: Mapped[str] = mapped_column(
+        String(20), default="unattributed", index=True
+    )
+    ad_cost_krw: Mapped[int] = mapped_column(BigInteger, default=0)
+    match_status: Mapped[str] = mapped_column(String(30), default="pending", index=True)
+    matched_order_item_id: Mapped[int | None] = mapped_column(
+        ForeignKey("os_sales_order_items.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    matched_settlement_line_id: Mapped[int | None] = mapped_column(
+        ForeignKey("os_settlement_lines.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    raw_json: Mapped[str] = mapped_column(Text, default="{}")
+    observed_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, index=True)
+    matched_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow, onupdate=_utcnow)
+
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "fact_key", name="uq_os_ad_cost_fact_tenant_key"),
+        CheckConstraint("ad_cost_krw >= 0", name="ck_os_ad_cost_fact_nonnegative"),
+        CheckConstraint(
+            "attribution_status IN ('not_run','unattributed','attributed')",
+            name="ck_os_ad_cost_fact_attribution_status",
+        ),
+        CheckConstraint(
+            "(attribution_status != 'not_run') OR ad_cost_krw = 0",
+            name="ck_os_ad_cost_fact_not_run_zero",
+        ),
+        CheckConstraint(
+            "match_status IN ('pending','pending_settlement','matched','unmatched','ambiguous')",
+            name="ck_os_ad_cost_fact_match_status",
+        ),
+        Index(
+            "ix_os_ad_cost_fact_match_identity",
+            "tenant_id",
+            "platform",
+            "external_order_id",
+            "external_item_id",
+        ),
+    )
+
+
 class OSLearningSignal(Base):
     __tablename__ = "os_learning_signals"
 
