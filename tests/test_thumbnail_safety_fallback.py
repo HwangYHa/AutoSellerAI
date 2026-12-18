@@ -83,6 +83,7 @@ def test_moderation_block_with_reference_falls_back_without_retrying_prompt(monk
     result = thumbnail.generate_thumbnail(
         {"sku": "GENERIC-1", "name": "테스트 상품", "category": "생활용품"},
         reference_url="https://supplier.test/original.png",
+        _approved_paid_execution=True,
     )
 
     assert len(calls) == 1
@@ -104,7 +105,10 @@ def test_moderation_block_without_reference_returns_safe_actionable_message(monk
     monkeypatch.setattr(thumbnail, "_request_image", blocked_request)
 
     try:
-        thumbnail.generate_thumbnail({"sku": "GENERIC-2", "name": "일반 상품"})
+        thumbnail.generate_thumbnail(
+            {"sku": "GENERIC-2", "name": "일반 상품"},
+            _approved_paid_execution=True,
+        )
     except RuntimeError as exc:
         text = str(exc)
     else:  # pragma: no cover
