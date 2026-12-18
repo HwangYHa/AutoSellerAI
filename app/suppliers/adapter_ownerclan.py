@@ -26,6 +26,24 @@ class OwnerClanAdapter(BaseSupplierAdapter):
         s = get_settings()
         return bool((s.ownerclan_username or "").strip() and (s.ownerclan_password or "").strip())
 
+    integration_mode = "official_graphql"
+
+    def capabilities(self) -> list[str]:
+        return [
+            "detail_read",
+            "order_read",
+            "order_simulate",
+            "order_create",
+            "order_cancel",
+            "order_cancel_request",
+        ]
+
+    def test_connection(self) -> dict:
+        try:
+            return get_ownerclan_client().test_connection()
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)[:500]}
+
     def search(self, keyword: str, page: int = 1, limit: int = 50,
                min_price: int = 3000, moq: int = 1) -> list[NormalizedProduct]:
         """상품코드 직접 조회를 지원한다.
