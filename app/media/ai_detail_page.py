@@ -284,6 +284,7 @@ def generate_detail_images(
     *,
     count: int | None = None,
     reference_url: str = "",
+    _approved_paid_execution: bool = False,
 ) -> list[GeneratedDetailImage]:
     """OpenAI GPT Image로 서로 다른 상세페이지 장면을 생성한다."""
     s = get_settings()
@@ -293,6 +294,10 @@ def generate_detail_images(
         raise RuntimeError("현재 상세페이지 이미지 생성기는 IMAGE_AI_PROVIDER=openai를 지원합니다.")
     if not s.openai_api_key:
         raise RuntimeError("OPENAI_API_KEY가 설정되지 않았습니다.")
+    if not _approved_paid_execution:
+        raise PermissionError(
+            "유료 AI 이미지 생성은 Approval → Outbox → dangerous worker 경로에서만 실행할 수 있습니다."
+        )
 
     count = count or s.image_ai_detail_count
     prompts = build_detail_prompts(product, count=count)
