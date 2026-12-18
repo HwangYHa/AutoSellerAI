@@ -243,12 +243,15 @@ class CoupangUploader:
     @staticmethod
     def _build_items(product: dict, options_raw: list[dict], img_list: list[dict], notices: list[dict], contents: list[dict]) -> list[dict]:
         price = max(10, int(product["sell_price"]))
-        stock = max(1, min(99999, int(product.get("stock", 999) or 999)))
+        # maximumBuyCount is a purchase-limit field, not inventory. Never use the
+        # historical fabricated 999 fallback as a proxy for canonical stock.
+        available_stock = max(0, int(product.get("stock", 0) or 0))
+        maximum_buy_count = max(1, min(99, available_stock if available_stock > 0 else 1))
         seller_sku = str(product.get("sku") or "").strip()
         base_item: dict[str, Any] = {
             "originalPrice": price,
             "salePrice": price,
-            "maximumBuyCount": stock,
+            "maximumBuyCount": maximum_buy_count,
             "maximumBuyForPerson": 0,
             "maximumBuyForPersonPeriod": 1,
             "outboundShippingTimeDay": 1,
