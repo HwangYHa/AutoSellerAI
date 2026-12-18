@@ -14,6 +14,8 @@ from app.os.models import OSApprovalRequest, OSBackgroundTask, OSSupplier
 from app.os.saas_models import OSMarketplaceAccount, OSOutboxEvent, OSSupplierAccount
 from app.os.schema import ensure_os_schema
 from app.platforms.smartstore import commerce_secret_valid
+from app.suppliers.registry import list_registered as list_supplier_adapters
+from app.os.supplier_connections import validation_snapshot
 
 
 def _loads(value: str, default: Any) -> Any:
@@ -66,18 +68,17 @@ def automation_board(tenant_id: int) -> dict[str, Any]:
 
 
 def integration_board(tenant_id: int) -> dict[str, Any]:
+    """Return truthful integration state.
+
+    Credentials configured != API verified. Marketplace-import bridge suppliers are
+    deliberately excluded from wholesale supplier counts.
+    """
     ensure_os_schema()
     tid = int(tenant_id)
     s = get_settings()
     marketplace_configured = {
         "coupang": bool(s.coupang_access_key and s.coupang_secret_key and s.coupang_vendor_id),
         "smartstore": bool(s.naver_client_id and commerce_secret_valid(s.naver_client_secret)),
-    }
-    supplier_configured = {
-        "ownerclan": bool(s.ownerclan_username and s.ownerclan_password),
-        "onchannel": bool(s.onchannel_login_id and s.onchannel_login_pw),
-        "domeggook": bool(s.domeggook_api_key),
-        "domemai": bool(s.domemai_api_key),
     }
 
     with get_db() as db:
@@ -91,87 +92,108 @@ def integration_board(tenant_id: int) -> dict[str, Any]:
             .order_by(OSSupplier.code, OSSupplierAccount.account_key)
             .all()
         )
-        suppliers = db.query(OSSupplier).order_by(OSSupplier.code).all()
+        db_suppliers = db.query(OSSupplier).order_by(OSSupplier.code).all()
 
     marketplace_rows: list[dict[str, Any]] = []
-    seen_marketplaces: set[str] = set()
-    for row in market_accounts:
-        platform = str(row.platform or "").lower()
-        seen_marketplaces.add(platform)
-        marketplace_rows.append({
-            "id": int(row.id),
-            "platform": platform,
-            "account_key": row.account_key,
-            "display_name": row.display_name,
-            "status": row.status,
-            "configured": bool(marketplace_configured.get(platform, False)),
-            "credentials_ref": row.credentials_ref,
-            "capabilities": _loads(row.capabilities_json, []),
-            "last_checked_at": row.last_checked_at,
-            "source": "account",
-        })
+    market_by_platform = {str(row.platform or "").lower(): row for row in market_accounts}
     for platform in list_marketplace_adapters():
-        if platform in seen_marketplaces:
-            continue
+        account = market_by_platform.get(platform)
+        live = validation_snapshot("marketplace", platform)
+        configured = bool(marketplace_configured.get(platform))
         marketplace_rows.append({
-            "id": None,
+            "id": int(account.id) if account else None,
             "platform": platform,
-            "account_key": "default",
-            "display_name": platform,
-            "status": "configured" if marketplace_configured.get(platform) else "not_configured",
-            "configured": bool(marketplace_configured.get(platform)),
-            "credentials_ref": f"env:{platform}",
-            "capabilities": ["products", "orders", "price", "stock", "tracking"],
-            "last_checked_at": None,
-            "source": "runtime",
+            "account_key": str(account.account_key or "default") if account else "default",
+            "display_name": str(account.display_name or platform) if account else platform,
+            "status": (
+                "verified" if live and live.get("ok")
+                else "verification_failed" if live
+                else "configured" if configured
+                else "not_configured"
+            ),
+            "configured": configured,
+            "credentials_ref": str(account.credentials_ref or f"env:{platform}") if account else f"env:{platform}",
+            "capabilities": (
+                _loads(account.capabilities_json, [])
+                if account else ["products", "orders", "price", "stock", "tracking"]
+            ),
+            "last_checked_at": (live or {}).get("checked_at") or (account.last_checked_at if account else None),
+            "connection_status": (live or {}).get("status") or "not_checked",
+            "connection_detail": (live or {}).get("detail") or "",
+            "source": "account" if account else "runtime",
         })
 
-    account_by_supplier = {(supplier.code, account.account_key): (account, supplier) for account, supplier in supplier_accounts}
+    db_by_code = {str(row.code or "").lower(): row for row in db_suppliers}
+    account_by_code: dict[str, list[Any]] = {}
+    for account, supplier in supplier_accounts:
+        account_by_code.setdefault(str(supplier.code or "").lower(), []).append(account)
+
     supplier_rows: list[dict[str, Any]] = []
-    for supplier in suppliers:
+    registered = list_supplier_adapters()
+    for meta in registered:
+        code = str(meta.get("supplier_id") or "").lower()
+        supplier = db_by_code.get(code)
+        accounts = account_by_code.get(code) or []
+        account = accounts[0] if accounts else None
+        configured = bool(meta.get("available"))
+        live = validation_snapshot("supplier", code)
+        supplier_rows.append({
+            "id": int(account.id) if account else None,
+            "supplier_id": int(supplier.id) if supplier else None,
+            "code": code,
+            "name": str(meta.get("display_name") or (supplier.name if supplier else code)),
+            "account_key": str(account.account_key or "default") if account else "default",
+            "status": (
+                "verified" if live and live.get("ok")
+                else "verification_failed" if live
+                else "configured" if configured
+                else "not_configured"
+            ),
+            "configured": configured,
+            "connection_status": (live or {}).get("status") or "not_checked",
+            "connection_detail": (live or {}).get("detail") or "",
+            "capabilities": list(meta.get("capabilities") or []),
+            "integration_mode": str(meta.get("integration_mode") or "adapter"),
+            "last_checked_at": (live or {}).get("checked_at") or (
+                account.last_checked_at if account else supplier.last_checked_at if supplier else None
+            ),
+            "source": "runtime-adapter",
+        })
+
+    # Legacy marketplace catalog bridges are not wholesale suppliers.
+    import_rows: list[dict[str, Any]] = []
+    for supplier in db_suppliers:
         code = str(supplier.code or "").lower()
-        matches = [pair for (scode, _), pair in account_by_supplier.items() if scode == code]
-        if matches:
-            for account, supplier_row in matches:
-                supplier_rows.append({
-                    "id": int(account.id),
-                    "supplier_id": int(supplier_row.id),
-                    "code": code,
-                    "name": supplier_row.name,
-                    "account_key": account.account_key,
-                    "status": account.status,
-                    "configured": bool(supplier_configured.get(code, True)),
-                    "connection_status": supplier_row.connection_status,
-                    "capabilities": _loads(account.capabilities_json, _loads(supplier_row.capabilities_json, [])),
-                    "last_checked_at": account.last_checked_at or supplier_row.last_checked_at,
-                    "source": "account",
-                })
-        else:
-            supplier_rows.append({
-                "id": None,
-                "supplier_id": int(supplier.id),
-                "code": code,
-                "name": supplier.name,
-                "account_key": "default",
-                "status": "configured" if supplier_configured.get(code, False) else "not_configured",
-                "configured": bool(supplier_configured.get(code, False)),
-                "connection_status": supplier.connection_status,
-                "capabilities": _loads(supplier.capabilities_json, []),
-                "last_checked_at": supplier.last_checked_at,
-                "source": "runtime",
-            })
+        if not (
+            code.endswith("_import")
+            or code.startswith("coupang_import")
+            or code.startswith("smartstore_import")
+            or code.startswith("market_clone_")
+        ):
+            continue
+        import_rows.append({
+            "supplier_id": int(supplier.id),
+            "code": code,
+            "name": supplier.name,
+            "purpose": "판매채널 상품 역수집/호환 브리지",
+            "connection_status": supplier.connection_status,
+            "last_checked_at": supplier.last_checked_at,
+        })
 
     return {
         "metrics": {
             "marketplaces": len(marketplace_rows),
-            "marketplaces_configured": sum(1 for x in marketplace_rows if x["configured"]),
+            "marketplaces_configured": sum(1 for row in marketplace_rows if row["configured"]),
+            "marketplaces_verified": sum(1 for row in marketplace_rows if row["connection_status"] == "verified"),
             "suppliers": len(supplier_rows),
-            "suppliers_configured": sum(1 for x in supplier_rows if x["configured"]),
+            "suppliers_configured": sum(1 for row in supplier_rows if row["configured"]),
+            "suppliers_verified": sum(1 for row in supplier_rows if row["connection_status"] == "verified"),
+            "import_bridges": len(import_rows),
         },
         "marketplaces": marketplace_rows,
         "suppliers": supplier_rows,
+        "imports": import_rows,
     }
-
 
 def ai_operations_board(tenant_id: int) -> dict[str, Any]:
     ensure_os_schema()
