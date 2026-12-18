@@ -49,11 +49,12 @@ def _integer(value: Any, default: int = 0) -> int:
         return default
 
 
-def _request(params: dict[str, Any]) -> dict[str, Any]:
+def _request(params: dict[str, Any], *, api_key: str = "") -> dict[str, Any]:
     s = get_settings()
-    if not (s.domeggook_api_key or "").strip():
-        raise ValueError("DOMEEGGOOK_API_KEY가 설정되지 않았습니다.")
-    payload = {"aid": s.domeggook_api_key.strip(), "om": "json", **params}
+    key = str(api_key or s.domeggook_api_key or "").strip()
+    if not key:
+        raise ValueError("DOMEGGOOK_API_KEY가 설정되지 않았습니다.")
+    payload = {"aid": key, "om": "json", **params}
     response = httpx.get(API_BASE, params=payload, headers={"User-Agent": UA}, timeout=20)
     response.raise_for_status()
     data = response.json()
@@ -68,7 +69,7 @@ def _request(params: dict[str, Any]) -> dict[str, Any]:
     return root
 
 
-def test_connection() -> dict[str, Any]:
+def test_connection(*, api_key: str = "") -> dict[str, Any]:
     """Open API KEY를 실제 상품목록 요청으로 검증한다."""
     try:
         data = _request({
@@ -79,7 +80,7 @@ def test_connection() -> dict[str, Any]:
             "sz": 1,
             "pg": 1,
             "so": "se",
-        })
+        }, api_key=api_key)
         header = data.get("header") or {}
         return {
             "ok": True,
@@ -99,6 +100,7 @@ def search_products(
     max_moq: int = 999999,
     sort: str = "se",
     market: str = "dome",
+    api_key: str = "",
 ) -> list[NormalizedProduct]:
     keyword = (keyword or "").strip()
     if not keyword:
@@ -111,7 +113,7 @@ def search_products(
         "sz": min(max(int(limit), 1), 200),
         "pg": max(int(page), 1),
         "so": sort or "se",
-    })
+    }, api_key=api_key)
     raw = (data.get("list") or {}).get("item") or []
     if isinstance(raw, dict):
         raw = [raw]
@@ -182,7 +184,12 @@ def _find_first(mapping: Any, keys: tuple[str, ...], default: Any = "") -> Any:
     return default
 
 
-def get_product(product_id: str, *, preferred_market: str = "dome") -> NormalizedProduct | None:
+def get_product(
+    product_id: str,
+    *,
+    preferred_market: str = "dome",
+    api_key: str = "",
+) -> NormalizedProduct | None:
     product_id = str(product_id or "").strip()
     if not product_id:
         return None
@@ -190,7 +197,7 @@ def get_product(product_id: str, *, preferred_market: str = "dome") -> Normalize
         "ver": "4.6",
         "mode": "getItemView",
         "no": product_id,
-    })
+    }, api_key=api_key)
     basis = data.get("basis") if isinstance(data.get("basis"), dict) else {}
     price_info = data.get("price") if isinstance(data.get("price"), dict) else {}
     qty = data.get("qty") if isinstance(data.get("qty"), dict) else {}
