@@ -124,6 +124,16 @@ class BaseSupplierAdapter:
     def is_available(self) -> bool:
         return False
 
+    def capabilities(self) -> list[str]:
+        """공식 또는 구현이 검증된 기능 이름 목록."""
+        return []
+
+    def test_connection(self) -> dict:
+        """외부 mutation 없는 읽기 전용 연결 검증."""
+        if not self.is_available():
+            return {"ok": False, "error": "자격증명이 설정되지 않았습니다."}
+        return {"ok": True, "configured_only": True, "message": "자격증명 설정 확인"}
+
     def search(self, keyword: str, page: int = 1, limit: int = 50,
                min_price: int = 3000, moq: int = 1) -> list[NormalizedProduct]:
         return []
