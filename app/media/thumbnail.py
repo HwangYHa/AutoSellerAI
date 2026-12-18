@@ -189,6 +189,7 @@ def generate_thumbnail(
     *,
     reference_url: str = "",
     style: str = "marketplace",
+    _approved_paid_execution: bool = False,
 ) -> GeneratedThumbnail:
     s = get_settings()
     if not s.image_ai_enabled:
@@ -211,6 +212,10 @@ def generate_thumbnail(
         raise RuntimeError("현재 썸네일 생성기는 IMAGE_AI_PROVIDER=openai를 지원합니다.")
     if not s.openai_api_key:
         raise RuntimeError("OPENAI_API_KEY가 설정되지 않았습니다.")
+    if not _approved_paid_execution:
+        raise PermissionError(
+            "유료 AI 썸네일 생성은 Approval → Outbox → dangerous worker 경로에서만 실행할 수 있습니다."
+        )
 
     headers = {"Authorization": f"Bearer {s.openai_api_key.strip()}"}
     response = _request_image(
