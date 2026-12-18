@@ -196,6 +196,7 @@ export type SupplierMappingBoard = {
     needs_verification: number;
     ready: number;
     no_offer: number;
+    not_required: number;
   };
   items: Array<{
     product_id: number;
@@ -204,8 +205,9 @@ export type SupplierMappingBoard = {
     brand: string;
     category: string;
     product_status: string;
+    fulfillment_mode: FulfillmentMode;
     channels: string[];
-    mapping_status: "READY" | "NEEDS_VERIFICATION" | "NEEDS_SUPPLIER_MAPPING" | "NO_OFFER";
+    mapping_status: "READY" | "NEEDS_VERIFICATION" | "NEEDS_SUPPLIER_MAPPING" | "NO_OFFER" | "NOT_REQUIRED";
     placeholder_suppliers: string[];
     real_suppliers: string[];
     real_offer_count: number;
