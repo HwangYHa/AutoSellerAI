@@ -43,9 +43,11 @@ Write-Host "[4/8] Build latest images"
 & docker compose build --pull
 if ($LASTEXITCODE -ne 0) { throw "docker compose build failed." }
 
-Write-Host "[5/8] Remove historical CI test pollution"
-& docker compose run --rm --no-deps seller-api python scripts/cleanup_ci_test_pollution.py --apply
-if ($LASTEXITCODE -ne 0) { throw "CI test pollution cleanup failed." }
+Write-Host "[5/8] Remove historical CI test pollution from legacy SQLite sources"
+foreach ($sqlitePath in @("/app/sqlite/autoseller.db", "/app/data/autoseller.db")) {
+    & docker compose run --rm --no-deps -e DATABASE_URL= -e "DB_PATH=$sqlitePath" autoseller python scripts/cleanup_ci_test_pollution.py --apply
+    if ($LASTEXITCODE -ne 0) { throw "CI test pollution cleanup failed for $sqlitePath." }
+}
 
 Write-Host "[6/8] Start primary services"
 if ($LegacyUI) {
