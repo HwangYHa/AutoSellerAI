@@ -105,7 +105,7 @@ def _normalize_fact(raw: dict[str, Any]) -> dict[str, Any]:
         "attribution_status": attribution_status,
         "ad_cost_krw": amount,
         "raw_json": _dumps(raw.get("raw") or raw),
-        "observed_at": observed_at or datetime.utcnow(),
+        "observed_at": observed_at,
     }
 
 
@@ -140,32 +140,36 @@ def ingest_ad_cost_facts(
                 OSAdCostFact.fact_key == data["fact_key"],
             ).first()
             if row is None:
+                create_data = dict(data)
+                create_data["observed_at"] = create_data.get("observed_at") or datetime.utcnow()
                 row = OSAdCostFact(
                     tenant_id=tid,
-                    **data,
+                    **create_data,
                     match_status="pending",
                 )
                 db.add(row)
                 created += 1
                 continue
 
-            changed = any(
-                getattr(row, field) != data[field]
-                for field in (
-                    "platform",
-                    "source_type",
-                    "source_ref",
-                    "external_order_id",
-                    "external_item_id",
-                    "external_product_id",
-                    "attribution_status",
-                    "ad_cost_krw",
-                    "raw_json",
-                    "observed_at",
-                )
+            compare_fields = (
+                "platform",
+                "source_type",
+                "source_ref",
+                "external_order_id",
+                "external_item_id",
+                "external_product_id",
+                "attribution_status",
+                "ad_cost_krw",
+                "raw_json",
             )
-            for field, value in data.items():
-                setattr(row, field, value)
+            changed = any(getattr(row, field) != data[field] for field in compare_fields)
+            if data.get("observed_at") is not None and row.observed_at != data["observed_at"]:
+                changed = True
+
+            for field in compare_fields:
+                setattr(row, field, data[field])
+            if data.get("observed_at") is not None:
+                row.observed_at = data["observed_at"]
             if changed:
                 row.match_status = "pending"
                 row.matched_order_item_id = None
