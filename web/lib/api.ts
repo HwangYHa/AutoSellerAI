@@ -793,8 +793,11 @@ export type IntegrationBoard = {
   metrics: {
     marketplaces: number;
     marketplaces_configured: number;
+    marketplaces_verified: number;
     suppliers: number;
     suppliers_configured: number;
+    suppliers_verified: number;
+    import_bridges: number;
   };
   marketplaces: Array<{
     id: number | null;
@@ -806,23 +809,34 @@ export type IntegrationBoard = {
     credentials_ref: string;
     capabilities: string[];
     last_checked_at: string | null;
+    connection_status: string;
+    connection_detail: string;
     source: string;
   }>;
   suppliers: Array<{
     id: number | null;
-    supplier_id: number;
+    supplier_id: number | null;
     code: string;
     name: string;
     account_key: string;
     status: string;
     configured: boolean;
     connection_status: string;
+    connection_detail: string;
     capabilities: string[];
+    integration_mode: string;
     last_checked_at: string | null;
     source: string;
   }>;
+  imports: Array<{
+    supplier_id: number;
+    code: string;
+    name: string;
+    purpose: string;
+    connection_status: string;
+    last_checked_at: string | null;
+  }>;
 };
-
 export type AIActionProposal = {
   id: number;
   proposal_key: string;
