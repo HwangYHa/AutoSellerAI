@@ -124,7 +124,10 @@ def test_thumbnail_generation_publishes_saved_file(monkeypatch, tmp_path):
         lambda path: published.append(Path(path)) or "https://pub-test.r2.dev/generated/thumbnails/test.png",
     )
 
-    result = thumbnail.generate_thumbnail({"sku": "SKU-1", "name": "테스트 상품"})
+    result = thumbnail.generate_thumbnail(
+        {"sku": "SKU-1", "name": "테스트 상품"},
+        _approved_paid_execution=True,
+    )
 
     assert published == [Path(result.local_path)]
     assert result.public_url.startswith("https://pub-test.r2.dev/generated/thumbnails/")
@@ -162,7 +165,11 @@ def test_detail_generation_publishes_saved_file(monkeypatch, tmp_path):
         lambda path: published.append(Path(path)) or "https://pub-test.r2.dev/generated/detail.png",
     )
 
-    result = ai_detail_page.generate_detail_images({"sku": "SKU-2", "name": "상세 테스트"}, count=1)
+    result = ai_detail_page.generate_detail_images(
+        {"sku": "SKU-2", "name": "상세 테스트"},
+        count=1,
+        _approved_paid_execution=True,
+    )
 
     assert len(result) == 1
     assert published == [Path(result[0].local_path)]
