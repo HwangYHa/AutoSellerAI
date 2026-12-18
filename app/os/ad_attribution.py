@@ -172,7 +172,10 @@ def ingest_ad_cost_facts(
                 row.observed_at = data["observed_at"]
             if changed:
                 row.match_status = "pending"
-                row.matched_order_item_id = None
+                # Preserve the previous item link until reconciliation starts.
+                # reconcile_ad_cost_facts() adds it to the affected set before
+                # resolving the corrected identity, so both the old and new
+                # SettlementLine are recalculated without mutating history.
                 row.matched_settlement_line_id = None
                 row.matched_at = None
                 updated += 1
