@@ -43,14 +43,14 @@ def _fact_key(
     external_item_id: str,
     external_product_id: str,
 ) -> str:
+    # source_ref identifies one immutable source row/event. Matching identities
+    # are deliberately excluded because providers may correct order/item linkage
+    # later while the source row remains the same fact.
     raw = "|".join(
         [
             str(platform or "").strip().lower(),
             str(source_type or "report").strip().lower(),
             str(source_ref or "").strip(),
-            str(external_order_id or "").strip(),
-            str(external_item_id or "").strip(),
-            str(external_product_id or "").strip(),
         ]
     )
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:48]
