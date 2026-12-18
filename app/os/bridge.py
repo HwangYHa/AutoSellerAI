@@ -142,6 +142,11 @@ def _sync_offers(db, product_map: dict[int, OSProduct], variant_map: dict[int, O
     }
     for legacy in db.query(Product).all():
         os_product = product_map[legacy.id]
+        if str(os_product.fulfillment_mode or "dropship") != "dropship":
+            # Internal/OEM/manual fulfillment intentionally has no supplier-order
+            # dependency. Preserve any historical offers already present, but do
+            # not recreate or refresh them from legacy supplier fields.
+            continue
         supplier = _supplier(db, legacy.source)
         variant = variant_map.get(legacy.id)
         raw = raw_by_key.get((str(legacy.source or ""), str(legacy.source_id or "")))
@@ -564,12 +569,21 @@ def _sync_financials(db, product_map: dict[int, OSProduct]) -> int:
             "settled_at": legacy.settled_at,
         }
         if not line:
-            line = OSSettlementLine(order_item_id=item.id, platform=legacy.platform, **values)
+            # Compatibility seed only. Legacy financial columns are not an
+            # append-only source of truth and may encode unknown as zero.
+            # Therefore they may initialize an estimated summary, but they can
+            # never overwrite an existing canonical ledger-backed line.
+            line = OSSettlementLine(
+                tenant_id=int(order.tenant_id or 1),
+                order_item_id=item.id,
+                platform=legacy.platform,
+                settlement_stage="estimated",
+                ad_cost_attribution_status="unattributed",
+                is_finalized=False,
+                **values,
+            )
             db.add(line)
             changed += 1
-        else:
-            for key, value in values.items():
-                setattr(line, key, value)
     return changed
 
 
