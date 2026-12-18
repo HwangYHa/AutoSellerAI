@@ -61,14 +61,14 @@ jobs:
       - name: Upgrade canonical Seller OS schema
         run: alembic upgrade head
       - name: Verify migration head
-        run: alembic current | grep 20261217_0018_fulfillment_modes
+        run: alembic current | grep 20261218_0019_ad_cost_facts
       - name: Verify canonical tables
         run: |
           python - <<'PY'
           from sqlalchemy import create_engine, inspect
           e = create_engine('sqlite:////tmp/autoseller_migration.db')
           names = set(inspect(e).get_table_names())
-          required = {'os_tenants','os_users','os_user_sessions','os_marketplace_accounts','os_supplier_accounts','os_outbox_events','os_state_transition_events','os_feature_flags','os_automation_rules','os_ai_action_proposals','os_agent_conversations','os_agent_messages','os_automation_runs','os_products','os_product_variants','os_supplier_offers','os_offer_verifications','os_listings','os_sales_orders','os_sales_order_items','os_fulfillments','os_order_claims','os_settlement_lines','os_settlement_entries','os_approval_requests','os_operation_executions','os_background_tasks'}
+          required = {'os_tenants','os_users','os_user_sessions','os_marketplace_accounts','os_supplier_accounts','os_outbox_events','os_state_transition_events','os_feature_flags','os_automation_rules','os_ai_action_proposals','os_agent_conversations','os_agent_messages','os_automation_runs','os_products','os_product_variants','os_supplier_offers','os_offer_verifications','os_listings','os_sales_orders','os_sales_order_items','os_fulfillments','os_order_claims','os_settlement_lines','os_settlement_entries','os_ad_cost_facts','os_approval_requests','os_operation_executions','os_background_tasks'}
           assert required <= names, required - names
           assert 'os_tenant_usage_daily' not in names
           tenant_columns = {row['name'] for row in inspect(e).get_columns('os_tenants')}
@@ -94,6 +94,17 @@ jobs:
           } <= variant_columns
           order_item_columns = {row['name'] for row in inspect(e).get_columns('os_sales_order_items')}
           assert 'fulfillment_mode' in order_item_columns
+          ad_fact_columns = {row['name'] for row in inspect(e).get_columns('os_ad_cost_facts')}
+          assert {
+              'fact_key',
+              'platform',
+              'source_ref',
+              'attribution_status',
+              'ad_cost_krw',
+              'match_status',
+              'matched_order_item_id',
+              'matched_settlement_line_id',
+          } <= ad_fact_columns
           fulfillment_columns = {row['name'] for row in inspect(e).get_columns('os_fulfillments')}
           assert {
               'fulfillment_mode',
@@ -339,10 +350,11 @@ jobs:
             -e DATABASE_URL=postgresql+psycopg://autoseller:autoseller_local@postgres:5432/autoseller_truth_edge \
             db-bootstrap alembic upgrade head
 
-          test "$(docker compose exec -T postgres psql -U autoseller -d autoseller_truth_edge -tAc "SELECT version_num FROM alembic_version")" = "20261217_0018_fulfillment_modes"
+          test "$(docker compose exec -T postgres psql -U autoseller -d autoseller_truth_edge -tAc "SELECT version_num FROM alembic_version")" = "20261218_0019_ad_cost_facts"
           test "$(docker compose exec -T postgres psql -U autoseller -d autoseller_truth_edge -tAc "SELECT is_nullable FROM information_schema.columns WHERE table_name='os_supplier_offers' AND column_name='supply_price_krw'")" = "YES"
           test "$(docker compose exec -T postgres psql -U autoseller -d autoseller_truth_edge -tAc "SELECT COUNT(*) FROM information_schema.columns WHERE table_name='os_products' AND column_name='fulfillment_mode'")" = "1"
           test "$(docker compose exec -T postgres psql -U autoseller -d autoseller_truth_edge -tAc "SELECT COUNT(*) FROM information_schema.columns WHERE table_name='os_fulfillments' AND column_name='supply_cost_known'")" = "1"
+          test "$(docker compose exec -T postgres psql -U autoseller -d autoseller_truth_edge -tAc "SELECT COUNT(*) FROM information_schema.tables WHERE table_name='os_ad_cost_facts'")" = "1"
           test "$(docker compose exec -T postgres psql -U autoseller -d autoseller_truth_edge -tAc "SELECT data_type FROM information_schema.columns WHERE table_name='os_supplier_offers' AND column_name='supply_price_krw'")" = "bigint"
           test "$(docker compose exec -T postgres psql -U autoseller -d autoseller_truth_edge -tAc "SELECT COUNT(*) FROM os_supplier_offers WHERE supplier_product_id='CI-NULL-BACKFILL-PRODUCT' AND supply_price_krw IS NULL AND shipping_fee_krw IS NULL AND moq IS NULL")" = "1"
 
