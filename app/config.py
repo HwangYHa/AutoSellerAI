@@ -76,6 +76,13 @@ class Settings(BaseSettings):
     domemai_api_key: str = ""
     onchannel_login_id: str = ""
     onchannel_login_pw: str = ""
+    # 공식 온채널 OpenAPI Bearer JWT. 로그인 세션 연동과 분리한다.
+    onchannel_api_token: str = ""
+    # 도매의신 판매자 API
+    domesin_api_key: str = ""
+    domesin_member_id: str = ""
+    # 실제 자동주문 driver는 테스트 주문/필드 매핑 검증 후에만 명시적으로 활성화.
+    domesin_order_driver_verified: bool = False
 
     # 오너클랜 판매사 API (JWT + GraphQL)
     ownerclan_username: str = ""
