@@ -17,6 +17,7 @@ _ACTION_EVENT = {
     "marketplace.publish": "marketplace.listing.publish",
     "supplier.order": "supplier.order.create",
     "supplier.offer.switch": "supplier.offer.switch",
+    "ai.image.generate": "ai.image.generate",
 }
 
 
@@ -54,7 +55,7 @@ def stage_approved_action(
     if not event_type:
         raise ValueError(f"현재 승인 실행을 지원하지 않는 action입니다: {action_type}")
 
-    if action_type in {"marketplace.publish", "supplier.order"}:
+    if action_type in {"marketplace.publish", "supplier.order", "ai.image.generate"}:
         command_payload = {"approval_id": int(approval_id), "_tenant_id": tid}
     else:
         command_payload = {
