@@ -89,12 +89,17 @@ def _load_ownerclan():
     from app.suppliers.adapter_ownerclan import OwnerClanAdapter
     return OwnerClanAdapter()
 
+def _load_domesin():
+    from app.suppliers.adapter_domesin import DomesinAdapter
+    return DomesinAdapter()
+
 
 _ADAPTER_FACTORIES: dict[str, Callable[[], SupplierAdapter]] = {
     "domeggook": _load_domeggook,
     "domemai":   _load_domemai,
     "onchannel": _load_onchannel,
     "ownerclan": _load_ownerclan,
+    "domesin":    _load_domesin,
 }
 
 _instances: dict[str, SupplierAdapter] = {}
@@ -170,9 +175,18 @@ def list_registered() -> list[dict]:
     info = []
     for sid in _ADAPTER_FACTORIES:
         adapter = get_adapter(sid)
+        capabilities = []
+        if adapter:
+            try:
+                capabilities = list(adapter.capabilities())
+            except Exception:
+                capabilities = []
         info.append({
             "supplier_id": sid,
             "display_name": getattr(adapter, "display_name", sid) if adapter else sid,
             "available": adapter.is_available() if adapter else False,
+            "capabilities": capabilities,
+            "integration_mode": getattr(adapter, "integration_mode", "adapter") if adapter else "unavailable",
+            "connection_check_supported": bool(adapter and callable(getattr(adapter, "test_connection", None))),
         })
     return info
