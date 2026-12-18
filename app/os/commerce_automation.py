@@ -512,6 +512,11 @@ def sync_settlements(days: int = 7) -> dict[str, Any]:
         except Exception as exc:
             stats["errors"].append(f"{platform}: {type(exc).__name__}: {exc}")
     stats["ledger"] = reconcile_channel_settlements()
+    # Ad report/API facts are a separate truth stream. Only exact order-item
+    # matches are promoted to the ledger; unresolved campaign/product spend
+    # remains unattributed and therefore blocks confirmed profit.
+    from app.os.ad_attribution import reconcile_ad_cost_facts
+    stats["ad_attribution"] = reconcile_ad_cost_facts()
     return stats
 
 
