@@ -58,7 +58,7 @@ jobs:
       - name: Upgrade canonical Seller OS schema
         run: alembic upgrade head
       - name: Verify migration head
-        run: alembic current | grep 20261217_0017_timestamptz_utc
+        run: alembic current | grep 20261217_0018_fulfillment_modes
       - name: Verify canonical tables
         run: |
           python - <<'PY'
@@ -77,6 +77,28 @@ jobs:
           assert {'supply_price_krw','shipping_fee_krw','stock_qty','moq'} <= offer_columns
           verification_columns = {row['name'] for row in inspect(e).get_columns('os_offer_verifications')}
           assert 'verification_status' in verification_columns
+          product_columns = {row['name'] for row in inspect(e).get_columns('os_products')}
+          assert 'fulfillment_mode' in product_columns
+          variant_columns = {row['name'] for row in inspect(e).get_columns('os_product_variants')}
+          assert {
+              'fulfillment_unit_cost_krw',
+              'fulfillment_shipping_cost_krw',
+              'fulfillment_stock_qty',
+              'fulfillment_reserved_qty',
+              'fulfillment_unit_cost_known',
+              'fulfillment_shipping_cost_known',
+              'fulfillment_stock_known',
+          } <= variant_columns
+          order_item_columns = {row['name'] for row in inspect(e).get_columns('os_sales_order_items')}
+          assert 'fulfillment_mode' in order_item_columns
+          fulfillment_columns = {row['name'] for row in inspect(e).get_columns('os_fulfillments')}
+          assert {
+              'fulfillment_mode',
+              'supply_cost_known',
+              'shipping_cost_known',
+              'inventory_reserved_qty',
+              'inventory_committed',
+          } <= fulfillment_columns
           for table in ('os_approval_requests','os_operation_executions','os_background_tasks','os_outbox_events'):
               columns = {row['name'] for row in inspect(e).get_columns(table)}
               assert 'correlation_id' in columns, table
