@@ -136,6 +136,24 @@ def _canonical_publish_payload(db, listing: OSListing, legacy: LegacyProduct) ->
         )
         for row in variants
     ]
+
+    options = payload.get("options") or []
+    values_list = [
+        list(option.get("values") or [])
+        for option in options[:2]
+        if isinstance(option, dict)
+    ]
+    option_combination_count = 0
+    if len(values_list) == 1:
+        option_combination_count = len(values_list[0])
+    elif len(values_list) == 2:
+        option_combination_count = len(values_list[0]) * len(values_list[1])
+
+    if option_combination_count and option_combination_count != len(available_by_variant):
+        raise ValueError(
+            "비위탁 상품 등록 차단: Canonical 옵션 수와 판매채널 옵션 조합 수가 일치하지 않습니다."
+        )
+
     payload["stock"] = sum(available_by_variant)
     payload["stock_by_variant"] = available_by_variant
     payload["stock_source"] = "internal_fulfillment_profile"
