@@ -47,14 +47,15 @@ def _check(
 
 def _dropship_product_count(tenant_id: int) -> int:
     with get_db() as db:
-        return int(
-            db.query(OSProduct)
-            .filter(
-                OSProduct.tenant_id == int(tenant_id),
-                OSProduct.fulfillment_mode == "dropship",
-            )
-            .count()
+        query = db.query(OSProduct).filter(
+            OSProduct.tenant_id == int(tenant_id),
+            OSProduct.fulfillment_mode == "dropship",
         )
+        counter = getattr(query, "count", None)
+        if callable(counter):
+            return int(counter())
+        # Keeps lightweight test doubles/backward-compatible query wrappers usable.
+        return len(query.all())
 
 
 def get_production_readiness(
