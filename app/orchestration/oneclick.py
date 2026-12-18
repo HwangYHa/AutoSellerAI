@@ -41,7 +41,7 @@ class WorkflowStage:
 
 
 WORKFLOW_STAGES: tuple[WorkflowStage, ...] = (
-    WorkflowStage(1, "connections", "연결 점검", "판매채널·공급처·AI 인증 상태를 확인합니다.", "pages/00_AutoSeller_Main.py"),
+    WorkflowStage(1, "connections", "연결 점검", "판매채널과 필요한 경우에만 공급처 인증 상태를 확인합니다.", "pages/00_AutoSeller_Main.py"),
     WorkflowStage(2, "acquire", "상품 확보 · 동기화", "공급처를 통합 검색하고 쿠팡·스마트스토어 기존상품을 내부 DB와 맞춥니다.", "pages/30_상품소싱.py", safe_auto=True),
     WorkflowStage(3, "prepare", "판매 준비", "AI 선별·대표/상세 이미지·SEO·판매가·예상수익 검증을 상품관리에서 한 번에 끝냅니다.", "pages/00_AutoSeller_Main.py", safe_auto=True),
     WorkflowStage(4, "listing", "판매채널 등록", "검수된 상품만 쿠팡·스마트스토어에 실제 등록합니다.", "pages/00_AutoSeller_Main.py", approval_required=True),
@@ -81,11 +81,27 @@ def _connection_state() -> dict[str, Any]:
         }
         sales_ready = checks["smartstore"] or checks["coupang"]
         supplier_ready = any(checks[k] for k in ("ownerclan", "domeggook", "domemai", "onchannel"))
+        supplier_required = False
+        dropship_products = 0
+        try:
+            from app.db import get_db
+            from app.os.models import OSProduct
+            with get_db() as db:
+                dropship_products = int(
+                    db.query(OSProduct)
+                    .filter(OSProduct.fulfillment_mode == "dropship")
+                    .count()
+                )
+            supplier_required = dropship_products > 0
+        except Exception as exc:
+            logger.warning("공급처 필요 여부 판정 실패: %s", exc)
         return {
-            "ready": bool(sales_ready and supplier_ready),
+            "ready": bool(sales_ready and (supplier_ready or not supplier_required)),
             "checks": checks,
             "sales_ready": sales_ready,
             "supplier_ready": supplier_ready,
+            "supplier_required": supplier_required,
+            "dropship_products": dropship_products,
         }
     except Exception as exc:
         return {"ready": False, "checks": {}, "error": str(exc)}
