@@ -182,6 +182,16 @@ def execute_listing_publish_v2(approval_id: int, *, actor: str = "worker") -> di
         legacy = db.query(LegacyProduct).filter_by(id=int(payload.get("legacy_product_id") or 0)).first()
         if not listing or not legacy:
             return {"ok": False, "error": "Listing 또는 원본 Product가 없습니다."}
+        account_key = str(listing.account_key or "default")
+        legacy_product_id = int(legacy.id)
+        try:
+            # Truth checks run before the irreversible publishing state transition.
+            # A rejected preflight must leave the Listing reviewable/retryable.
+            base_product = _canonical_publish_payload(db, listing, legacy)
+        except ValueError as exc:
+            listing.error = str(exc)[:1000]
+            db.commit()
+            return {"ok": False, "error": str(exc), "code": "PUBLISH_TRUTH_BLOCKED"}
         transition_status(
             db,
             listing,
@@ -192,14 +202,6 @@ def execute_listing_publish_v2(approval_id: int, *, actor: str = "worker") -> di
             reason="approved marketplace publish execution started",
             metadata={"approval_id": int(approval_id), "platform": platform},
         )
-        account_key = str(listing.account_key or "default")
-        legacy_product_id = int(legacy.id)
-        try:
-            base_product = _canonical_publish_payload(db, listing, legacy)
-        except ValueError as exc:
-            listing.error = str(exc)[:1000]
-            db.commit()
-            return {"ok": False, "error": str(exc), "code": "PUBLISH_TRUTH_BLOCKED"}
         db.commit()
 
     prepared = apply_channel_template(base_product, platform)
