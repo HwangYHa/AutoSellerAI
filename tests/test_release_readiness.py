@@ -69,6 +69,7 @@ def test_strict_production_readiness_passes_when_critical_requirements_are_met(m
     try:
         monkeypatch.setattr("app.os.release_readiness.get_runtime_health", _healthy_runtime)
         monkeypatch.setattr("app.os.release_readiness.integration_board", lambda tenant_id: _integrations())
+        monkeypatch.setattr("app.os.release_readiness._dropship_product_count", lambda tenant_id: 1)
         monkeypatch.setattr(
             "app.os.release_readiness.observability_status",
             lambda service_name: {"sentry_enabled": True, "otel_enabled": False},
@@ -127,6 +128,7 @@ def test_strict_production_readiness_reports_security_and_runtime_blockers(monke
             "marketplaces": [],
             "suppliers": [],
         })
+        monkeypatch.setattr("app.os.release_readiness._dropship_product_count", lambda tenant_id: 1)
         monkeypatch.setattr(
             "app.os.release_readiness.observability_status",
             lambda service_name: {"sentry_enabled": False, "otel_enabled": False},
@@ -171,6 +173,54 @@ def test_strict_production_readiness_reports_security_and_runtime_blockers(monke
             "pii_encryption_key",
             "pii_plaintext_migration",
         } <= keys
+    finally:
+        _cleanup(user_id)
+
+
+def test_strict_readiness_does_not_require_supplier_for_non_dropship_only(monkeypatch):
+    user_id = _owner()
+    try:
+        monkeypatch.setattr("app.os.release_readiness.get_runtime_health", _healthy_runtime)
+        no_supplier = _integrations()
+        no_supplier["metrics"]["suppliers_configured"] = 0
+        monkeypatch.setattr(
+            "app.os.release_readiness.integration_board",
+            lambda tenant_id: no_supplier,
+        )
+        monkeypatch.setattr("app.os.release_readiness._dropship_product_count", lambda tenant_id: 0)
+        monkeypatch.setattr(
+            "app.os.release_readiness.observability_status",
+            lambda service_name: {"sentry_enabled": True, "otel_enabled": False},
+        )
+        monkeypatch.setattr(
+            "app.os.release_readiness.pii_protection_status",
+            lambda: {
+                "key_configured": True,
+                "rows": 0,
+                "plaintext_values": 0,
+                "encrypted_values": 0,
+                "empty_values": 0,
+            },
+        )
+        monkeypatch.setattr(
+            "app.os.release_readiness.get_settings",
+            lambda: SimpleNamespace(
+                env="production",
+                secret_key="s" * 48,
+                debug=False,
+                fulfillment_auto_purchase_enabled=False,
+            ),
+        )
+        monkeypatch.setenv("SELLER_API_TOKEN", "t" * 48)
+        monkeypatch.setenv("AUTOSELLER_COOKIE_SECURE", "true")
+        monkeypatch.setenv("POSTGRES_PASSWORD", "strong-production-password")
+
+        report = get_production_readiness(1, strict=True)
+        supplier = next(row for row in report["checks"] if row["key"] == "supplier_integration")
+        assert supplier["status"] == "pass"
+        assert supplier["blocking"] is False
+        assert "dropship_products=0" in supplier["detail"]
+        assert report["ready_for_production"] is True
     finally:
         _cleanup(user_id)
 
