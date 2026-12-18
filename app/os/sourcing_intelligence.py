@@ -28,6 +28,7 @@ SUPPLIER_LABELS = {
     "domemai": "도매매",
     "onchannel": "온채널",
     "ownerclan": "오너클랜",
+    "domesin": "도매의신",
 }
 
 
