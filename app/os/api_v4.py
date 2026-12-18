@@ -38,6 +38,7 @@ from app.os.fulfillment_modes import fulfillment_profile, update_fulfillment_pro
 from app.os.learning import learning_profile, refresh_profit_learning_signals
 from app.os.profit_simulator import simulate_listing
 from app.os.shadow_mode import evaluate_shadow_action
+from app.os.supplier_connections import validate_integrations
 from app.os.supplier_failover import evaluate_supplier_failover
 from app.os.control_center_read_model import (
     ai_operations_board,
@@ -187,9 +188,16 @@ class SupplierFailoverRequest(BaseModel):
 
 
 class SupplierSyncRequest(BaseModel):
-    supplier_codes: list[str] = Field(default_factory=lambda: ["onchannel", "ownerclan"])
+    supplier_codes: list[str] = Field(
+        default_factory=lambda: ["domeggook", "domemai", "onchannel", "ownerclan", "domesin"]
+    )
     limit: int = Field(default=100, ge=1, le=500)
     create_failover_proposals: bool = True
+
+
+class IntegrationValidationRequest(BaseModel):
+    marketplaces: list[str] | None = None
+    suppliers: list[str] | None = None
 
 
 class WorkflowRuleRequest(BaseModel):
@@ -1298,7 +1306,7 @@ def sync_linked_suppliers(
     codes = sorted({
         str(code or "").strip().lower()
         for code in body.supplier_codes
-        if str(code or "").strip().lower() in {"onchannel", "ownerclan"}
+        if str(code or "").strip().lower() in {"domeggook", "domemai", "onchannel", "ownerclan", "domesin"}
     })
     if not codes:
         raise HTTPException(status_code=422, detail="동기화할 지원 공급처가 없습니다.")
@@ -1350,6 +1358,18 @@ def get_learning_profile(
 @router.get("/integrations")
 def get_integrations(tid: int = Depends(tenant_id)) -> dict[str, Any]:
     return integration_board(tid)
+
+
+@router.post("/integrations/validate")
+def validate_integration_connections(
+    body: IntegrationValidationRequest,
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    _ = actor
+    return validate_integrations(
+        marketplaces=body.marketplaces,
+        suppliers=body.suppliers,
+    )
 
 
 @router.get("/ai/operations")
