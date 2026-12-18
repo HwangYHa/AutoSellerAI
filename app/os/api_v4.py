@@ -1,6 +1,7 @@
 """Stable tenant-aware HTTP contract for AutoSellerAI Commerce OS v4."""
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, Generic, TypeVar
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
@@ -10,6 +11,7 @@ from app.db import get_db
 from app.integrations.marketplaces import list_marketplace_adapters
 from app.observability import observability_status
 from app.os.ai_agent import query_operations_conversation
+from app.os.ad_attribution import ad_cost_fact_status, ingest_ad_cost_facts, reconcile_ad_cost_facts
 from app.os.ai_conversation import conversation_view
 from app.os.approval_execution import stage_approved_action
 from app.os.approvals import decide_approval
@@ -143,6 +145,25 @@ class SettlementAdAttributionRequest(BaseModel):
     status: str
     ad_cost_krw: int = Field(default=0, ge=0)
     source_ref: str = Field(min_length=1, max_length=240)
+
+
+class AdCostFactInput(BaseModel):
+    fact_key: str = Field(default="", max_length=200)
+    platform: str = Field(min_length=1, max_length=40)
+    source_type: str = Field(default="report", min_length=1, max_length=60)
+    source_ref: str = Field(min_length=1, max_length=240)
+    external_order_id: str = Field(default="", max_length=220)
+    external_item_id: str = Field(default="", max_length=220)
+    external_product_id: str = Field(default="", max_length=220)
+    attribution_status: str = Field(default="unattributed", max_length=20)
+    ad_cost_krw: int = Field(default=0, ge=0)
+    observed_at: datetime | None = None
+    raw: dict[str, Any] = Field(default_factory=dict)
+
+
+class AdCostFactBatchRequest(BaseModel):
+    facts: list[AdCostFactInput] = Field(min_length=1, max_length=2000)
+    reconcile: bool = True
 
 
 class ProfitSimulationRequest(BaseModel):
@@ -1021,6 +1042,43 @@ def get_settlement(
         limit=limit,
         offset=offset,
     )
+
+
+@router.get("/settlement/ad-cost-facts")
+def get_ad_cost_facts(
+    limit: int = Query(default=200, ge=1, le=1000),
+    tid: int = Depends(tenant_id),
+) -> dict[str, Any]:
+    return ad_cost_fact_status(tenant_id=tid, limit=limit)
+
+
+@router.post("/settlement/ad-cost-facts")
+def import_ad_cost_facts(
+    body: AdCostFactBatchRequest,
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    _ = actor
+    try:
+        return ingest_ad_cost_facts(
+            tenant_id=tid,
+            facts=[row.model_dump() for row in body.facts],
+            reconcile=body.reconcile,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/settlement/ad-cost-facts/reconcile")
+def reconcile_imported_ad_cost_facts(
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    _ = actor
+    return {
+        "ok": True,
+        **reconcile_ad_cost_facts(tenant_id=tid),
+    }
 
 
 @router.post("/settlement/{settlement_line_id}/ad-attribution")
