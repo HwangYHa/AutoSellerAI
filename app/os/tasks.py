@@ -39,6 +39,7 @@ TASK_TIMEOUT_SECONDS: dict[str, int] = {
     "listing_publish": 1800,
     "supplier_order": 1800,
     "supplier_offer_switch": 600,
+    "paid_ai_generation": 7200,
     "automation_event": 600,
 }
 RQ_RESULT_TTL_SECONDS = 24 * 60 * 60
@@ -75,6 +76,7 @@ DANGEROUS_TASK_TYPES = frozenset({
     "supplier_order",
     "supplier_offer_switch",
     "marketplace_command",
+    "paid_ai_generation",
 })
 
 TASK_DEFAULT_QUEUES: dict[str, str] = {
@@ -96,6 +98,7 @@ TASK_DEFAULT_QUEUES: dict[str, str] = {
     "supplier_order": QUEUE_DANGEROUS,
     "supplier_offer_switch": QUEUE_DANGEROUS,
     "marketplace_command": QUEUE_DANGEROUS,
+    "paid_ai_generation": QUEUE_DANGEROUS,
     "automation_event": "automation",
 }
 
@@ -148,6 +151,20 @@ def _task_timeout(task_type: str) -> int:
 
 
 def _task_callable(task_type: str) -> Callable[[dict[str, Any]], Any]:
+    if task_type == "paid_ai_generation":
+        def paid_ai_generation(payload: dict[str, Any]) -> Any:
+            from app.os.paid_ai import execute_paid_image_generation
+            approval_id = int(payload.get("approval_id") or 0)
+            tenant_id = int(payload.get("_tenant_id") or payload.get("tenant_id") or 1)
+            if approval_id <= 0:
+                raise ValueError("paid_ai_generation 작업에는 approval_id가 필요합니다.")
+            return execute_paid_image_generation(
+                approval_id,
+                tenant_id=tenant_id,
+                actor="seller-dangerous-worker",
+            )
+        return paid_ai_generation
+
     if task_type == "automation_event":
         def automation_event(payload: dict[str, Any]) -> Any:
             from app.os.automation_engine import process_automation_event
