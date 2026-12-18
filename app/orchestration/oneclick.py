@@ -118,6 +118,7 @@ def get_process_status() -> dict[str, Any]:
             get_db, Product, Listing, PlatformOrder, Order,
             SettlementPeriod, SupplierRawProduct, SupplierWorkflowItem,
         )
+        from app.os.models import OSFulfillment, OSSalesOrder, OSSalesOrderItem
         from app.orchestration.product_growth_models import ProductGrowthWorkflow, ensure_product_growth_schema
         from app.social.threads.growth_models import OrderAttribution, SocialContentDraft
         from app.social.threads.migrations import ensure_threads_schema
@@ -159,13 +160,30 @@ def get_process_status() -> dict[str, Any]:
             counts["supplier_ordered"] = int(
                 db.query(PlatformOrder).filter(PlatformOrder.supplier_order_id != "").count()
             )
+            counts["canonical_fulfillments"] = int(db.query(OSFulfillment).count())
+            counts["canonical_internal_fulfillments"] = int(
+                db.query(OSFulfillment)
+                .filter(OSFulfillment.fulfillment_mode != "dropship")
+                .count()
+            )
+            counts["canonical_shipped_items"] = int(
+                db.query(OSSalesOrderItem)
+                .filter(OSSalesOrderItem.status.in_(["shipped", "completed"]))
+                .count()
+            )
+            counts["canonical_orders"] = int(db.query(OSSalesOrder).count())
 
         stage_done["acquire"] = bool(counts["supplier_raw"] > 0 or counts["products"] > 0 or counts["listings"] > 0)
         sale_candidates = counts["ready_products"] + counts["listed_products"]
         stage_done["prepare"] = bool(sale_candidates > 0 and counts["image_ready"] > 0)
         stage_done["listing"] = bool(counts["listings"] > 0 or counts["listed_products"] > 0)
-        stage_done["orders"] = counts["platform_orders"] > 0
-        stage_done["fulfillment"] = bool(counts["supplier_ordered"] > 0 or counts["shipped_orders"] > 0)
+        stage_done["orders"] = bool(counts["platform_orders"] > 0 or counts["canonical_orders"] > 0)
+        stage_done["fulfillment"] = bool(
+            counts["supplier_ordered"] > 0
+            or counts["shipped_orders"] > 0
+            or counts["canonical_fulfillments"] > 0
+            or counts["canonical_shipped_items"] > 0
+        )
         stage_done["settlement"] = bool(counts["financial_orders"] > 0 or counts["settlements"] > 0)
         stage_done["growth"] = bool(counts["growth_workflows"] > 0 or counts["threads_posts"] > 0 or counts["attributed_orders"] > 0)
     except Exception as exc:
