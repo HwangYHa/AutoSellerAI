@@ -74,7 +74,7 @@ class DomemaiAdapter(BaseSupplierAdapter):
         if not str(s.domemai_api_key or s.domeggook_api_key or "").strip():
             return {"ok": False, "error": "도매매 Open API KEY 미설정"}
         if str(s.domeggook_api_key or "").strip():
-            result = test_domeggook_connection()
+            result = test_domeggook_connection(api_key=str(s.domemai_api_key or s.domeggook_api_key or ""))
             return {**result, "market": "supply"}
         return {
             "ok": True,
@@ -99,6 +99,7 @@ class DomemaiAdapter(BaseSupplierAdapter):
                 min_price=min_price,
                 max_moq=moq,
                 market="supply",
+                api_key=str(get_settings().domemai_api_key or get_settings().domeggook_api_key or ""),
             )
             return [_as_domemai(row) for row in rows]
         except Exception as exc:
@@ -107,7 +108,12 @@ class DomemaiAdapter(BaseSupplierAdapter):
 
     def get_product(self, product_id: str) -> NormalizedProduct | None:
         try:
-            item = get_market_product(product_id, preferred_market="supply")
+            s = get_settings()
+            item = get_market_product(
+                product_id,
+                preferred_market="supply",
+                api_key=str(s.domemai_api_key or s.domeggook_api_key or ""),
+            )
             return _as_domemai(item) if item else None
         except Exception as exc:
             logger.error("도매매 공식 API 상세 조회 실패 [%s]: %s", product_id, exc)
