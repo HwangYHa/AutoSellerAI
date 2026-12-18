@@ -165,6 +165,8 @@ export type Overview = {
   };
 };
 
+export type FulfillmentMode = "dropship" | "stocked" | "made_to_order" | "oem" | "manual";
+
 export type ProductRow = {
   id: number;
   sku: string;
@@ -173,6 +175,7 @@ export type ProductRow = {
   category: string;
   status: string;
   product_type: string;
+  fulfillment_mode: FulfillmentMode;
   channels: string[];
   listing_count: number;
   active_listing_count: number;
@@ -193,6 +196,7 @@ export type SupplierMappingBoard = {
     needs_verification: number;
     ready: number;
     no_offer: number;
+    not_required: number;
   };
   items: Array<{
     product_id: number;
@@ -201,8 +205,9 @@ export type SupplierMappingBoard = {
     brand: string;
     category: string;
     product_status: string;
+    fulfillment_mode: FulfillmentMode;
     channels: string[];
-    mapping_status: "READY" | "NEEDS_VERIFICATION" | "NEEDS_SUPPLIER_MAPPING" | "NO_OFFER";
+    mapping_status: "READY" | "NEEDS_VERIFICATION" | "NEEDS_SUPPLIER_MAPPING" | "NO_OFFER" | "NOT_REQUIRED";
     placeholder_suppliers: string[];
     real_suppliers: string[];
     real_offer_count: number;
@@ -398,9 +403,12 @@ export type FulfillmentBoard = {
     item_status: string;
     fulfillment_id: number | null;
     fulfillment_status: string;
+    fulfillment_mode: FulfillmentMode;
     supplier_code: string;
     supplier_order_id: string;
     cost_amount_krw: number;
+    supply_cost_known: boolean;
+    shipping_cost_known: boolean;
     delivery_company: string;
     tracking_number: string;
     invoice_registered: boolean;
@@ -420,6 +428,7 @@ export type PricingBoard = {
     no_supplier_offer: number;
     negative_margin: number;
     proposal_eligible: number;
+    not_applicable: number;
   };
   policy: {
     target_margin_rate: number;
@@ -427,11 +436,15 @@ export type PricingBoard = {
     fallback_fee_rate: Record<string, number>;
     fee_estimated: boolean;
     supplier_cost_requires_verification: boolean;
+    internal_cost_requires_verification: boolean;
+    supported_fulfillment_modes: FulfillmentMode[];
   };
   items: Array<{
     listing_id: number;
     product_id: number;
     offer_id: number | null;
+    fulfillment_mode: FulfillmentMode;
+    cost_source: "supplier_offer" | "internal_profile";
     supplier_code: string;
     verification_source: string;
     sku: string;
@@ -527,6 +540,8 @@ export type InventoryBoard = {
     verified_stock_required: boolean;
     stale_stock_can_mutate: boolean;
     auto_soldout_default: boolean;
+    stocked_multi_variant_can_auto_mutate: boolean;
+    non_stock_modes: FulfillmentMode[];
   };
   items: Array<{
     product_id: number;
@@ -535,9 +550,12 @@ export type InventoryBoard = {
     brand: string;
     product_status: string;
     product_type: string;
+    fulfillment_mode: FulfillmentMode;
+    stock_applicable: boolean;
+    internal_stock_ambiguous: boolean;
     observed_stock: number | null;
     stock_verified: boolean;
-    stock_status: "VERIFIED" | "UNVERIFIED" | "NO_OFFER";
+    stock_status: "VERIFIED" | "UNVERIFIED" | "NO_OFFER" | "NOT_APPLICABLE";
     real_offer_count: number;
     verified_stock_offer_count: number;
     safety_stock: number;
@@ -649,6 +667,7 @@ export type SettlementBoard = {
     is_finalized: boolean;
     channel_settlement_linked: boolean;
     supplier_offer_id: number | null;
+    fulfillment_mode: FulfillmentMode;
     supplier_code: string;
     fulfillment_status: string;
     profit_confidence: "LOW" | "PROVISIONAL" | "CORE_COMPLETE" | "FINAL";
@@ -1089,6 +1108,7 @@ export type ProductDetail = {
     material: string;
     status: string;
     product_type: string;
+    fulfillment_mode: FulfillmentMode;
     created_at: string;
     updated_at: string;
   };
@@ -1098,6 +1118,14 @@ export type ProductDetail = {
     option_key: string;
     barcode: string;
     status: string;
+    fulfillment_unit_cost_krw: number | null;
+    fulfillment_shipping_cost_krw: number | null;
+    fulfillment_stock_qty: number | null;
+    fulfillment_reserved_qty: number;
+    fulfillment_unit_cost_known: boolean;
+    fulfillment_shipping_cost_known: boolean;
+    fulfillment_stock_known: boolean;
+    fulfillment_lead_time_days: number;
   }>;
   offers: Array<{
     id: number;
@@ -1157,6 +1185,7 @@ export type OrderDetail = {
     listing_id: number | null;
     listing_variant_id: number | null;
     supplier_offer_id: number | null;
+    fulfillment_mode: FulfillmentMode;
     product_name: string;
     quantity: number;
     unit_sale_price_krw: number;
@@ -1174,9 +1203,12 @@ export type OrderDetail = {
       id: number;
       supplier_code: string;
       supplier_order_id: string;
+      fulfillment_mode: FulfillmentMode;
       status: string;
       supply_cost_krw: number;
       shipping_cost_krw: number;
+      supply_cost_known: boolean;
+      shipping_cost_known: boolean;
       delivery_company: string;
       tracking_number: string;
       invoice_registered: boolean;

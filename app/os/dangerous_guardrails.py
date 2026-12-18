@@ -22,6 +22,7 @@ DANGEROUS_ACTIONS = {
     "marketplace.tracking.register",
     "supplier.order",
     "supplier.offer.switch",
+    "ai.image.generate",
 }
 
 

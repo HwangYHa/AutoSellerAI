@@ -203,7 +203,11 @@ class SmartStoreUploader:
         shipping_fee = int(product.get("shipping_fee", 3000))
         fee_type = "FREE" if shipping_fee == 0 else "PAID"
         options_raw = product.get("options", [])
-        option_payload = self._build_options(options_raw, product.get("stock", 999))
+        option_payload = self._build_options(
+            options_raw,
+            int(product.get("stock", 0) or 0),
+            stock_by_variant=product.get("stock_by_variant"),
+        )
         brand = product.get("brand") or "수입산"
         payload: dict[str, Any] = {
             "originProduct": {
@@ -212,7 +216,7 @@ class SmartStoreUploader:
                 "images": {"representativeImage": {"url": rep_images[0]}, "optionalImages": [{"url": u} for u in rep_images[1:]]},
                 "detailContent": detail_html,
                 "salePrice": (int(product["sell_price"]) // 10) * 10 or 10,
-                "stockQuantity": product.get("stock", 999),
+                "stockQuantity": max(0, int(product.get("stock", 0) or 0)),
                 "deliveryInfo": {
                     "deliveryType": "DELIVERY", "deliveryAttributeType": "NORMAL", "deliveryCompany": self._delivery_code,
                     "deliveryFee": {"deliveryFeeType": fee_type, **({"baseFee": shipping_fee or 2500, "deliveryFeePayType": "PREPAID"} if fee_type != "FREE" else {})},
@@ -250,7 +254,12 @@ class SmartStoreUploader:
         return r.json()
 
     @staticmethod
-    def _build_options(options_raw: list[dict], stock: int) -> dict | None:
+    def _build_options(
+        options_raw: list[dict],
+        stock: int,
+        *,
+        stock_by_variant: list[int] | None = None,
+    ) -> dict | None:
         if not options_raw:
             return None
         groups: dict[str, Any] = {}
@@ -258,19 +267,49 @@ class SmartStoreUploader:
         for i, opt in enumerate(options_raw[:2]):
             groups[f"optionGroupName{i+1}"] = opt.get("name", f"옵션{i+1}")
         combinations: list[dict] = []
+        expected_count = 0
         if len(values_list) == 1:
+            expected_count = len(values_list[0])
+        elif len(values_list) == 2:
+            expected_count = len(values_list[0]) * len(values_list[1])
+
+        explicit_stock = (
+            [max(0, int(value)) for value in stock_by_variant]
+            if isinstance(stock_by_variant, list)
+            else []
+        )
+        if explicit_stock and len(explicit_stock) != expected_count:
+            raise ValueError(
+                "스마트스토어 옵션 재고 수와 옵션 조합 수가 일치하지 않습니다."
+            )
+
+        cursor = 0
+        if len(values_list) == 1:
+            divisor = max(len(values_list[0]), 1)
             for v in values_list[0]:
                 clean_v = _clean_option_value(v)
                 if clean_v:
-                    combinations.append({"stockQuantity": max(1, stock // max(len(values_list[0]), 1)), "price": 0, "usable": True, "optionName1": clean_v})
+                    qty = (
+                        explicit_stock[cursor]
+                        if explicit_stock
+                        else max(0, int(stock) // divisor)
+                    )
+                    combinations.append({"stockQuantity": qty, "price": 0, "usable": True, "optionName1": clean_v})
+                    cursor += 1
         elif len(values_list) == 2:
+            divisor = max(len(values_list[0]) * len(values_list[1]), 1)
             for v1 in values_list[0]:
                 for v2 in values_list[1]:
                     cv1, cv2 = _clean_option_value(v1), _clean_option_value(v2)
                     if not cv1 or not cv2:
                         continue
-                    n = max(len(values_list[0]) * len(values_list[1]), 1)
-                    combinations.append({"stockQuantity": max(1, stock // n), "price": 0, "usable": True, "optionName1": cv1, "optionName2": cv2})
+                    qty = (
+                        explicit_stock[cursor]
+                        if explicit_stock
+                        else max(0, int(stock) // divisor)
+                    )
+                    combinations.append({"stockQuantity": qty, "price": 0, "usable": True, "optionName1": cv1, "optionName2": cv2})
+                    cursor += 1
         if not combinations:
             return None
         return {"optionCombinationSortType": "CREATE", "optionCombinationGroupNames": groups, "optionCombinations": combinations, "useStockManagement": True}

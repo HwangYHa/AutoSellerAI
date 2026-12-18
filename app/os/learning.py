@@ -110,6 +110,11 @@ def refresh_profit_learning_signals(*, tenant_id: int = 1) -> dict[str, Any]:
             }
             context = {
                 "supplier_offer_id": supplier_offer_id or None,
+                "fulfillment_mode": str(
+                    (fulfillment.fulfillment_mode if fulfillment else None)
+                    or item.fulfillment_mode
+                    or "dropship"
+                ),
                 "settlement_stage": "confirmed",
             }
             for signal_type, value in signals.items():

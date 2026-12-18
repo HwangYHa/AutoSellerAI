@@ -36,6 +36,7 @@ const statusMeta: Record<string, { label: string; className: string }> = {
   NEEDS_VERIFICATION: { label: "검증 필요", className: "riskPill" },
   NEEDS_SUPPLIER_MAPPING: { label: "공급처 매핑 필요", className: "riskPill" },
   NO_OFFER: { label: "오퍼 없음", className: "riskPill" },
+  NOT_REQUIRED: { label: "공급처 불필요", className: "statePill" },
 };
 
 export default async function ProductMappingPage({
@@ -67,6 +68,7 @@ export default async function ProductMappingPage({
     ["NEEDS_SUPPLIER_MAPPING", "공급처 매핑 필요"],
     ["NEEDS_VERIFICATION", "검증 필요"],
     ["READY", "발주 준비 완료"],
+    ["NOT_REQUIRED", "공급처 불필요"],
     ["NO_OFFER", "오퍼 없음"],
   ];
 
@@ -98,9 +100,14 @@ export default async function ProductMappingPage({
           <small>가격·배송비·재고·MOQ·옵션 검증 완료</small>
         </div>
         <div className="metricCard">
+          <span>공급처 불필요</span>
+          <strong>{won.format(data.metrics.not_required)}</strong>
+          <small>자체재고·주문제작·OEM·수동 이행</small>
+        </div>
+        <div className="metricCard">
           <span>오퍼 없음</span>
           <strong>{won.format(data.metrics.no_offer)}</strong>
-          <small>공급상품 연결 자체가 없음</small>
+          <small>위탁 상품인데 공급상품 연결 자체가 없음</small>
         </div>
       </section>
 
@@ -171,6 +178,7 @@ export default async function ProductMappingPage({
                     <td className="productIdentityCell">
                       <strong>{row.product_name}</strong>
                       <small className="cellSub mono">{row.sku}</small>
+                      <small className="cellSub">이행 {row.fulfillment_mode}</small>
                       <small className="cellSub">
                         {row.brand || "브랜드 미지정"} · {row.category || "카테고리 미지정"}
                       </small>
@@ -195,7 +203,9 @@ export default async function ProductMappingPage({
                       )}
                     </td>
                     <td>
-                      {row.real_suppliers.length ? (
+                      {row.mapping_status === "NOT_REQUIRED" ? (
+                        <span className="muted">공급처 발주 미사용</span>
+                      ) : row.real_suppliers.length ? (
                         <>
                           <strong>{row.real_suppliers.join(", ")}</strong>
                           <small className="cellSub">{row.real_offer_count}개 실제 오퍼</small>
@@ -215,7 +225,9 @@ export default async function ProductMappingPage({
                     <td>
                       <span className={meta.className}>{meta.label}</span>
                       <small className="cellSub">
-                        준비된 오퍼 {row.verified_ready_offer_count}
+                        {row.mapping_status === "NOT_REQUIRED"
+                          ? "내부 이행 프로필 사용"
+                          : `준비된 오퍼 ${row.verified_ready_offer_count}`}
                       </small>
                     </td>
                     <td className="mappingIssuesCell">
@@ -226,12 +238,21 @@ export default async function ProductMappingPage({
                         : <span className="muted">문제 없음</span>}
                     </td>
                     <td>
-                      <Link
-                        className="primaryButton compactButton"
-                        href={`/products/mapping/${row.product_id}`}
-                      >
-                        공급처 찾기
-                      </Link>
+                      {row.mapping_status === "NOT_REQUIRED" ? (
+                        <Link
+                          className="ghostButton compactButton"
+                          href={`/products?selected=${row.product_id}`}
+                        >
+                          이행 프로필
+                        </Link>
+                      ) : (
+                        <Link
+                          className="primaryButton compactButton"
+                          href={`/products/mapping/${row.product_id}`}
+                        >
+                          공급처 찾기
+                        </Link>
+                      )}
                     </td>
                   </tr>
                 );
@@ -271,7 +292,8 @@ export default async function ProductMappingPage({
         <h2>판매채널에서 가져온 상품은 자동발주 공급처로 간주하지 않습니다.</h2>
         <p>
           쿠팡·스마트스토어에서 역수집한 상품 정보에는 실제 도매 공급가·배송비·재고·MOQ가 없을 수 있습니다.
-          AutoSellerAI는 해당 값을 임의로 만들어 발주하지 않고, 실제 공급처 오퍼와 검증 정보가 준비된 경우에만 자동발주 후보로 승격합니다.
+          MercantOS는 해당 값을 임의로 만들어 발주하지 않고, 위탁 상품은 실제 공급처 오퍼와 검증 정보가 준비된 경우에만 자동발주 후보로 승격합니다.
+          비위탁 상품은 SupplierOffer 대신 상품센터의 이행 프로필 원가·재고 Truth를 사용합니다.
         </p>
       </section>
     </PageShell>

@@ -58,6 +58,7 @@ def supplier_mapping_board(
                     "needs_verification": 0,
                     "ready": 0,
                     "no_offer": 0,
+                    "not_required": 0,
                 },
                 "items": [],
                 "count": 0,
@@ -105,6 +106,7 @@ def supplier_mapping_board(
             "needs_verification": 0,
             "ready": 0,
             "no_offer": 0,
+            "not_required": 0,
         }
 
         requested_status = str(status or "").strip().upper()
@@ -128,7 +130,10 @@ def supplier_mapping_board(
                 and row[0].stock_qty is not None
             ]
 
-            if ready:
+            fulfillment_mode = str(product.fulfillment_mode or "dropship").lower()
+            if fulfillment_mode != "dropship":
+                mapping_status = "NOT_REQUIRED"
+            elif ready:
                 mapping_status = "READY"
             elif real:
                 mapping_status = "NEEDS_VERIFICATION"
@@ -138,7 +143,9 @@ def supplier_mapping_board(
                 mapping_status = "NO_OFFER"
 
             metrics["products"] += 1
-            if mapping_status == "READY":
+            if mapping_status == "NOT_REQUIRED":
+                metrics["not_required"] += 1
+            elif mapping_status == "READY":
                 metrics["ready"] += 1
             elif mapping_status == "NEEDS_VERIFICATION":
                 metrics["needs_verification"] += 1
@@ -160,7 +167,9 @@ def supplier_mapping_board(
                 if str(row.platform or "")
             })
             issues: list[str] = []
-            if mapping_status == "NEEDS_SUPPLIER_MAPPING":
+            if mapping_status == "NOT_REQUIRED":
+                issues.append("비위탁 상품: SupplierOffer 매핑 불필요")
+            elif mapping_status == "NEEDS_SUPPLIER_MAPPING":
                 issues.append("실제 도매 공급상품 연결 필요")
             elif mapping_status == "NO_OFFER":
                 issues.append("SupplierOffer 없음")
@@ -187,6 +196,7 @@ def supplier_mapping_board(
                 "brand": str(product.brand or ""),
                 "category": str(product.category or ""),
                 "product_status": str(product.status or ""),
+                "fulfillment_mode": fulfillment_mode,
                 "channels": channels,
                 "mapping_status": mapping_status,
                 "placeholder_suppliers": sorted({

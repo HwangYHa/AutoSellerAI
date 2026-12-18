@@ -1,6 +1,7 @@
 """Stable tenant-aware HTTP contract for AutoSellerAI Commerce OS v4."""
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, Generic, TypeVar
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
@@ -10,6 +11,7 @@ from app.db import get_db
 from app.integrations.marketplaces import list_marketplace_adapters
 from app.observability import observability_status
 from app.os.ai_agent import query_operations_conversation
+from app.os.ad_attribution import ad_cost_fact_status, ingest_ad_cost_facts, reconcile_ad_cost_facts
 from app.os.ai_conversation import conversation_view
 from app.os.approval_execution import stage_approved_action
 from app.os.approvals import decide_approval
@@ -31,6 +33,8 @@ from app.os.automation_engine import (
     workflow_builder_catalog,
 )
 from app.os.dangerous_guardrails import guardrail_status
+from app.os.fulfillment_automation import register_non_dropship_tracking
+from app.os.fulfillment_modes import fulfillment_profile, update_fulfillment_profile
 from app.os.learning import learning_profile, refresh_profit_learning_signals
 from app.os.profit_simulator import simulate_listing
 from app.os.shadow_mode import evaluate_shadow_action
@@ -43,6 +47,7 @@ from app.os.control_center_read_model import (
 from app.os.commands import COMMAND_ROUTES, stage_command
 from app.os.commerce_ops import set_shipment_hold
 from app.os.models import OSApprovalRequest, OSSettlementLine
+from app.os.operations import request_order_fulfillment
 from app.os.inventory_ops_service import create_inventory_stock_proposals, update_inventory_policies
 from app.os.product_bulk import create_bulk_price_proposals, create_listing_price_proposals
 from app.os.supplier_mapping_read_model import supplier_mapping_board
@@ -119,10 +124,46 @@ class OrderMappingReconcileRequest(BaseModel):
     limit: int = Field(default=1000, ge=1, le=5000)
 
 
+class FulfillmentProfileRequest(BaseModel):
+    fulfillment_mode: str = Field(min_length=1, max_length=30)
+    variant_id: int | None = Field(default=None, gt=0)
+    unit_cost_krw: int | None = Field(default=None, ge=0)
+    shipping_cost_krw: int | None = Field(default=None, ge=0)
+    stock_qty: int | None = Field(default=None, ge=0)
+    unit_cost_known: bool = False
+    shipping_cost_known: bool = False
+    stock_known: bool = False
+    lead_time_days: int = Field(default=0, ge=0, le=3650)
+
+
+class FulfillmentTrackingRequest(BaseModel):
+    delivery_company: str = Field(min_length=1, max_length=80)
+    tracking_number: str = Field(min_length=1, max_length=140)
+
+
 class SettlementAdAttributionRequest(BaseModel):
     status: str
     ad_cost_krw: int = Field(default=0, ge=0)
     source_ref: str = Field(min_length=1, max_length=240)
+
+
+class AdCostFactInput(BaseModel):
+    fact_key: str = Field(default="", max_length=200)
+    platform: str = Field(min_length=1, max_length=40)
+    source_type: str = Field(default="report", min_length=1, max_length=60)
+    source_ref: str = Field(min_length=1, max_length=240)
+    external_order_id: str = Field(default="", max_length=220)
+    external_item_id: str = Field(default="", max_length=220)
+    external_product_id: str = Field(default="", max_length=220)
+    attribution_status: str = Field(default="unattributed", max_length=20)
+    ad_cost_krw: int = Field(default=0, ge=0)
+    observed_at: datetime | None = None
+    raw: dict[str, Any] = Field(default_factory=dict)
+
+
+class AdCostFactBatchRequest(BaseModel):
+    facts: list[AdCostFactInput] = Field(min_length=1, max_length=2000)
+    reconcile: bool = True
 
 
 class ProfitSimulationRequest(BaseModel):
@@ -781,6 +822,50 @@ def get_product_detail(
         raise HTTPException(status_code=404, detail="상품을 찾을 수 없습니다.") from exc
 
 
+@router.get("/products/{product_id}/fulfillment-profile")
+def get_product_fulfillment_profile(
+    product_id: int,
+    variant_id: int | None = Query(default=None, gt=0),
+    tid: int = Depends(tenant_id),
+) -> dict[str, Any]:
+    try:
+        return fulfillment_profile(
+            tenant_id=tid,
+            product_id=product_id,
+            variant_id=variant_id,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/products/{product_id}/fulfillment-profile")
+def set_product_fulfillment_profile(
+    product_id: int,
+    body: FulfillmentProfileRequest,
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    _ = actor
+    try:
+        return update_fulfillment_profile(
+            tenant_id=tid,
+            product_id=product_id,
+            fulfillment_mode=body.fulfillment_mode,
+            variant_id=body.variant_id,
+            unit_cost_krw=body.unit_cost_krw,
+            shipping_cost_krw=body.shipping_cost_krw,
+            stock_qty=body.stock_qty,
+            unit_cost_known=body.unit_cost_known,
+            shipping_cost_known=body.shipping_cost_known,
+            stock_known=body.stock_known,
+            lead_time_days=body.lead_time_days,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 @router.get("/orders")
 def get_orders(
     status: str = "",
@@ -843,6 +928,43 @@ def get_fulfillment(
     tid: int = Depends(tenant_id),
 ) -> dict[str, Any]:
     return fulfillment_board(tid, limit=limit)
+
+
+@router.post("/fulfillment/order-items/{order_item_id}/prepare")
+def prepare_fulfillment(
+    order_item_id: int,
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    result = request_order_fulfillment(
+        order_item_id,
+        actor=actor.email or actor.display_name or "operator",
+        tenant_id=tid,
+    )
+    if not result.get("ok"):
+        raise HTTPException(status_code=409, detail=result)
+    return result
+
+
+@router.post("/fulfillment/{fulfillment_id}/tracking")
+def register_internal_fulfillment_tracking(
+    fulfillment_id: int,
+    body: FulfillmentTrackingRequest,
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    _ = actor
+    try:
+        return register_non_dropship_tracking(
+            tenant_id=tid,
+            fulfillment_id=fulfillment_id,
+            delivery_company=body.delivery_company,
+            tracking_number=body.tracking_number,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.get("/inventory")
@@ -920,6 +1042,43 @@ def get_settlement(
         limit=limit,
         offset=offset,
     )
+
+
+@router.get("/settlement/ad-cost-facts")
+def get_ad_cost_facts(
+    limit: int = Query(default=200, ge=1, le=1000),
+    tid: int = Depends(tenant_id),
+) -> dict[str, Any]:
+    return ad_cost_fact_status(tenant_id=tid, limit=limit)
+
+
+@router.post("/settlement/ad-cost-facts")
+def import_ad_cost_facts(
+    body: AdCostFactBatchRequest,
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    _ = actor
+    try:
+        return ingest_ad_cost_facts(
+            tenant_id=tid,
+            facts=[row.model_dump() for row in body.facts],
+            reconcile=body.reconcile,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/settlement/ad-cost-facts/reconcile")
+def reconcile_imported_ad_cost_facts(
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    _ = actor
+    return {
+        "ok": True,
+        **reconcile_ad_cost_facts(tenant_id=tid),
+    }
 
 
 @router.post("/settlement/{settlement_line_id}/ad-attribution")

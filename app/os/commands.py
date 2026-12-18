@@ -17,6 +17,7 @@ COMMAND_ROUTES: dict[str, tuple[str, str]] = {
     "marketplace.price.update": ("marketplace_command", "dangerous"),
     "marketplace.stock.update": ("marketplace_command", "dangerous"),
     "marketplace.tracking.register": ("marketplace_command", "dangerous"),
+    "ai.image.generate": ("paid_ai_generation", "dangerous"),
     "automation.event.evaluate": ("automation_event", "automation"),
 }
 

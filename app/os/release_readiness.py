@@ -15,6 +15,7 @@ from app.observability import observability_status
 from app.os.control_center_read_model import integration_board
 from app.os.pii_protection import pii_protection_status
 from app.os.runtime_health import get_runtime_health
+from app.os.models import OSProduct
 from app.os.saas_models import OSUser
 
 
@@ -44,6 +45,19 @@ def _check(
     )
 
 
+def _dropship_product_count(tenant_id: int) -> int:
+    with get_db() as db:
+        query = db.query(OSProduct).filter(
+            OSProduct.tenant_id == int(tenant_id),
+            OSProduct.fulfillment_mode == "dropship",
+        )
+        counter = getattr(query, "count", None)
+        if callable(counter):
+            return int(counter())
+        # Keeps lightweight test doubles/backward-compatible query wrappers usable.
+        return len(query.all())
+
+
 def get_production_readiness(
     tenant_id: int = 1,
     *,
@@ -66,6 +80,7 @@ def get_production_readiness(
     integrations = integration_board(int(tenant_id))
     obs = observability_status("autoseller-api")
     pii = pii_protection_status()
+    dropship_products = _dropship_product_count(int(tenant_id))
 
     with get_db() as db:
         owners = db.query(OSUser).filter(
@@ -255,15 +270,22 @@ def get_production_readiness(
 
     supplier_total = int(integrations["metrics"].get("suppliers", 0))
     supplier_ready = int(integrations["metrics"].get("suppliers_configured", 0))
-    supplier_ok = supplier_ready >= 1
+    supplier_required = dropship_products > 0
+    supplier_ok = (supplier_ready >= 1) or not supplier_required
     _check(
         rows,
         key="supplier_integration",
         label="Supplier integration",
         status="pass" if supplier_ok else "fail",
         blocking=not supplier_ok,
-        detail=f"configured={supplier_ready}/{supplier_total}",
-        remediation="오너클랜/온채널/도매꾹·도매매 등 최소 1개 공급처 연결을 설정하세요.",
+        detail=(
+            f"configured={supplier_ready}/{supplier_total}, "
+            f"dropship_products={dropship_products}, required={str(supplier_required).lower()}"
+        ),
+        remediation=(
+            "위탁판매 상품이 있으므로 오너클랜/온채널/도매꾹·도매매 등 "
+            "최소 1개 공급처 연결을 설정하세요."
+        ),
     )
 
     monitoring_ok = bool(obs.get("sentry_enabled") or obs.get("otel_enabled"))

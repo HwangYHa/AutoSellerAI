@@ -1,3 +1,7 @@
+param(
+    [switch]$LegacyUI
+)
+
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version 2.0
 
@@ -39,12 +43,18 @@ Write-Host "[4/8] Build latest images"
 & docker compose build --pull
 if ($LASTEXITCODE -ne 0) { throw "docker compose build failed." }
 
-Write-Host "[5/8] Remove historical CI test pollution"
-& docker compose run --rm --no-deps autoseller python scripts/cleanup_ci_test_pollution.py --apply
-if ($LASTEXITCODE -ne 0) { throw "CI test pollution cleanup failed." }
+Write-Host "[5/8] Remove historical CI test pollution from legacy SQLite sources"
+foreach ($sqlitePath in @("/app/sqlite/autoseller.db", "/app/data/autoseller.db")) {
+    & docker compose run --rm --no-deps -e DATABASE_URL= -e "DB_PATH=$sqlitePath" autoseller python scripts/cleanup_ci_test_pollution.py --apply
+    if ($LASTEXITCODE -ne 0) { throw "CI test pollution cleanup failed for $sqlitePath." }
+}
 
-Write-Host "[6/8] Start all services"
-& docker compose up -d --force-recreate
+Write-Host "[6/8] Start primary services"
+if ($LegacyUI) {
+    & docker compose --profile legacy-ui up -d --force-recreate
+} else {
+    & docker compose up -d --force-recreate
+}
 if ($LASTEXITCODE -ne 0) { throw "docker compose up failed." }
 
 Write-Host "[7/8] Wait for service health"
@@ -57,12 +67,16 @@ $redisOk = $false
 do {
     Start-Sleep -Seconds 5
 
-    try {
-        $sellerResponse = Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 -Uri "http://localhost:8501/_stcore/health"
-        $sellerOk = ($sellerResponse.StatusCode -eq 200)
-    }
-    catch {
-        $sellerOk = $false
+    if ($LegacyUI) {
+        try {
+            $sellerResponse = Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 -Uri "http://localhost:8501/_stcore/health"
+            $sellerOk = ($sellerResponse.StatusCode -eq 200)
+        }
+        catch {
+            $sellerOk = $false
+        }
+    } else {
+        $sellerOk = $true
     }
 
     try {
@@ -89,7 +103,7 @@ do {
         $redisOk = $false
     }
 
-    Write-Host ("health seller={0} api={1} social={2} redis={3}" -f $sellerOk, $apiOk, $socialOk, $redisOk)
+    Write-Host ("health legacy-ui={0} api={1} social={2} redis={3}" -f ($(if ($LegacyUI) { $sellerOk } else { "disabled" })), $apiOk, $socialOk, $redisOk)
 
     if ($sellerOk -and $apiOk -and $socialOk -and $redisOk) {
         break
@@ -100,7 +114,11 @@ while ((Get-Date) -lt $deadline)
 if (-not ($sellerOk -and $apiOk -and $socialOk -and $redisOk)) {
     Write-Host "Deployment health check failed." -ForegroundColor Red
     & docker compose ps
-    & docker compose logs --tail=120 autoseller seller-api social-api seller-worker seller-dangerous-worker seller-scheduler redis
+    if ($LegacyUI) {
+        & docker compose logs --tail=120 autoseller seller-api web-console social-api seller-worker seller-dangerous-worker seller-scheduler redis
+    } else {
+        & docker compose logs --tail=120 seller-api web-console social-api seller-worker seller-dangerous-worker seller-scheduler redis
+    }
     throw "One or more required services failed health checks."
 }
 
@@ -109,7 +127,8 @@ Write-Host "[8/8] Final service status"
 
 Write-Host ""
 Write-Host "Deployment completed." -ForegroundColor Green
-Write-Host "Seller OS:  http://localhost:8501"
+Write-Host "MercantOS:  http://localhost:3000"
+if ($LegacyUI) { Write-Host "Legacy UI:  http://localhost:8501" }
 Write-Host "Seller API: http://localhost:8001/health"
 Write-Host "Social API: http://localhost:8000/health"
 Write-Host ""

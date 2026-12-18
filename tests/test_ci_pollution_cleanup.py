@@ -49,9 +49,13 @@ def test_cleanup_removes_only_known_ci_product(tmp_path, monkeypatch):
 
 def test_local_deploy_runs_ci_cleanup_before_services_start():
     script = Path("scripts/deploy_local.ps1").read_text(encoding="utf-8")
-    cleanup_cmd = "docker compose run --rm --no-deps autoseller python scripts/cleanup_ci_test_pollution.py --apply"
+    cleanup_script = "scripts/cleanup_ci_test_pollution.py --apply"
     start_cmd = "docker compose up -d --force-recreate"
 
-    assert cleanup_cmd in script
+    assert cleanup_script in script
+    assert 'DB_PATH=$sqlitePath' in script
+    assert 'DATABASE_URL=' in script
+    assert '/app/sqlite/autoseller.db' in script
+    assert '/app/data/autoseller.db' in script
     assert start_cmd in script
-    assert script.index(cleanup_cmd) < script.index(start_cmd)
+    assert script.index(cleanup_script) < script.index(start_cmd)

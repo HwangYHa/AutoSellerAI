@@ -93,6 +93,7 @@ def _upsert_product(db, legacy: Product) -> OSProduct:
             material=legacy.material or "",
             status=status_map.get(legacy.status, "draft"),
             product_type="dropship",
+            fulfillment_mode="dropship",
             content_json=_dumps(content),
         )
         db.add(row)
@@ -141,6 +142,11 @@ def _sync_offers(db, product_map: dict[int, OSProduct], variant_map: dict[int, O
     }
     for legacy in db.query(Product).all():
         os_product = product_map[legacy.id]
+        if str(os_product.fulfillment_mode or "dropship") != "dropship":
+            # Internal/OEM/manual fulfillment intentionally has no supplier-order
+            # dependency. Preserve any historical offers already present, but do
+            # not recreate or refresh them from legacy supplier fields.
+            continue
         supplier = _supplier(db, legacy.source)
         variant = variant_map.get(legacy.id)
         raw = raw_by_key.get((str(legacy.source or ""), str(legacy.source_id or "")))
@@ -407,6 +413,10 @@ def _sync_orders(db, product_map: dict[int, OSProduct], variant_map: dict[int, O
                     int(round(float(legacy.unit_price or 0)))
                     * max(1, int(legacy.quantity or 1))
                 ),
+                fulfillment_mode=(
+                    str(os_product.fulfillment_mode or "dropship")
+                    if os_product else "dropship"
+                ),
                 status=desired_item_status,
                 exception_code="UNLINKED_PRODUCT" if not os_product else "",
             )
@@ -458,7 +468,11 @@ def _sync_orders(db, product_map: dict[int, OSProduct], variant_map: dict[int, O
             )
 
         if os_product:
-            supplier = _supplier(db, legacy.supplier or "") if legacy.supplier else None
+            supplier = (
+                _supplier(db, legacy.supplier or "")
+                if legacy.supplier and str(item.fulfillment_mode or "dropship") == "dropship"
+                else None
+            )
             offer = None
             if supplier:
                 offer = db.query(OSSupplierOffer).filter_by(
@@ -478,6 +492,7 @@ def _sync_orders(db, product_map: dict[int, OSProduct], variant_map: dict[int, O
                         supplier_offer_id=offer.id if offer else None,
                         supplier_code=legacy.supplier or "",
                         supplier_order_id=legacy.supplier_order_id or "",
+                        fulfillment_mode=str(item.fulfillment_mode or "dropship"),
                         status=desired_fulfillment_status,
                         quantity=item.quantity,
                         delivery_company=legacy.delivery_company or "",
@@ -554,12 +569,21 @@ def _sync_financials(db, product_map: dict[int, OSProduct]) -> int:
             "settled_at": legacy.settled_at,
         }
         if not line:
-            line = OSSettlementLine(order_item_id=item.id, platform=legacy.platform, **values)
+            # Compatibility seed only. Legacy financial columns are not an
+            # append-only source of truth and may encode unknown as zero.
+            # Therefore they may initialize an estimated summary, but they can
+            # never overwrite an existing canonical ledger-backed line.
+            line = OSSettlementLine(
+                tenant_id=int(order.tenant_id or 1),
+                order_item_id=item.id,
+                platform=legacy.platform,
+                settlement_stage="estimated",
+                ad_cost_attribution_status="unattributed",
+                is_finalized=False,
+                **values,
+            )
             db.add(line)
             changed += 1
-        else:
-            for key, value in values.items():
-                setattr(line, key, value)
     return changed
 
 

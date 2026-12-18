@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.db import get_db
-from app.os.models import OSListing, OSSupplierOffer
+from app.os.models import OSListing, OSProduct, OSProductVariant, OSSupplierOffer
 from app.os.quality_models import OSOfferVerification
 
 
@@ -116,15 +116,51 @@ def simulate_listing(
         ).first()
         if listing is None:
             raise LookupError("Listing을 찾을 수 없습니다.")
-        selected = _verified_offer_for_listing(db, listing)
-        if selected is None:
-            raise ValueError("검증 완료된 공급가·배송비 SupplierOffer가 없습니다.")
-        offer, verification = selected
+        product = db.get(OSProduct, int(listing.product_id))
+        if product is None:
+            raise LookupError("Listing 상품을 찾을 수 없습니다.")
+        fulfillment_mode = str(product.fulfillment_mode or "dropship").lower()
+        offer = None
+        verification = None
+        cost_source = ""
+        if fulfillment_mode == "dropship":
+            selected = _verified_offer_for_listing(db, listing)
+            if selected is None:
+                raise ValueError("검증 완료된 공급가·배송비 SupplierOffer가 없습니다.")
+            offer, verification = selected
+            supply_price = int(offer.supply_price_krw or 0)
+            shipping_cost = int(offer.shipping_fee_krw or 0)
+            cost_source = "supplier_offer"
+        else:
+            profiles = db.query(OSProductVariant).filter(
+                OSProductVariant.product_id == int(product.id),
+                OSProductVariant.status == "active",
+            ).all()
+            complete = [
+                profile for profile in profiles
+                if bool(profile.fulfillment_unit_cost_known)
+                and profile.fulfillment_unit_cost_krw is not None
+                and bool(profile.fulfillment_shipping_cost_known)
+                and profile.fulfillment_shipping_cost_krw is not None
+            ]
+            if not profiles or len(complete) != len(profiles):
+                raise ValueError("비위탁 상품의 옵션별 원가·출고비가 모두 확인되지 않았습니다.")
+            profile = max(
+                complete,
+                key=lambda row: (
+                    int(row.fulfillment_unit_cost_krw or 0)
+                    + int(row.fulfillment_shipping_cost_krw or 0)
+                ),
+            )
+            supply_price = int(profile.fulfillment_unit_cost_krw or 0)
+            shipping_cost = int(profile.fulfillment_shipping_cost_krw or 0)
+            cost_source = "internal_profile"
+
         fee_bps = int(_DEFAULT_FEE_BPS.get(str(listing.platform or "").lower(), 1000))
         result = simulate_profitability(
             sale_price_krw=int(sale_price_krw if sale_price_krw is not None else listing.sale_price_krw or 0),
-            supply_price_krw=int(offer.supply_price_krw or 0),
-            shipping_fee_krw=int(offer.shipping_fee_krw or 0),
+            supply_price_krw=supply_price,
+            shipping_fee_krw=shipping_cost,
             platform_fee_bps=fee_bps,
             target_margin_bps=target_margin_bps,
             return_rate_bps=return_rate_bps,
@@ -136,7 +172,12 @@ def simulate_listing(
             "listing_id": int(listing.id),
             "platform": str(listing.platform or ""),
             "external_product_id": str(listing.external_product_id or ""),
-            "offer_id": int(offer.id),
-            "verification_status": str(verification.verification_status or ""),
+            "fulfillment_mode": fulfillment_mode,
+            "cost_source": cost_source,
+            "offer_id": int(offer.id) if offer else None,
+            "verification_status": (
+                str(verification.verification_status or "")
+                if verification else "internal_profile"
+            ),
             **result,
         }
