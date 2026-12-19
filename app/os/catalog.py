@@ -16,6 +16,7 @@ from app.os.catalog_contracts import SupplierCatalogItem, SupplierCatalogVariant
 from app.os.models import OSProduct, OSProductVariant, OSSupplier, OSSupplierOffer
 from app.os.quality_models import OSOfferVerification
 from app.os.schema import ensure_os_schema
+from app.suppliers.category import category_label
 
 
 def _json(value: Any) -> str:
@@ -73,7 +74,7 @@ def _resolve_product(db, supplier: OSSupplier, item: SupplierCatalogItem, produc
         sku=sku,
         name=item.name.strip(),
         brand=item.brand.strip(),
-        category=item.category.strip(),
+        category=category_label(item.category),
         origin=item.origin.strip(),
         material=item.material.strip(),
         status="review" if quality else "ready",
@@ -82,6 +83,7 @@ def _resolve_product(db, supplier: OSSupplier, item: SupplierCatalogItem, produc
             "images": list(item.images),
             "detail_images": list(item.detail_images),
             "detail_html": item.detail_html,
+            "supplier_category_raw": item.category,
             "supplier_origin": {
                 "supplier_code": item.supplier_code,
                 "supplier_product_id": item.supplier_product_id,
@@ -191,7 +193,7 @@ def ingest_supplier_catalog_item(
         if update_product_fields:
             product.name = item.name.strip() or product.name
             product.brand = item.brand.strip()
-            product.category = item.category.strip()
+            product.category = category_label(item.category)
             product.origin = item.origin.strip()
             product.material = item.material.strip()
             if product.status in {"draft", "review", "ready"}:
@@ -200,6 +202,7 @@ def ingest_supplier_catalog_item(
                 "images": list(item.images),
                 "detail_images": list(item.detail_images),
                 "detail_html": item.detail_html,
+                "supplier_category_raw": item.category,
                 "supplier_origin": {
                     "supplier_code": item.supplier_code,
                     "supplier_product_id": item.supplier_product_id,

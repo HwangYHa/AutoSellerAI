@@ -74,6 +74,7 @@ const groups: NavGroup[] = [
       { label: "계정·권한", href: "/account" },
       { label: "출시 준비", href: "/release" },
       { label: "시작하기", href: "/onboarding" },
+      { label: "사용자 매뉴얼", href: "/help" },
     ],
   },
 ];

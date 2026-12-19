@@ -61,7 +61,7 @@ export default async function ThreadsPage({ searchParams }: { searchParams: Prom
             </>
           ) : (
             <>
-              <p className="muted">8501의 API 설정 화면과 동일한 OAuth 계정을 사용합니다. 토큰 원문은 화면에 노출하지 않습니다.</p>
+              <p className="muted">연동 화면에서 Threads OAuth 앱 정보를 관리할 수 있습니다.</p>
               <form action={connectThreads}><button className="primaryButton" type="submit">Threads 계정 연결</button></form>
             </>
           )}

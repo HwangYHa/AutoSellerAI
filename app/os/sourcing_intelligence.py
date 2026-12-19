@@ -12,7 +12,6 @@ import hashlib
 import hmac
 import json
 import math
-import os
 import time
 from datetime import date, timedelta
 from typing import Any
@@ -21,6 +20,7 @@ from urllib.request import Request, urlopen
 
 from app.os.sourcing import import_supplier_product
 from app.suppliers.registry import list_registered, search_all
+from app.security.integration_settings import integration_value
 
 
 SUPPLIER_LABELS = {
@@ -33,7 +33,7 @@ SUPPLIER_LABELS = {
 
 def _env(*names: str) -> str:
     for name in names:
-        value = str(os.getenv(name, "") or "").strip()
+        value = integration_value(name).strip()
         if value:
             return value
     return ""

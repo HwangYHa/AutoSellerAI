@@ -1,0 +1,53 @@
+/* Responsive operator console: never shrink data tables into unreadable columns. */
+:where(button, a, input, select):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+@media (max-width: 900px) {
+  .appFrame { display: block; }
+  .playautoSidebar { position: relative; width: 100%; height: auto; padding: 10px; z-index: 30; }
+  .sidebarWorkbench { display: block; }
+  .primaryRail { display: flex !important; gap: 5px; overflow-x: auto; scrollbar-width: thin; }
+  .primaryRailItem { flex: 0 0 auto; min-width: 65px; }
+  .secondaryRail { display: block; width: 100%; }
+  .secondaryRailNav { display: flex !important; gap: 5px; overflow-x: auto; }
+  .secondaryRailItem { white-space: nowrap; flex: 0 0 auto; }
+  .workbenchFrame, .mainArea { min-width: 0; width: 100%; }
+  .mainArea { padding: 16px 12px 48px; }
+  .workspaceSearch, .workspaceToolbar, .orderSyncToolbar { flex-wrap: wrap; }
+  .workspaceSearch input, .workspaceSearch select { min-width: 0; max-width: 100%; }
+  .tableWrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .tableWrap table { min-width: 850px; }
+  .metricGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .panelHead, .gridHeadRight { flex-wrap: wrap; }
+  .detailDrawer { width: min(100vw, 680px); padding: 18px; }
+}
+@media (max-width: 480px) {
+  .metricGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .metricCard { min-width: 0; padding: 12px; min-height: 100px; }
+  .metricCard strong { font-size: 22px; }
+  .workspaceSearch { display: flex; width: 100%; }
+  .workspaceSearch .searchField { flex: 1 1 100%; min-width: 0; }
+  .workspaceSearch button, .workspaceSearch a { min-height: 44px; }
+  .panel { padding: 14px; }
+  .tablePanel { padding: 0; }
+  .tableWrap td, .tableWrap th { padding: 10px; }
+}
+
+/* Compact mobile operator workbench; preserve horizontal scrolling for tables. */
+@media (max-width: 900px) {
+  .topWorkbenchBar { position: sticky; top: 0; z-index: 40; width: 100%; }
+  .topBrandRow { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+  .topAnnouncement { display: none; }
+  .workbenchTabRow { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+  .workspaceTabs { display: flex; overflow-x: auto; width: 100%; padding-bottom: 4px; }
+  .workspaceTab { flex: 0 0 auto; white-space: nowrap; }
+  .globalWorkbenchSearch { flex: 1 1 240px; min-width: 0; }
+  .globalWorkbenchSearch input { min-width: 0; width: 100%; }
+  .quickActionBar { flex: 0 0 auto; }
+  .quickPopoverPanel { max-width: min(92vw, 320px); }
+  .tableWrap { overscroll-behavior-x: contain; }
+}
+@media (max-width: 520px) {
+  .topWorkbenchBar { padding: 4px 8px; }
+  .topUtilities a, .topUtilities button { min-width: 32px; min-height: 32px; }
+  .quickActionBar { width: 100%; justify-content: flex-end; }
+  .quickButton { min-height: 40px; }
+}

@@ -42,3 +42,6 @@ credentials/
 *.key
 # Local PostgreSQL backups may contain business/PII data.
 backups/
+
+# Encrypted console integration settings
+data/integrations.enc*

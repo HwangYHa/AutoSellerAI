@@ -167,7 +167,8 @@ def test_normal_seller_os_ui_does_not_own_threads_orm_or_external_mutations():
     assert 'queue_name="dangerous"' in workspace
     assert "legacy_app" not in entrypoint
     assert not (root / "gui/app.py").exists()
-    assert 'streamlit", "run", "gui/main.py"' in dockerfile
+    assert 'CMD ["uvicorn", "app.os.api:app"' in dockerfile
+    assert "8501" not in dockerfile
     assert 'page_link("main.py"' in entrypoint
     assert "seller-dangerous-worker" in compose
     assert "오늘 할 일" in workspace

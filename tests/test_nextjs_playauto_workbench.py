@@ -46,7 +46,8 @@ def test_core_grids_expose_contextual_operations_actions():
 
     assert "gridActionToolbar" in products
     assert "상품 매핑" in products
-    assert "주문 수집" in orders
+    assert "주문 동기화" in orders
+    assert "누락 주문 가져오기" not in orders
     assert "발주·배송" in orders
     assert "가격 승인" in pricing
     assert "schedulerQuickGrid" in automation

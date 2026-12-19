@@ -65,7 +65,7 @@ export default async function OverviewPage() {
         <div className="panelHead">
           <div>
             <span className="eyebrow">운영 도구 허브</span>
-            <h2>8501 기능을 3000 데이터 흐름으로 연결</h2>
+            <h2>상품·콘텐츠 운영</h2>
           </div>
           <Link className="ghostButton" href="/flow">원큐 운영 보기</Link>
         </div>

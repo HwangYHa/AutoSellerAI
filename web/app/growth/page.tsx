@@ -186,7 +186,7 @@ export default async function GrowthPage({
         </article>
         <article className="panel">
           <span className="eyebrow">콘텐츠 운영</span>
-          <h2>8501 콘텐츠 기능을 같은 캠페인 안에서 실행</h2>
+          <h2>캠페인 콘텐츠 작업</h2>
           <p className="muted">AI 콘텐츠·상세이미지·Threads 준비는 campaign_key와 workflow_id를 유지합니다. 비용이 발생할 수 있는 상세 이미지 생성은 별도 버튼으로만 실행합니다.</p>
           <div className="pipeline">
             <span>AI 카피</span><i>→</i><span>이미지 생성</span><i>→</i><span>예약 게시</span><i>→</i><span>수익 학습</span>

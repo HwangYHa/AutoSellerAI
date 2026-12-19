@@ -330,23 +330,24 @@ export default async function SupplierMappingDetailPage({
             <input
               name="q"
               defaultValue={defaultQuery}
-              placeholder="온채널: 상품명 검색 · 오너클랜: 상품코드 검색"
+              placeholder="공급처 상품명 또는 상품코드"
             />
           </div>
           <select name="supplier" defaultValue={supplier}>
-            <option value="">온채널 + 오너클랜</option>
+            <option value="">모든 공급처</option>
             <option value="onchannel">온채널</option>
             <option value="ownerclan">오너클랜</option>
+            <option value="domeggook">도매꾹</option>
+            <option value="domemai">도매매</option>
+            <option value="domesin">도매의신</option>
           </select>
           <input type="hidden" name="search" value="1" />
           <button className="primaryButton" type="submit">실시간 검색</button>
         </form>
 
         <div className="mappingSearchGuide">
-          <span>온채널</span>
-          <p>상품명으로 검색합니다. 로그인 계정에서 확인 가능한 공급가만 검증값으로 인정합니다.</p>
-          <span>오너클랜</span>
-          <p>현재 안전 지원 범위는 상품코드 직접 조회입니다. 상품명 검색 결과를 임의 추측하지 않습니다.</p>
+          <span>도매의신</span>
+          <p>전체 상품에서 찾으려면 TS로 시작하는 상품코드를 입력하세요. 상품명 검색은 최근 등록 상품을 조회합니다.</p>
         </div>
       </section>
 
@@ -470,7 +471,7 @@ export default async function SupplierMappingDetailPage({
                   {!candidates.items.length ? (
                     <tr>
                       <td className="emptyCell" colSpan={9}>
-                        검색 결과가 없습니다. 온채널은 다른 상품명으로, 오너클랜은 정확한 상품코드로 다시 검색해보세요.
+                        검색 결과가 없습니다. 상품명이나 공급처 상품코드를 확인하세요.
                       </td>
                     </tr>
                   ) : null}

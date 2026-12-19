@@ -18,10 +18,6 @@ RUN pip install -r requirements.txt
 COPY . .
 RUN mkdir -p data
 
-EXPOSE 8501
+EXPOSE 8001
 
-CMD ["streamlit", "run", "gui/main.py", \
-     "--server.port=8501", \
-     "--server.address=0.0.0.0", \
-     "--server.headless=true", \
-     "--browser.gatherUsageStats=false"]
+CMD ["uvicorn", "app.os.api:app", "--host", "0.0.0.0", "--port", "8001"]

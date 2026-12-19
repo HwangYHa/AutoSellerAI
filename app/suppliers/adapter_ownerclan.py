@@ -1,9 +1,4 @@
-"""오너클랜 판매사 API 공급처 어댑터.
-
-현재 공식 문서로 확인 가능한 단일 상품 조회(item key)를 우선 안정 지원한다.
-검색창에 오너클랜 상품코드(W000000 등)를 입력하면 직접 조회한다.
-광범위 키워드 목록 검색은 오너클랜 GraphQL 스키마를 실제 계정으로 확인한 뒤 확장한다.
-"""
+"""오너클랜 판매사 API를 사용한 상품코드·상품명 검색."""
 from __future__ import annotations
 
 import logging
@@ -15,7 +10,7 @@ from app.suppliers.ownerclan import get_ownerclan_client
 
 logger = logging.getLogger(__name__)
 
-_OWNERCLAN_KEY = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{4,}$")
+_OWNERCLAN_KEY = re.compile(r"^[Ww][A-Za-z0-9]{5,}$")
 
 
 class OwnerClanAdapter(BaseSupplierAdapter):
@@ -28,20 +23,23 @@ class OwnerClanAdapter(BaseSupplierAdapter):
 
     def search(self, keyword: str, page: int = 1, limit: int = 50,
                min_price: int = 3000, moq: int = 1) -> list[NormalizedProduct]:
-        """상품코드 직접 조회를 지원한다.
-
-        오너클랜의 복수상품 검색 필드/검색 인자는 계정별 API 스키마 확인 전에는
-        추측해서 호출하지 않는다. 상품코드 기반 조회는 공식 문서의 item(key:)를 사용한다.
-        """
-        key = (keyword or "").strip()
-        if not key or not _OWNERCLAN_KEY.match(key):
+        token = keyword.strip()
+        if not token:
             return []
-        product = self.get_product(key)
-        if not product:
-            return []
-        if product.supply_price < min_price or product.moq > moq:
-            return []
-        return [product]
+        if _OWNERCLAN_KEY.fullmatch(token):
+            exact = self.get_product(token.upper())
+            if exact:
+                return [exact] if exact.supply_price >= min_price and exact.moq <= moq else []
+        client = get_ownerclan_client()
+        cursor = None
+        for _ in range(max(1, page)):
+            results = client.list_items(search=token, first=limit, after=cursor, min_price=min_price)
+            paging = results["pageInfo"]
+            if not paging.get("hasNextPage") and _ < page - 1:
+                return []
+            cursor = paging.get("endCursor")
+        products = [self._normalize(edge["node"]) for edge in results["edges"]]
+        return [product for product in products if product.supply_price >= min_price and product.moq <= moq]
 
     def get_product(self, product_id: str) -> NormalizedProduct | None:
         try:
@@ -76,7 +74,7 @@ class OwnerClanAdapter(BaseSupplierAdapter):
                 if value and value not in grouped.setdefault(name, []):
                     grouped[name].append(value)
 
-        supply_price = min(prices) if prices else 0.0
+        supply_price = min(prices) if prices else self._parse_price(raw.get("price"))
         options = [{"name": name, "values": values} for name, values in grouped.items() if values]
         key = str(raw.get("key") or "").strip()
         name = str(raw.get("name") or raw.get("model") or key).strip()
@@ -90,13 +88,13 @@ class OwnerClanAdapter(BaseSupplierAdapter):
             retail_price=supply_price,
             moq=1,
             stock=sum(stocks) if stocks else 0,
-            shipping_fee=3000.0,
+            shipping_fee=self._parse_price(raw.get("shippingFee")),
             lead_time_days=3,
-            category="",
+            category=str((raw.get("category") or {}).get("fullName") or ""),
             brand="",
-            origin="",
+            origin=str(raw.get("origin") or ""),
             material="",
-            images=[],
+            images=self._clean_images(raw.get("images") or []),
             detail_images=[],
             options=options,
             supplier_reliability=0.90,

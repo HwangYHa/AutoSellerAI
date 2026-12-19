@@ -90,12 +90,22 @@ def _load_ownerclan():
     return OwnerClanAdapter()
 
 
+def _load_domesin():
+    from app.suppliers.adapter_domesin import DomesinAdapter
+    return DomesinAdapter()
+
+
 _ADAPTER_FACTORIES: dict[str, Callable[[], SupplierAdapter]] = {
     "domeggook": _load_domeggook,
     "domemai":   _load_domemai,
     "onchannel": _load_onchannel,
     "ownerclan": _load_ownerclan,
+    "domesin": _load_domesin,
 }
+
+def supplier_codes() -> tuple[str, ...]:
+    return tuple(_ADAPTER_FACTORIES)
+
 
 _instances: dict[str, SupplierAdapter] = {}
 

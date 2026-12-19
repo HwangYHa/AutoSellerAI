@@ -119,3 +119,20 @@ export async function reconcileOrderMappings(formData: FormData) {
       encodeURIComponent(message),
   );
 }
+
+
+export async function collectMarketplaceOrders(formData: FormData) {
+  const returnTo = safeReturnTo(formData.get("return_to"));
+  const params = new URLSearchParams();
+  try {
+    const hours = Number(formData.get("hours"));
+    const result = await commerceWrite<{ ok: boolean; task_id: number; reused: boolean }>("/orders/collect", { hours });
+    if (!result.ok) throw new Error("주문 동기화를 예약하지 못했습니다. 작업 큐 상태를 확인하세요.");
+    params.set("notice", result.reused
+      ? `같은 기간의 주문을 동기화 중입니다. 작업 #${result.task_id}`
+      : `최근 ${hours / 24}일 주문 동기화를 요청했습니다. 작업 #${result.task_id}`);
+  } catch (error) {
+    params.set("error", error instanceof Error ? error.message.slice(0, 300) : "주문 동기화 요청에 실패했습니다.");
+  }
+  redirect(returnTo + (returnTo.includes("?") ? "&" : "?") + params.toString());
+}

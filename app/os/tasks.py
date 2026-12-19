@@ -13,6 +13,8 @@ from uuid import uuid4
 
 from redis import Redis
 from rq import Queue, get_current_job
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.config import get_settings
 from app.db import get_db
@@ -21,10 +23,17 @@ from app.os.models import OSBackgroundTask
 from app.os.schema import ensure_os_schema
 from app.sqlite_runtime import retry_sqlite_write
 
+class OrderSyncFailed(RuntimeError):
+    def __init__(self, message: str, result: dict[str, Any]):
+        super().__init__(message)
+        self.result = result
+
+
 TASK_TIMEOUT_SECONDS: dict[str, int] = {
     "legacy_bridge": 1800,
     "catalog_sync": 3600,
     "supplier_offer_sync": 3600,
+    "supplier_auto_match": 3600,
     "seo_audit": 7200,
     "order_sync": 5400,
     "fulfillment_cycle": 1800,
@@ -83,6 +92,7 @@ TASK_DEFAULT_QUEUES: dict[str, str] = {
     "legacy_bridge": QUEUE_MARKETPLACE_SYNC,
     "catalog_sync": QUEUE_MARKETPLACE_SYNC,
     "supplier_offer_sync": QUEUE_PROCUREMENT,
+    "supplier_auto_match": QUEUE_PROCUREMENT,
     "seo_audit": QUEUE_MARKETPLACE_SYNC,
     "order_sync": QUEUE_ORDER_COLLECT,
     "claim_sync": QUEUE_MARKETPLACE_SYNC,
@@ -199,6 +209,18 @@ def _task_callable(task_type: str) -> Callable[[dict[str, Any]], Any]:
             return result
         return sync_catalogs
 
+    if task_type == "supplier_auto_match":
+        def supplier_auto_match(payload: dict[str, Any]) -> Any:
+            from app.os.supplier_auto_match import scan_unmapped_products
+            return scan_unmapped_products(
+                tenant_id=max(1, int(payload.get("tenant_id", 1))),
+                limit=max(1, min(int(payload.get("limit", 10)), 25)),
+                start_after=payload.get("start_after"),
+                dry_run=bool(payload.get("dry_run", True)),
+                selected_suppliers=payload.get("supplier_codes"),
+                candidates_per_supplier=max(1, min(int(payload.get("candidates_per_supplier", 5)), 10)),
+            )
+        return supplier_auto_match
     if task_type == "supplier_offer_sync":
         def supplier_offer_sync(payload: dict[str, Any]) -> Any:
             from app.os.supplier_failover import evaluate_supplier_failover
@@ -240,29 +262,53 @@ def _task_callable(task_type: str) -> Callable[[dict[str, Any]], Any]:
 
     if task_type == "order_sync":
         def sync_orders(payload: dict[str, Any]) -> Any:
-            from app.pipeline import collect_platform_orders
-            from app.os.bridge import migrate_legacy_to_os
+            from app.os.bridge import sync_legacy_orders_to_os
+            from app.os.connections import configured_order_channels
             from app.os.order_mapping import reconcile_order_item_mappings
+            from app.pipeline import MarketplaceOrderCollectionError, collect_platform_orders
             from app.services.data_graph import reconcile_data_graph
 
             tenant_id = int(payload.get("tenant_id") or 1)
             hours = max(1, int(payload.get("hours", 24)))
-            result = collect_platform_orders(hours_back=hours, raise_on_error=True)
-            graph = reconcile_data_graph(fetch_remote_identities=False)
-            bridge = migrate_legacy_to_os()
-            mapping = reconcile_order_item_mappings(
-                tenant_id=tenant_id,
-                limit=max(1, int(payload.get("mapping_limit", 1000))),
-            )
-            return {
-                "orders": result,
-                # Catalog sync owns expensive remote identity refresh. Order sync
-                # must stay lightweight and only reconcile identities already
-                # captured in the local graph.
-                "legacy_graph": graph,
-                "bridge": bridge,
-                "mapping": mapping,
-            }
+            channels = payload["channels"] if "channels" in payload else configured_order_channels()
+            if not channels:
+                raise OrderSyncFailed("쿠팡 또는 스마트스토어 주문 API를 먼저 설정하세요.", {})
+
+            result: dict[str, Any] = {}
+            errors = []
+            try:
+                result["orders"] = collect_platform_orders(hours_back=hours, raise_on_error=True, channels=channels)
+            except MarketplaceOrderCollectionError as exc:
+                result["orders"] = exc.result
+                errors.append(str(exc))
+            except Exception as exc:
+                # Previously staged data is still available to the order bridge.
+                capture_exception(exc, tags={"phase": "collect_orders"})
+                errors.append("판매채널 주문 목록 수집을 완료하지 못했습니다.")
+
+            try:
+                result["bridge"] = sync_legacy_orders_to_os()
+            except Exception as exc:
+                errors.append("주문 원장 저장에 실패했습니다. 주문 동기화 작업을 확인하세요.")
+                raise OrderSyncFailed(" / ".join(errors), result) from exc
+
+            try:
+                # Commit the order ledger first so unrelated catalog rows cannot
+                # roll it back. Reapply links only if graph reconciliation found new ones.
+                result["legacy_graph"] = reconcile_data_graph(fetch_remote_identities=False)
+                if result["legacy_graph"].get("platform_orders_linked"):
+                    sync_legacy_orders_to_os()
+                result["mapping"] = reconcile_order_item_mappings(
+                    tenant_id=tenant_id,
+                    limit=max(1, int(payload.get("mapping_limit", 1000))),
+                )
+            except Exception as exc:
+                errors.append("주문은 원장에 저장됐습니다. 일부 상품·공급처 연결을 완료하지 못했습니다.")
+                raise OrderSyncFailed(" / ".join(errors), result) from exc
+
+            if errors:
+                raise OrderSyncFailed(" / ".join(errors), result)
+            return result
         return sync_orders
 
     if task_type == "fulfillment_cycle":
@@ -577,9 +623,17 @@ def run_task(task_id: int) -> dict[str, Any]:
     except Exception as exc:
         def mark_failed(row: OSBackgroundTask) -> None:
             row.status = "failed"
-            row.error = f"{type(exc).__name__}: {exc}"[:4000]
+            if isinstance(exc, OrderSyncFailed):
+                row.error = str(exc)[:4000]
+                current = {**_loads(row.result_json), **exc.result, "order_sync_message": row.error}
+            else:
+                row.error = (
+                    "데이터베이스 작업에 실패했습니다."
+                    if isinstance(exc, SQLAlchemyError)
+                    else f"{type(exc).__name__}: {exc}"[:4000]
+                )
+                current = _loads(row.result_json)
             row.finished_at = datetime.utcnow()
-            current = _loads(row.result_json)
             row.result_json = _dumps(_with_task_meta(current, rq_job_id=rq_job_id, worker_finished_at=row.finished_at.isoformat()))
         _persist_state(task_id, mark_failed)
         capture_exception(
@@ -615,11 +669,26 @@ def enqueue_task(task_type: str, payload: dict[str, Any] | None = None, *, queue
 
     def create_journal_row() -> dict[str, Any]:
         with get_db() as db:
-            if dedupe_key:
+            if task_type in {"order_sync", "supplier_auto_match"} and payload.get("source") in {"auto", "manual"}:
+                if db.get_bind().dialect.name == "postgresql":
+                    db.execute(text("SELECT pg_advisory_xact_lock(713402111)"))
+                elif db.get_bind().dialect.name == "sqlite":
+                    db.execute(text("BEGIN IMMEDIATE"))
+                pending = db.query(OSBackgroundTask).filter(
+                    OSBackgroundTask.task_type == task_type,
+                    OSBackgroundTask.status.in_(["queued", "running"]),
+                )
+                if payload["source"] == "manual":
+                    pending = pending.filter(OSBackgroundTask.dedupe_key == dedupe_key)
+                active = pending.order_by(OSBackgroundTask.id.desc()).first()
+                if active:
+                    return {"reused": True, "task_id": active.id, "status": active.status}
+                # Finished console jobs never prevent the next sync.
+            elif dedupe_key:
                 existing = db.query(OSBackgroundTask).filter(
                     OSBackgroundTask.task_type == task_type,
                     OSBackgroundTask.dedupe_key == dedupe_key,
-                    OSBackgroundTask.status.in_(["queued", "running", "succeeded"]),
+                    OSBackgroundTask.status.in_(["queued", "running"] if dedupe_key.startswith("scheduled:") else ["queued", "running", "succeeded"]),
                 ).order_by(OSBackgroundTask.id.desc()).first()
                 if existing:
                     return {"reused": True, "task_id": existing.id, "status": existing.status}

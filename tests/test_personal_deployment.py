@@ -122,7 +122,7 @@ def test_personal_exposed_ports_are_loopback_only():
     assert '- "127.0.0.1:3000:3000"' in published
     assert '- "127.0.0.1:8000:8000"' in published
     assert '- "127.0.0.1:8001:8001"' in published
-    assert '- "127.0.0.1:8501:8501"' in published
+    assert not any("8501" in port for port in published)
     assert '- "127.0.0.1:8443:443"' in published
 
 
@@ -144,11 +144,13 @@ def test_personal_deploy_docker_probe_uses_exit_code_not_native_stderr():
 
 def test_personal_web_health_probe_is_auth_independent():
     compose = Path("docker-compose.yml").read_text(encoding="utf-8")
+    dockerfile = Path("web/Dockerfile").read_text(encoding="utf-8")
     deploy = Path("scripts/deploy_personal.ps1").read_text(encoding="utf-8")
     route = Path("web/app/api/health/route.ts").read_text(encoding="utf-8")
     api = Path("web/lib/api.ts").read_text(encoding="utf-8")
 
-    assert "http://localhost:3000/api/health" in compose
+    assert "ENV HOSTNAME=0.0.0.0" in dockerfile
+    assert "fetch('http://127.0.0.1:3000/api/health')" in compose
     assert "http://127.0.0.1:3000/api/health" in deploy
     assert 'service: "autoseller-web-console"' in route
     assert 'redirect("/login")' in api

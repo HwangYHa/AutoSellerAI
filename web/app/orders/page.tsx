@@ -6,6 +6,7 @@ import {
   type Collection,
   type OrderDetail,
   type OrderRow,
+  type OrderSyncStatus,
 } from "@/lib/api";
 import { OrderWorkspace } from "./order-workspace";
 import { koStatus } from "@/lib/ko-labels";
@@ -64,9 +65,10 @@ export default async function OrdersPage({
   if (query.status) apiParams.set("status", query.status);
   if (query.platform) apiParams.set("platform", query.platform);
 
-  const data = await commerceGet<Collection<OrderRow>>(
-    `/orders?${apiParams.toString()}`,
-  );
+  const [data, sync] = await Promise.all([
+    commerceGet<Collection<OrderRow>>(`/orders?${apiParams.toString()}`),
+    commerceGet<OrderSyncStatus>("/orders/sync/status"),
+  ]);
   const detail = selected
     ? await commerceGet<OrderDetail>(`/orders/${selected}`)
     : null;
@@ -81,6 +83,7 @@ export default async function OrdersPage({
       <OrderWorkspace
         items={data.items}
         query={query}
+        sync={sync}
         notice={notice}
         error={error}
       />

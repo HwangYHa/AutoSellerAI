@@ -1,7 +1,6 @@
 """Seller OS v3 control-plane API.
 
-The API is the stable application boundary for the current Streamlit UI and future
-frontends. It never exposes direct ORM writes or synchronous external mutations.
+The API is the stable application boundary for the MercantOS console. It never exposes direct ORM writes or synchronous external mutations.
 """
 from __future__ import annotations
 
@@ -86,6 +85,11 @@ def _startup() -> None:
     ensure_threads_schema()
     ensure_product_growth_schema()
     ensure_campaign_director_schema()
+
+
+@app.get("/health/console")
+def console_health() -> dict:
+    return {"order_sync_contract": 1}
 
 
 @app.get("/health")

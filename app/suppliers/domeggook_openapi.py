@@ -16,8 +16,9 @@ import httpx
 
 from app.config import get_settings
 from app.suppliers.base import NormalizedProduct
+from app.suppliers.category import category_label
 
-API_BASE = "https://domeggook.com/ssl/api/"
+API_BASE = "https://www.domeggook.com/ssl/api/"
 UA = "AutoSellerAI/1.0"
 
 
@@ -49,13 +50,20 @@ def _integer(value: Any, default: int = 0) -> int:
         return default
 
 
-def _request(params: dict[str, Any]) -> dict[str, Any]:
+def _request(params: dict[str, Any], *, market: str = "dome") -> dict[str, Any]:
     s = get_settings()
-    if not (s.domeggook_api_key or "").strip():
-        raise ValueError("DOMEEGGOOK_API_KEY가 설정되지 않았습니다.")
-    payload = {"aid": s.domeggook_api_key.strip(), "om": "json", **params}
-    response = httpx.get(API_BASE, params=payload, headers={"User-Agent": UA}, timeout=20)
-    response.raise_for_status()
+    key = (s.domemai_api_key or s.domeggook_api_key) if market == "supply" else s.domeggook_api_key
+    if not key.strip():
+        raise ValueError("도매꾹·도매매 Open API 키가 설정되지 않았습니다.")
+    payload = {"aid": key.strip(), "om": "json", **params}
+    try:
+        response = httpx.get(API_BASE, params=payload, headers={"User-Agent": UA}, timeout=20)
+    except httpx.RequestError:
+        raise RuntimeError("도매꾹·도매매 Open API 연결 실패") from None
+    try:
+        response.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        raise RuntimeError(f"도매꾹·도매매 Open API HTTP {exc.response.status_code}") from None
     data = response.json()
     root = _root(data)
     errors = root.get("errors") or root.get("error") or data.get("errors") or data.get("error")
@@ -68,18 +76,18 @@ def _request(params: dict[str, Any]) -> dict[str, Any]:
     return root
 
 
-def test_connection() -> dict[str, Any]:
+def test_connection(market: str = "dome") -> dict[str, Any]:
     """Open API KEY를 실제 상품목록 요청으로 검증한다."""
     try:
         data = _request({
             "ver": "4.1",
             "mode": "getItemList",
-            "market": "dome",
+            "market": market,
             "kw": "생활",
             "sz": 1,
             "pg": 1,
             "so": "se",
-        })
+        }, market=market)
         header = data.get("header") or {}
         return {
             "ok": True,
@@ -98,6 +106,7 @@ def search_products(
     min_price: int = 0,
     max_moq: int = 999999,
     sort: str = "se",
+    market: str = "dome",
 ) -> list[NormalizedProduct]:
     keyword = (keyword or "").strip()
     if not keyword:
@@ -105,12 +114,12 @@ def search_products(
     data = _request({
         "ver": "4.1",
         "mode": "getItemList",
-        "market": "dome",
+        "market": market,
         "kw": keyword,
         "sz": min(max(int(limit), 1), 200),
         "pg": max(int(page), 1),
         "so": sort or "se",
-    })
+    }, market=market)
     raw = (data.get("list") or {}).get("item") or []
     if isinstance(raw, dict):
         raw = [raw]
@@ -129,7 +138,7 @@ def search_products(
         if not item_no or not title:
             continue
         results.append(NormalizedProduct(
-            supplier_id="domeggook",
+            supplier_id="domemai" if market == "supply" else "domeggook",
             raw_id=item_no,
             raw_url=str(item.get("url") or f"https://domeggook.com/main/item/item_view.html?item_no={item_no}"),
             name=title,
@@ -181,7 +190,7 @@ def _find_first(mapping: Any, keys: tuple[str, ...], default: Any = "") -> Any:
     return default
 
 
-def get_product(product_id: str) -> NormalizedProduct | None:
+def get_product(product_id: str, *, market: str = "dome") -> NormalizedProduct | None:
     product_id = str(product_id or "").strip()
     if not product_id:
         return None
@@ -189,35 +198,38 @@ def get_product(product_id: str) -> NormalizedProduct | None:
         "ver": "4.6",
         "mode": "getItemView",
         "no": product_id,
-    })
+        "market": market,
+    }, market=market)
     basis = data.get("basis") if isinstance(data.get("basis"), dict) else {}
     price_info = data.get("price") if isinstance(data.get("price"), dict) else {}
     qty = data.get("qty") if isinstance(data.get("qty"), dict) else {}
     deli = data.get("deli") if isinstance(data.get("deli"), dict) else {}
-    dome_deli = deli.get("dome") if isinstance(deli.get("dome"), dict) else {}
+    market_deli = deli.get(market) if isinstance(deli.get(market), dict) else {}
 
     title = str(basis.get("title") or _find_first(data, ("title", "itemtitle", "subject"), "")).strip()
     if not title:
         return None
 
-    supply_price = _number(price_info.get("dome") or price_info.get("supply"))
+    if market not in price_info:
+        return None
+    supply_price = _number(price_info[market])
     resale = price_info.get("resale") if isinstance(price_info.get("resale"), dict) else {}
     retail_price = _number(resale.get("Recommand") or resale.get("recommand") or price_info.get("domeOrg")) or supply_price
     images: list[str] = []
     _walk_urls(data, images)
 
     return NormalizedProduct(
-        supplier_id="domeggook",
+        supplier_id="domemai" if market == "supply" else "domeggook",
         raw_id=str(basis.get("no") or product_id),
         raw_url=f"https://domeggook.com/main/item/item_view.html?item_no={product_id}",
         name=title,
         supply_price=supply_price,
         retail_price=retail_price,
-        moq=max(1, _integer(qty.get("domeMoq"), 1)),
+        moq=max(1, _integer(qty.get(f"{market}Moq"), 1)),
         stock=max(0, _integer(qty.get("inventory"), 0)),
-        shipping_fee=_number(dome_deli.get("fee") or deli.get("fee")),
+        shipping_fee=_number(market_deli.get("fee", deli.get("fee"))),
         lead_time_days=max(0, _integer(deli.get("periodDeli"), 3)),
-        category=str(_find_first(data, ("category", "catename", "categoryname"), "")),
+        category=category_label(_find_first(data, ("category", "catename", "categoryname"), ""), limit=200),
         brand=str(_find_first(data, ("brand", "brandname"), "")),
         origin=str(_find_first(data, ("origin", "country", "countryname"), "")),
         material=str(_find_first(data, ("material", "materialname"), "")),

@@ -2,6 +2,24 @@ import Link from "next/link";
 
 import { PageShell } from "@/components/page-shell";
 import { commerceGet, type SupplierMappingBoard } from "@/lib/api";
+import { requestSupplierAutoMatch, saveSupplierAutomation } from "./actions";
+
+type SupplierMatchReviewQueue = { count: number;
+  items: Array<{ product_id: number; name: string; status: string; reason: string; job_id: number }>;
+};
+
+type SupplierMatchLatest = {
+  task_id: number | null; status: string; error?: string;
+  scanned: number; linked: number; review: number; failed: number;
+  next_cursor?: number; dry_run?: boolean;
+  items: Array<{ product_id: number; name: string; status: string;
+    supplier_code: string; supplier_product_id: string; landed_cost_krw: number | null;
+    candidates: number; reasons: string[] }>;
+};
+
+type MappingAutomation = Record<"supplier_auto_match" | "supplier_offer_sync", {
+  enabled: boolean; interval_minutes: number; last_enqueued_at: string | null;
+}>;
 
 const won = new Intl.NumberFormat("ko-KR");
 
@@ -59,9 +77,14 @@ export default async function ProductMappingPage({
   if (query.keyword) api.set("keyword", query.keyword);
   if (query.status) api.set("status", query.status);
 
-  const data = await commerceGet<SupplierMappingBoard>(
-    `/product-mapping?${api.toString()}`,
-  );
+  const [data, automation, latest, reviewQueue] = await Promise.all([
+    commerceGet<SupplierMappingBoard>(`/product-mapping?${api.toString()}`),
+    commerceGet<MappingAutomation>("/product-mapping/automation"),
+    commerceGet<SupplierMatchLatest>("/product-mapping/auto-match/latest"),
+    commerceGet<SupplierMatchReviewQueue>("/product-mapping/review-queue"),
+  ]);
+  const notice = textParam(params.notice);
+  const error = textParam(params.error);
 
   const tabs = [
     ["", "전체"],
@@ -78,6 +101,116 @@ export default async function ProductMappingPage({
       title="상품 매핑센터"
       description="판매채널에서 가져온 상품을 실제 도매 공급상품과 분리해 보고, 공급가·재고·MOQ·옵션 검증 상태를 기준으로 자동발주 가능 여부를 판단합니다."
     >
+      {notice ? <div className="noticeBanner">{notice}</div> : null}
+      {error ? <div role="alert" className="errorBanner">{error}</div> : null}
+      <section className="panel batchMatchPanel">
+        <div className="panelHead">
+          <div>
+            <span className="eyebrow">공급처 통합 매칭 · 5개 API</span>
+            <h2>미연결 상품 자동 탐색</h2>
+          </div>
+          <Link className="ghostButton" href="/help">사용 방법</Link>
+        </div>
+        <p>온채널 · 오너클랜 · 도매의 신 · 도매매 · 도매꾹. 실제 API 인증된 공급처만 조회합니다. 동일 상품의 코드·옵션·규격·가격·배송비·재고·MOQ가 확인된 경우에만 자동 연결되며, 나머지는 검토 대상입니다.</p>
+        <form className="batchMatchActions" action={requestSupplierAutoMatch}>
+          <label>한 번에 탐색할 상품
+            <select name="limit" defaultValue="10">
+              <option value="5">5개</option>
+              <option value="10">10개</option>
+              <option value="25">25개</option>
+            </select>
+          </label>
+          <label>시작 상품 ID (0 = 자동 이어가기)
+            <input name="start_after" type="number" min="0" defaultValue="0" />
+          </label>
+          <button type="submit" name="dry_run" value="1" className="ghostButton">미리보기 탐색</button>
+          <button type="submit" name="dry_run" value="0" className="primaryButton">검증된 상품만 자동 연결</button>
+          <Link className="ghostButton" href="/operations">실행 결과·오류 로그</Link>
+        </form>
+        <p>서버 작업 큐에서 순차 처리됩니다. 미리보기는 DB를 변경하지 않습니다. 동일 상품 증거가 부족하면 자동 연결되지 않습니다.</p>
+      </section>
+
+      <section className="panel batchMatchPanel">
+        <div className="panelHead"><h2>주기적 공급처 자동화</h2><span className="muted">스케줄러 설정</span></div>
+        <form className="batchMatchActions" action={saveSupplierAutomation}>
+          <label>미연결 자동 탐색
+            <select name="auto_match_enabled" defaultValue={automation.supplier_auto_match?.enabled ? "1" : "0"}>
+              <option value="0">해제</option><option value="1">사용</option>
+            </select>
+          </label>
+          <label>탐색 주기 (분)
+            <input type="number" name="auto_match_interval_minutes" min="30" max="1440" defaultValue={automation.supplier_auto_match?.interval_minutes ?? 180} />
+          </label>
+          <label>연결 공급처 정보 갱신
+            <select name="supplier_refresh_enabled" defaultValue={automation.supplier_offer_sync?.enabled ? "1" : "0"}>
+              <option value="0">해제</option><option value="1">사용</option>
+            </select>
+          </label>
+          <label>갱신 주기 (분)
+            <input type="number" name="supplier_refresh_interval_minutes" min="30" max="1440" defaultValue={automation.supplier_offer_sync?.interval_minutes ?? 360} />
+          </label>
+          <button type="submit" className="primaryButton">스케줄 저장</button>
+        </form>
+        <p>API 요청량과 인증 상태를 점검한 뒤 활성화하세요. 외부 판매채널 가격·재고 변경 및 실제 발주는 이 설정으로 자동 실행되지 않습니다.</p>
+      </section>
+
+      <section className="panel batchMatchPanel">
+        <div className="panelHead">
+          <div><span className="eyebrow">자동 매칭 결과</span><h2>최신 작업 · 검토 대상</h2></div>
+          <span className="muted">작업 #{latest.task_id ?? "—"} · {latest.status} · 다음 커서 {latest.next_cursor ?? 0}</span>
+        </div>
+        <div className="batchMatchStats">
+          <span>조회 <strong>{latest.scanned}</strong></span>
+          <span>자동 연결 <strong>{latest.linked}</strong></span>
+          <span>검토 <strong>{latest.review}</strong></span>
+          <span>오류 <strong>{latest.failed}</strong></span>
+        </div>
+        {latest.error ? <div role="alert" className="errorBanner">{latest.error}</div> : null}
+        {latest.items.length ? (
+          <div className="tableWrap">
+            <table>
+              <thead><tr><th>상품</th><th>판정</th><th>후보</th><th>공급처/합계 원가</th><th>검토 사유</th><th>작업</th></tr></thead>
+              <tbody>
+                {latest.items.map((item) => (
+                  <tr key={item.product_id}>
+                    <td><strong>{item.name}</strong><small className="cellSub mono">#{item.product_id}</small></td>
+                    <td><span className={["EXACT", "LINKED"].includes(item.status) ? "statePill" : "riskPill"}>{item.status}</span></td>
+                    <td>{item.candidates}</td>
+                    <td>{item.supplier_code || "—"}<small className="cellSub">{item.landed_cost_krw === null ? "원가 미확인" : `₩${won.format(item.landed_cost_krw)}`}</small></td>
+                    <td>{item.reasons?.join(", ") || "—"}</td>
+                    <td><Link className="ghostButton" href={`/products/mapping/${item.product_id}`}>상세 검토</Link></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : <p>실행한 작업의 완료 결과가 여기에 표시됩니다. 작업 등록 직후에는 운영 로그에서 진행 상태를 확인하세요.</p>}
+      </section>
+
+      <section className="panel batchMatchPanel" id="reviews">
+        <div className="panelHead">
+          <div><span className="eyebrow">검토함 · 최근 작업 기록</span><h2>불확실하거나 실패한 공급처 후보</h2></div>
+          <span className="muted">{reviewQueue.count}개</span>
+        </div>
+        <p>자동 연결되지 않은 항목입니다. 해당 상품의 공급처 상세로 이동해 옵션과 공급정보를 직접 확인하세요. 이 목록은 최근 100개 완료 작업 기록을 기준으로 구성됩니다.</p>
+        {reviewQueue.items.length ? (
+          <div className="tableWrap">
+            <table>
+              <thead><tr><th>상품</th><th>상태</th><th>검토 사유</th><th>기록</th><th>작업</th></tr></thead>
+              <tbody>
+                {reviewQueue.items.map((row) => (
+                  <tr key={row.product_id}>
+                    <td><strong>{row.name}</strong><small className="cellSub mono">#{row.product_id}</small></td>
+                    <td><span className="riskPill">{row.status}</span></td>
+                    <td>{row.reason}</td><td className="mono">#{row.job_id}</td>
+                    <td><Link href={`/products/mapping/${row.product_id}`} className="ghostButton">수동 검토</Link></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : <p>현재 최근 작업 기록에 남아 있는 검토 대상이 없습니다.</p>}
+      </section>
       <section className="metricGrid mappingMetricGrid">
         <div className="metricCard">
           <span>전체 상품</span>

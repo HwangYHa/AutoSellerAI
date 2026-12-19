@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 
-const baseUrl =
+export const sellerApiBaseUrl =
   process.env.SELLER_API_INTERNAL_URL?.replace(/\/$/, "") ??
   "http://127.0.0.1:8001";
 
@@ -34,7 +34,7 @@ export async function commerceAuthWrite<T>(
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
-  const response = await fetch(`${baseUrl}/api/v4${path}`, {
+  const response = await fetch(`${sellerApiBaseUrl}/api/v4${path}`, {
     method: "POST",
     headers,
     body: JSON.stringify(body),
@@ -47,6 +47,35 @@ export async function commerceAuthWrite<T>(
   return (await response.json()) as T;
 }
 
+async function commerceFailure(response: Response, path: string) {
+  const raw = await response.text();
+  try {
+    const data = JSON.parse(raw) as { detail?: string };
+    if (response.status === 404 && data.detail === "Not Found" && /^\/(orders\/(collect|sync\/status)|integrations\/settings)/.test(path)) {
+      return new Error("주문·연동 API 버전이 화면과 다릅니다. seller-api와 web-console을 같은 버전으로 다시 빌드하세요.");
+    }
+    if (typeof data.detail === "string") return new Error(data.detail.slice(0, 300));
+  } catch {}
+  return new Error(`Commerce API ${response.status} · ${path.split("?")[0]}`);
+}
+
+export type OrderSyncStatus = {
+  automatic: boolean;
+  interval_minutes: number;
+  channels: string[];
+  latest: { id: number; status: string; error: string; new: number; collected?: Record<string, number> } | null;
+  last_success_at: string | null;
+};
+
+export type IntegrationSettings = {
+  can_save: boolean;
+  profiles: {
+    code: string;
+    name: string;
+    fields: { key: string; label: string; saved: boolean; configured: boolean }[];
+  }[];
+};
+
 export async function commerceWrite<T>(
   path: string,
   body: unknown,
@@ -54,15 +83,14 @@ export async function commerceWrite<T>(
 ): Promise<T> {
   const headers = await apiHeaders(true);
 
-  const response = await fetch(`${baseUrl}/api/v4${path}`, {
+  const response = await fetch(`${sellerApiBaseUrl}/api/v4${path}`, {
     method,
     headers,
     body: JSON.stringify(body),
     cache: "no-store",
   });
   if (!response.ok) {
-    const detail = await response.text();
-    throw new Error(`Commerce API ${response.status}: ${detail.slice(0, 500)}`);
+    throw await commerceFailure(response, path);
   }
   return (await response.json()) as T;
 }
@@ -70,7 +98,7 @@ export async function commerceWrite<T>(
 export async function commerceGet<T>(path: string): Promise<T> {
   const headers = await apiHeaders(false);
 
-  const response = await fetch(`${baseUrl}/api/v4${path}`, {
+  const response = await fetch(`${sellerApiBaseUrl}/api/v4${path}`, {
     headers,
     cache: "no-store",
   });
@@ -78,8 +106,7 @@ export async function commerceGet<T>(path: string): Promise<T> {
     redirect("/login");
   }
   if (!response.ok) {
-    const detail = await response.text();
-    throw new Error(`Commerce API ${response.status}: ${detail.slice(0, 300)}`);
+    throw await commerceFailure(response, path);
   }
   return (await response.json()) as T;
 }
@@ -91,7 +118,7 @@ const socialBaseUrl =
 
 export async function sellerV3Get<T>(path: string): Promise<T> {
   const headers = await apiHeaders(false);
-  const response = await fetch(`${baseUrl}/api/v3${path}`, {
+  const response = await fetch(`${sellerApiBaseUrl}/api/v3${path}`, {
     headers,
     cache: "no-store",
   });
@@ -108,7 +135,7 @@ export async function sellerV3Write<T>(
   method: "POST" | "PUT" = "POST",
 ): Promise<T> {
   const headers = await apiHeaders(true);
-  const response = await fetch(`${baseUrl}/api/v3${path}`, {
+  const response = await fetch(`${sellerApiBaseUrl}/api/v3${path}`, {
     method,
     headers,
     body: JSON.stringify(body),
@@ -810,7 +837,7 @@ export type IntegrationBoard = {
   }>;
   suppliers: Array<{
     id: number | null;
-    supplier_id: number;
+    supplier_id: number | null;
     code: string;
     name: string;
     account_key: string;

@@ -9,6 +9,7 @@ from app.db import get_db
 from app.integrations.marketplaces import list_marketplace_adapters
 from app.os.automation_engine import list_ai_action_proposals, list_automation_rules, list_automation_runs
 from app.os.commerce_automation_models import OSSchedulerRule
+from app.os.connections import get_connections
 from app.os.live_ops_read_model import inventory_board, pricing_board, settlement_board
 from app.os.models import OSApprovalRequest, OSBackgroundTask, OSSupplier
 from app.os.saas_models import OSMarketplaceAccount, OSOutboxEvent, OSSupplierAccount
@@ -73,12 +74,8 @@ def integration_board(tenant_id: int) -> dict[str, Any]:
         "coupang": bool(s.coupang_access_key and s.coupang_secret_key and s.coupang_vendor_id),
         "smartstore": bool(s.naver_client_id and commerce_secret_valid(s.naver_client_secret)),
     }
-    supplier_configured = {
-        "ownerclan": bool(s.ownerclan_username and s.ownerclan_password),
-        "onchannel": bool(s.onchannel_login_id and s.onchannel_login_pw),
-        "domeggook": bool(s.domeggook_api_key),
-        "domemai": bool(s.domemai_api_key),
-    }
+    supplier_integrations = {row["code"]: row for row in get_connections() if row["kind"] == "공급처"}
+    supplier_configured = {code: row["configured"] for code, row in supplier_integrations.items()}
 
     with get_db() as db:
         market_accounts = db.query(OSMarketplaceAccount).filter(
@@ -142,7 +139,10 @@ def integration_board(tenant_id: int) -> dict[str, Any]:
                     "status": account.status,
                     "configured": bool(supplier_configured.get(code, True)),
                     "connection_status": supplier_row.connection_status,
-                    "capabilities": _loads(account.capabilities_json, _loads(supplier_row.capabilities_json, [])),
+                    "capabilities": list(dict.fromkeys([
+                        *_loads(account.capabilities_json, _loads(supplier_row.capabilities_json, [])),
+                        *supplier_integrations.get(code, {}).get("capabilities", []),
+                    ])),
                     "last_checked_at": account.last_checked_at or supplier_row.last_checked_at,
                     "source": "account",
                 })
@@ -156,10 +156,31 @@ def integration_board(tenant_id: int) -> dict[str, Any]:
                 "status": "configured" if supplier_configured.get(code, False) else "not_configured",
                 "configured": bool(supplier_configured.get(code, False)),
                 "connection_status": supplier.connection_status,
-                "capabilities": _loads(supplier.capabilities_json, []),
+                "capabilities": list(dict.fromkeys([
+                    *_loads(supplier.capabilities_json, []),
+                    *supplier_integrations.get(code, {}).get("capabilities", []),
+                ])),
                 "last_checked_at": supplier.last_checked_at,
                 "source": "runtime",
             })
+
+    seen_suppliers = {row["code"] for row in supplier_rows}
+    for code, connection in supplier_integrations.items():
+        if code in seen_suppliers:
+            continue
+        supplier_rows.append({
+            "id": None,
+            "supplier_id": None,
+            "code": code,
+            "name": connection["name"],
+            "account_key": "default",
+            "status": "configured" if connection["configured"] else "not_configured",
+            "configured": connection["configured"],
+            "connection_status": "",
+            "capabilities": connection["capabilities"],
+            "last_checked_at": None,
+            "source": "runtime",
+        })
 
     return {
         "metrics": {

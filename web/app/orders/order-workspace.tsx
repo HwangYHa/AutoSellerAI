@@ -1,11 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useFormStatus } from "react-dom";
 
-import type { OrderRow } from "@/lib/api";
+import type { OrderRow, OrderSyncStatus } from "@/lib/api";
 import { koStatus } from "@/lib/ko-labels";
-import { bulkHoldOrders, bulkReleaseOrders, reconcileOrderMappings } from "./actions";
+import { bulkHoldOrders, bulkReleaseOrders, collectMarketplaceOrders, reconcileOrderMappings } from "./actions";
 
 const won = new Intl.NumberFormat("ko-KR");
 
@@ -35,17 +37,36 @@ function buildQuery(query: QueryState, patch: Partial<QueryState> & { selected?:
   return value ? `/orders?${value}` : "/orders";
 }
 
+function SyncButton({ disabled }: { disabled: boolean }) {
+  const { pending } = useFormStatus();
+  return <button className="primaryButton" type="submit" disabled={disabled || pending}>
+    {pending ? "요청 중…" : "주문 동기화"}
+  </button>;
+}
+
 export function OrderWorkspace({
   items,
   query,
+  sync,
   notice,
   error,
 }: {
   items: OrderRow[];
   query: QueryState;
+  sync: OrderSyncStatus;
   notice: string;
   error: string;
 }) {
+  const router = useRouter();
+  const isSyncing = sync.latest?.status === "queued" || sync.latest?.status === "running";
+  useEffect(() => {
+    if (!sync.channels.length || (!sync.automatic && !isSyncing)) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") router.refresh();
+    }, isSyncing ? 5_000 : 20_000);
+    return () => window.clearInterval(timer);
+  }, [router, sync.automatic, sync.channels.length, isSyncing]);
+
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const selectedRows = useMemo(
     () => items.filter((row) => selected.has(row.id)),
@@ -142,11 +163,14 @@ export function OrderWorkspace({
       <section className="workspaceToolbar panel">
         <form className="workspaceSearch" action="/orders" method="get">
           <div className="searchField">
-            <span>⌕</span>
+            <span aria-hidden="true">⌕</span>
             <input
+              key={query.keyword}
               name="keyword"
+              type="search"
+              aria-label="수집된 주문 검색"
               defaultValue={query.keyword}
-              placeholder="주문번호 · 상품명 검색"
+              placeholder="주문번호 · 상품주문번호 · 상품명 검색"
             />
           </div>
           <select name="platform" defaultValue={query.platform}>
@@ -171,10 +195,38 @@ export function OrderWorkspace({
             </Link>
           ))}
         </div>
-        <form action={reconcileOrderMappings}>
-          <input type="hidden" name="return_to" value={returnTo} />
-          <button className="ghostButton" type="submit">안전 매핑 재조정</button>
-        </form>
+        <div className="orderSyncToolbar">
+          <form action={collectMarketplaceOrders} className="orderSyncControls">
+            <input type="hidden" name="return_to" value={returnTo} />
+            <label htmlFor="order-sync-period">동기화 기간</label>
+            <select id="order-sync-period" name="hours" defaultValue="168">
+              <option value="24">최근 1일</option>
+              <option value="168">최근 7일</option>
+              <option value="720">최근 30일</option>
+            </select>
+            <SyncButton disabled={!sync.channels.length} />
+          </form>
+          <form action={reconcileOrderMappings}>
+            <input type="hidden" name="return_to" value={returnTo} />
+            <button className="ghostButton" type="submit">안전 매핑 재조정</button>
+          </form>
+        </div>
+        <div className="orderSyncStatus muted" aria-live="polite">
+          {sync.channels.length ? (
+            <>
+              <span>{sync.channels.map((channel) => channel === "coupang" ? "쿠팡" : "스마트스토어").join(" · ")}</span>
+              <span>{sync.automatic ? `자동 동기화 ${sync.interval_minutes}분 간격` : "자동 동기화 꺼짐"}</span>
+              {sync.last_success_at ? (
+                <span>최근 성공 {new Date(sync.last_success_at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })}</span>
+              ) : null}
+              {sync.latest ? <span>#{sync.latest.id} {koStatus(sync.latest.status)}{sync.latest.new > 0 ? ` · 원장 추가 ${sync.latest.new}건` : ""}</span> : null}
+              {Object.entries(sync.latest?.collected ?? {}).map(([channel, count]) => (
+                <span key={channel}>{channel === "coupang" ? "쿠팡" : "스마트스토어"} 조회 품목 {count}건</span>
+              ))}
+            </>
+          ) : <Link href="/integrations">판매채널 API 연동 설정</Link>}
+        </div>
+        {sync.latest?.error ? <div className="errorBanner" role="alert">{sync.latest.error}</div> : null}
       </section>
 
       {selected.size ? (
@@ -222,7 +274,6 @@ export function OrderWorkspace({
           </div>
           <div className="gridHeadRight">
             <div className="gridActionToolbar">
-              <Link href="/flow">주문 수집</Link>
               <Link href="/fulfillment">발주·배송</Link>
               <Link href="/settlement">정산</Link>
               <Link href="/approvals">승인 작업함</Link>

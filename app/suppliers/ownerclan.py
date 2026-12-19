@@ -16,7 +16,7 @@ from typing import Any
 
 import httpx
 
-from app.config import get_settings
+from app.config import Settings, get_settings
 
 logger = logging.getLogger(__name__)
 
@@ -31,8 +31,9 @@ class OwnerClanAPIError(RuntimeError):
 
 
 class OwnerClanClient:
-    def __init__(self) -> None:
-        s = get_settings()
+    def __init__(self, settings: Settings | None = None) -> None:
+        s = settings or get_settings()
+        self._settings = s
         self.username = (s.ownerclan_username or "").strip()
         self.password = (s.ownerclan_password or "").strip()
         self.environment = (s.ownerclan_environment or "production").strip().lower()
@@ -143,7 +144,9 @@ class OwnerClanClient:
           item(key: $key) {
             key
             name
-            model
+            model origin price shippingFee shippingType status
+            category { fullName }
+            images(size: large)
             options {
               price
               quantity
@@ -154,6 +157,37 @@ class OwnerClanClient:
         """
         data = self.graphql(query, {"key": key})
         return data.get("item")
+
+    def list_items(self, *, search: str, first: int = 50, after: str | None = None,
+                   min_price: int = 0) -> dict[str, Any]:
+        query = """
+        query OwnerClanItems($search: String, $first: Int, $after: String, $minPrice: Int) {
+          allItems(search: $search, first: $first, after: $after, minPrice: $minPrice) {
+            pageInfo { hasNextPage endCursor }
+            edges { node { key name price status options { price quantity optionAttributes { name value } } } }
+          }
+        }
+        """
+        return self.graphql(query, {
+            "search": search,
+            "first": max(1, min(int(first), 1000)),
+            "after": after,
+            "minPrice": min_price,
+        })["allItems"]
+
+    def list_item_history(self, *, first: int = 100, after: str | None = None,
+                          date_from: int | None = None, item_key: str | None = None) -> dict[str, Any]:
+        query = """
+        query OwnerClanItemHistory($first: Int, $after: String, $dateFrom: Timestamp, $itemKey: ID) {
+          itemHistories(first: $first, after: $after, dateFrom: $dateFrom, itemKey: $itemKey) {
+            pageInfo { hasNextPage endCursor }
+            edges { node { itemKey kind title valueBefore valueAfter createdAt } }
+          }
+        }
+        """
+        return self.graphql(query, {
+            "first": first, "after": after, "dateFrom": date_from, "itemKey": item_key,
+        })["itemHistories"]
 
     def list_orders(self, *, first: int = 100, after: str | None = None,
                     date_from: int | None = None, date_to: int | None = None,
@@ -260,8 +294,9 @@ _client: OwnerClanClient | None = None
 
 def get_ownerclan_client() -> OwnerClanClient:
     global _client
-    if _client is None:
-        _client = OwnerClanClient()
+    settings = get_settings()
+    if _client is None or _client._settings is not settings:
+        _client = OwnerClanClient(settings)
     return _client
 
 

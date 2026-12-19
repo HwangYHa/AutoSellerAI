@@ -360,7 +360,7 @@ def orders(
             like = f"%{token}%"
             item_order_ids = (
                 db.query(OSSalesOrderItem.order_id)
-                .filter(OSSalesOrderItem.product_name.ilike(like))
+                .filter(OSSalesOrderItem.product_name.ilike(like) | OSSalesOrderItem.external_item_id.ilike(like))
                 .subquery()
             )
             query = query.filter(
