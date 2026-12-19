@@ -747,6 +747,30 @@ def get_product_mapping(
     )
 
 
+@router.get("/product-mapping/auto-match/latest")
+def get_latest_supplier_auto_match(tid: int = Depends(tenant_id)) -> dict[str, Any]:
+    with get_db() as db:
+        row = (db.query(OSBackgroundTask)
+               .filter_by(tenant_id=int(tid), task_type="supplier_auto_match")
+               .order_by(OSBackgroundTask.id.desc()).first())
+        if row is None:
+            return {"task_id": None, "status": "not_started", "scanned": 0,
+                    "linked": 0, "review": 0, "failed": 0, "items": []}
+        try:
+            result = json.loads(row.result_json or "{}")
+        except ValueError:
+            result = {}
+        return {"task_id": row.id, "status": row.status,
+                "error": str(row.error or "")[:500],
+                "scanned": int(result.get("scanned", 0)),
+                "linked": int(result.get("linked", 0)),
+                "review": int(result.get("review", 0)),
+                "failed": int(result.get("failed", 0)),
+                "next_cursor": int(result.get("next_cursor", 0)),
+                "dry_run": result.get("dry_run"),
+                "items": result.get("items", [])[:25]}
+
+
 @router.post("/product-mapping/auto-match")
 def post_supplier_auto_match(
     body: SupplierAutoMatchRequest,

@@ -4,6 +4,15 @@ import { PageShell } from "@/components/page-shell";
 import { commerceGet, type SupplierMappingBoard } from "@/lib/api";
 import { requestSupplierAutoMatch, saveSupplierAutomation } from "./actions";
 
+type SupplierMatchLatest = {
+  task_id: number | null; status: string; error?: string;
+  scanned: number; linked: number; review: number; failed: number;
+  next_cursor?: number; dry_run?: boolean;
+  items: Array<{ product_id: number; name: string; status: string;
+    supplier_code: string; supplier_product_id: string; landed_cost_krw: number | null;
+    candidates: number; reasons: string[] }>;
+};
+
 type MappingAutomation = Record<"supplier_auto_match" | "supplier_offer_sync", {
   enabled: boolean; interval_minutes: number; last_enqueued_at: string | null;
 }>;
@@ -64,9 +73,10 @@ export default async function ProductMappingPage({
   if (query.keyword) api.set("keyword", query.keyword);
   if (query.status) api.set("status", query.status);
 
-  const [data, automation] = await Promise.all([
+  const [data, automation, latest] = await Promise.all([
     commerceGet<SupplierMappingBoard>(`/product-mapping?${api.toString()}`),
     commerceGet<MappingAutomation>("/product-mapping/automation"),
+    commerceGet<SupplierMatchLatest>("/product-mapping/auto-match/latest"),
   ]);
   const notice = textParam(params.notice);
   const error = textParam(params.error);
@@ -137,6 +147,39 @@ export default async function ProductMappingPage({
           <button type="submit" className="primaryButton">스케줄 저장</button>
         </form>
         <p>API 요청량과 인증 상태를 점검한 뒤 활성화하세요. 외부 판매채널 가격·재고 변경 및 실제 발주는 이 설정으로 자동 실행되지 않습니다.</p>
+      </section>
+
+      <section className="panel batchMatchPanel">
+        <div className="panelHead">
+          <div><span className="eyebrow">자동 매칭 결과</span><h2>최신 작업 · 검토 대상</h2></div>
+          <span className="muted">작업 #{latest.task_id ?? "—"} · {latest.status} · 다음 커서 {latest.next_cursor ?? 0}</span>
+        </div>
+        <div className="batchMatchStats">
+          <span>조회 <strong>{latest.scanned}</strong></span>
+          <span>자동 연결 <strong>{latest.linked}</strong></span>
+          <span>검토 <strong>{latest.review}</strong></span>
+          <span>오류 <strong>{latest.failed}</strong></span>
+        </div>
+        {latest.error ? <div role="alert" className="errorBanner">{latest.error}</div> : null}
+        {latest.items.length ? (
+          <div className="tableWrap">
+            <table>
+              <thead><tr><th>상품</th><th>판정</th><th>후보</th><th>공급처/합계 원가</th><th>검토 사유</th><th>작업</th></tr></thead>
+              <tbody>
+                {latest.items.map((item) => (
+                  <tr key={item.product_id}>
+                    <td><strong>{item.name}</strong><small className="cellSub mono">#{item.product_id}</small></td>
+                    <td><span className={["EXACT", "LINKED"].includes(item.status) ? "statePill" : "riskPill"}>{item.status}</span></td>
+                    <td>{item.candidates}</td>
+                    <td>{item.supplier_code || "—"}<small className="cellSub">{item.landed_cost_krw === null ? "원가 미확인" : `₩${won.format(item.landed_cost_krw)}`}</small></td>
+                    <td>{item.reasons?.join(", ") || "—"}</td>
+                    <td><Link className="ghostButton" href={`/products/mapping/${item.product_id}`}>상세 검토</Link></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : <p>실행한 작업의 완료 결과가 여기에 표시됩니다. 작업 등록 직후에는 운영 로그에서 진행 상태를 확인하세요.</p>}
       </section>
 
       <section className="metricGrid mappingMetricGrid">

@@ -356,6 +356,19 @@ def link_supplier_candidate(
     if not adapter or not adapter.is_available():
         raise ValueError(f"{code} 공급처 연결 설정이 준비되지 않았습니다.")
 
+    # Global supplier item identity is unique, independent of seller/tenant.
+    # Do not silently reassign an existing offer to another canonical product.
+    from app.os.models import OSSupplier, OSSupplierOffer
+    with get_db() as db:
+        owner = (
+            db.query(OSSupplierOffer.product_id)
+            .join(OSSupplier, OSSupplier.id == OSSupplierOffer.supplier_id)
+            .filter(OSSupplier.code == code, OSSupplierOffer.supplier_product_id == raw_id)
+            .first()
+        )
+        if owner and int(owner[0]) != int(target.id):
+            raise ValueError("동일 공급처 상품이 다른 통합 상품에 연결되어 있습니다. 수동 검토가 필요합니다.")
+
     normalized = adapter.get_product(raw_id)
     if not normalized:
         raise LookupError("공급처 상품 상세를 조회하지 못했습니다.")
