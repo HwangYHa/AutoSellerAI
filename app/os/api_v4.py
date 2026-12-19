@@ -773,7 +773,7 @@ def get_latest_supplier_auto_match(tid: int = Depends(tenant_id)) -> dict[str, A
 
 @router.get("/product-mapping/review-queue")
 def get_supplier_review_queue(tid: int = Depends(tenant_id)) -> dict[str, Any]:
-    from app.os.models import OSProduct, OSSupplierOffer
+    from app.os.models import OSProduct, OSSupplier, OSSupplierOffer
     unresolved: dict[int, dict[str, Any]] = {}
     with get_db() as db:
         jobs = (db.query(OSBackgroundTask)
@@ -806,7 +806,9 @@ def get_supplier_review_queue(tid: int = Depends(tenant_id)) -> dict[str, Any]:
         )}
         linked_ids = {int(x[0]) for x in (
             db.query(OSSupplierOffer.product_id)
+            .join(OSSupplier, OSSupplier.id == OSSupplierOffer.supplier_id)
             .filter(OSSupplierOffer.product_id.in_(ids),
+                    OSSupplier.code.in_(supplier_codes()),
                     OSSupplierOffer.status == "active").distinct().all()
         )}
         items = [unresolved[pid] for pid in ids if pid in active_ids and pid not in linked_ids]
