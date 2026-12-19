@@ -3,10 +3,13 @@ from __future__ import annotations
 import json
 import logging
 import os
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
+from app.suppliers.category import category_label
 from app.db import (
     get_db, init_db, Product, Listing, MarketInsight,
     Order, SettlementPeriod, TaxSummary,
@@ -134,7 +137,7 @@ def import_product(source: str, source_id: str,
                 name=name,
                 supply_price=prod.supply_price,
                 sell_price=sell_price,
-                category=prod.category,
+                category=category_label(prod.category, limit=200),
                 brand=prod.brand,
                 origin=prod.origin,
                 material=prod.material,
@@ -1702,10 +1705,10 @@ def _parse_marketplace_order_datetime(value: object) -> datetime:
     try:
         normalized = raw[:-1] + "+00:00" if raw.endswith("Z") else raw
         parsed = datetime.fromisoformat(normalized)
-        if parsed.tzinfo is not None:
-            return parsed.astimezone(timezone.utc).replace(tzinfo=None)
-        return parsed
-    except Exception:
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone(timedelta(hours=9)))
+        return parsed.astimezone(timezone.utc).replace(tzinfo=None)
+    except (ValueError, OverflowError):
         return datetime.utcnow()
 
 
@@ -1716,6 +1719,7 @@ def _resolve_platform_order_product_id(
     vendor_item_id: str = "",
     origin_product_no: str = "",
     channel_product_no: str = "",
+    seller_product_id: str = "",
 ) -> int | None:
     """Resolve marketplace item identity to the legacy master Product id."""
     from app.services.data_graph import MarketplaceIdentity
@@ -1741,6 +1745,13 @@ def _resolve_platform_order_product_id(
     if product_ids:
         return next(iter(product_ids)) if len(product_ids) == 1 else None
 
+    if platform == "coupang" and seller_product_id:
+        matches = db.query(Listing.product_id).filter_by(
+            platform="coupang", platform_id=seller_product_id, status="success",
+        ).distinct().limit(2).all()
+        if len(matches) == 1:
+            return int(matches[0].product_id)
+
     # Conservative legacy fallback. SmartStore Listing.platform_id is normally
     # originProductNo. Some old Coupang rows stored a vendor item id directly.
     fallback = str(origin_product_no or vendor_item_id or "").strip()
@@ -1758,6 +1769,10 @@ def _resolve_platform_order_product_id(
 class MarketplaceOrderCollectionError(RuntimeError):
     """At least one channel failed, possibly after another channel committed."""
 
+    def __init__(self, message: str, result: dict | None = None):
+        super().__init__(message)
+        self.result = result or {}
+
 
 def _store_marketplace_orders(platform: str, orders: list[dict]) -> dict:
     states = {
@@ -1773,6 +1788,9 @@ def _store_marketplace_orders(platform: str, orders: list[dict]) -> dict:
     outcome = {"collected": len(orders), "new": 0, "requires_review": 0}
     if not orders:
         return outcome
+    vendor_product_counts = Counter(
+        (str(order.get("orderId") or ""), str(order.get("vendorItemId") or "")) for order in orders
+    ) if not is_naver else {}
 
     with get_db() as db:
         if db.get_bind().dialect.name == "postgresql":
@@ -1789,7 +1807,11 @@ def _store_marketplace_orders(platform: str, orders: list[dict]) -> dict:
             raw_status = str(order.get("status") or ("ACCEPT" if not is_naver else ""))
             observed = states.get(raw_status, "market_review")
             claim = str(order.get("claimStatus") or "")
-            if observed == "new" and (quantity <= 0 or claim and not claim.endswith("_REJECT")):
+            if order.get("cancelled"):
+                observed = "cancelled"
+            elif observed in {"new", "fulfilling"} and (
+                quantity <= 0 or order.get("requiresReview") or claim and not claim.endswith("_REJECT")
+            ):
                 observed = "market_review"
             if observed == "market_review":
                 outcome["requires_review"] += 1
@@ -1799,13 +1821,21 @@ def _store_marketplace_orders(platform: str, orders: list[dict]) -> dict:
             product_id = _resolve_platform_order_product_id(
                 db, platform=platform, origin_product_no=origin_no,
                 channel_product_no=vendor_no if is_naver else "", vendor_item_id=vendor_no if not is_naver else "",
+                seller_product_id=str(order.get("sellerProductId") or "") if not is_naver else "",
             )
-            existing = db.query(PlatformOrder).filter_by(platform=platform, platform_item_id=item_id).first()
-            if existing and existing.platform_order_id != order_id:
-                raise ValueError("저장된 상품주문번호의 주문번호가 일치하지 않습니다.")
+            existing = db.query(PlatformOrder).filter_by(
+                platform=platform, platform_order_id=order_id, platform_item_id=item_id,
+            ).first()
+            if not existing and item_id.startswith("box:") and vendor_no and vendor_product_counts.get((order_id, vendor_no)) == 1:
+                old_rows = db.query(PlatformOrder).filter_by(
+                    platform=platform, platform_order_id=order_id, vendor_item_id=vendor_no,
+                ).limit(2).all()
+                if len(old_rows) == 1 and old_rows[0].platform_item_id in {"", vendor_no}:
+                    existing = old_rows[0]
+                    existing.platform_item_id = item_id
             if not existing:
                 existing = PlatformOrder(platform=platform, platform_order_id=order_id, platform_item_id=item_id,
-                                         status=observed, ordered_at=_parse_marketplace_order_datetime(order.get("orderedAt")))
+                                         status=observed, ordered_at=_parse_marketplace_order_datetime(order.get("orderedAt") or order.get("paidAt")))
                 db.add(existing)
                 outcome["new"] += 1
             current = existing.status
@@ -1814,7 +1844,7 @@ def _store_marketplace_orders(platform: str, orders: list[dict]) -> dict:
                 or rank.get(observed, -1) >= rank.get(current, 0)
             ):
                 existing.status = observed
-            existing.origin_product_no = origin_no or existing.origin_product_no or ""
+            existing.origin_product_no = (str(order.get("sellerProductId") or "") if not is_naver else origin_no) or existing.origin_product_no or ""
             existing.vendor_item_id = vendor_no or existing.vendor_item_id or ""
             existing.product_id = existing.product_id or product_id
             existing.product_name = str(order.get("productName") or existing.product_name or "")[:300]
@@ -1840,7 +1870,7 @@ def collect_platform_orders(
     hours_back: int = 3, *, raise_on_error: bool = False, channels: list[str] | None = None,
 ) -> dict:
     """Read marketplace lists and upsert operational orders. Console jobs explicitly select channels."""
-    from app.platforms.coupang import get_coupang_uploader
+    from app.platforms.coupang import CoupangOrderListError, get_coupang_uploader
     from app.platforms.smartstore import get_smartstore_uploader
     from app.services.data_graph import ensure_data_graph_schema
 
@@ -1860,10 +1890,14 @@ def collect_platform_orders(
         try:
             if platform == "coupang":
                 uploader = get_coupang_uploader()
-                orders = (
-                    uploader.list_order_window(start, end) if channels is not None
-                    else uploader.get_orders(status="ACCEPT", hours_back=hours_back, raise_on_error=raise_on_error)
-                )
+                try:
+                    orders = (
+                        uploader.list_order_window(start, end) if channels is not None
+                        else uploader.get_orders(status="ACCEPT", hours_back=hours_back, raise_on_error=raise_on_error)
+                    )
+                except CoupangOrderListError as exc:
+                    result[platform] = _store_marketplace_orders(platform, exc.orders)
+                    raise
             else:
                 uploader = get_smartstore_uploader()
                 orders = uploader.get_orders(
@@ -1875,7 +1909,8 @@ def collect_platform_orders(
                 )
             result[platform] = _store_marketplace_orders(platform, orders)
         except Exception as exc:
-            message = f"{platform}: {type(exc).__name__}: {exc}"
+            detail = "수집 데이터 저장 실패" if isinstance(exc, SQLAlchemyError) else str(exc)
+            message = f"{platform}: {detail}"
             result[platform]["error"] = message
             result["errors"].append(message)
             logger.error("판매채널 주문 동기화 실패 (%s): %s", platform, type(exc).__name__)
@@ -1894,7 +1929,7 @@ def collect_platform_orders(
         except Exception:
             pass
     if raise_on_error and result["errors"]:
-        raise MarketplaceOrderCollectionError("주문 동기화 일부 실패: " + " | ".join(result["errors"]))
+        raise MarketplaceOrderCollectionError("주문 동기화 일부 실패: " + " | ".join(result["errors"]), result)
     return result
 
 

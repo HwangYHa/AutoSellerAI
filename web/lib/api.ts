@@ -63,7 +63,7 @@ export type OrderSyncStatus = {
   automatic: boolean;
   interval_minutes: number;
   channels: string[];
-  latest: { id: number; status: string; error: string; new: number } | null;
+  latest: { id: number; status: string; error: string; new: number; collected?: Record<string, number> } | null;
   last_success_at: string | null;
 };
 

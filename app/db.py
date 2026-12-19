@@ -643,7 +643,7 @@ def _get_engine():
     global _engine
     if _engine is None:
         url = _database_url()
-        kwargs = {"pool_pre_ping": True}
+        kwargs = {"pool_pre_ping": True, "hide_parameters": True}
         if url.startswith("sqlite"):
             kwargs["connect_args"] = {"check_same_thread": False, "timeout": 30}
         _engine = create_engine(url, **kwargs)

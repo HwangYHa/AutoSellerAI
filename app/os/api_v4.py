@@ -917,8 +917,14 @@ def order_sync_status(tid: int = Depends(tenant_id)) -> dict[str, Any]:
             "channels": configured_order_channels() if tid == DEFAULT_TENANT_ID else [],
             "latest": ({
                 "id": latest.id, "status": latest.status,
-                "error": latest.error if latest.status == "failed" else "",
-                "new": result.get("orders", {}).get("total_new", 0),
+                "error": (result.get("order_sync_message") or "주문 동기화에 실패했습니다. 다시 시도하거나 작업 내역을 확인하세요.")
+                if latest.status == "failed" else "",
+                "new": result.get("bridge", {}).get("new_order_items", 0),
+                "collected": {
+                    code: (result.get("orders") or {}).get(code, {}).get("collected", 0)
+                    for code in ("coupang", "smartstore")
+                    if (result.get("orders") or {}).get(code) and not result["orders"][code].get("skipped")
+                },
             } if latest else None),
             "last_success_at": last_success.finished_at.replace(tzinfo=timezone.utc)
             if last_success and last_success.finished_at else None,

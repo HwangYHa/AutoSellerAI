@@ -219,7 +219,10 @@ export function OrderWorkspace({
               {sync.last_success_at ? (
                 <span>최근 성공 {new Date(sync.last_success_at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })}</span>
               ) : null}
-              {sync.latest ? <span>#{sync.latest.id} {koStatus(sync.latest.status)}{sync.latest.status === "succeeded" ? ` · 신규 품목 ${sync.latest.new}건` : ""}</span> : null}
+              {sync.latest ? <span>#{sync.latest.id} {koStatus(sync.latest.status)}{sync.latest.new > 0 ? ` · 원장 추가 ${sync.latest.new}건` : ""}</span> : null}
+              {Object.entries(sync.latest?.collected ?? {}).map(([channel, count]) => (
+                <span key={channel}>{channel === "coupang" ? "쿠팡" : "스마트스토어"} 조회 품목 {count}건</span>
+              ))}
             </>
           ) : <Link href="/integrations">판매채널 API 연동 설정</Link>}
         </div>

@@ -138,3 +138,20 @@ def test_domesin_uses_secure_catalog_and_distinguishes_payment_test(monkeypatch)
     assert calls[0][1]["data"]["icode"] == "TS12345"
     assert calls[1][0] == "https://domesin.com/API/v11/order_request_test.php"
     assert calls[1][1]["json"]["m_id"] == "seller"
+
+
+def test_domeggook_structured_category_becomes_readable_bounded_label():
+    from app.suppliers.category import category_label
+
+    category = {
+        "parents": {"elem": [
+            {"name": "스포츠/레저", "code": "14_00_00_00_00", "depth": 1},
+            {"name": "수영", "code": "14_10_00_00_00", "depth": 2},
+            {"name": "수영용품", "code": "14_10_04_00_00", "depth": 3},
+        ]},
+        "current": {"name": "튜브", "code": "14_10_04_11_00", "depth": 4},
+    }
+    assert len(str(category)) > 240
+    assert category_label(category) == "스포츠/레저 > 수영 > 수영용품 > 튜브"
+    assert category_label(str(category)) == category_label(category)
+    assert category_label("일" * 260) == "일" * 240

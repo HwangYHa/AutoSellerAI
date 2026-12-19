@@ -7,6 +7,7 @@ canonical relational spine.  New application services should write v3 directly.
 from __future__ import annotations
 
 import json
+from collections import Counter
 from datetime import datetime
 from typing import Any
 
@@ -34,7 +35,9 @@ from app.os.models import (
     OSSupplier,
     OSSupplierOffer,
 )
+from app.os.saas_models import DEFAULT_TENANT_ID
 from app.os.schema import ensure_os_schema
+from app.suppliers.category import category_label
 from app.os.state import (
     FULFILLMENT_STATES,
     ORDER_ITEM_STATES,
@@ -76,8 +79,11 @@ def _supplier(db, code: str) -> OSSupplier:
 
 
 def _upsert_product(db, legacy: Product) -> OSProduct:
-    row = db.query(OSProduct).filter_by(sku=legacy.sku).first()
+    row = db.query(OSProduct).filter_by(tenant_id=DEFAULT_TENANT_ID, sku=legacy.sku).first()
+    category = category_label(legacy.category)
+    previous_content = _loads(row.content_json, {}) if row else {}
     content = {
+        **(previous_content if isinstance(previous_content, dict) else {}),
         "images": _loads(legacy.images, []),
         "detail_images": _loads(legacy.detail_images, []),
         "detail_html": legacy.detail_html or "",
@@ -86,13 +92,15 @@ def _upsert_product(db, legacy: Product) -> OSProduct:
         "legacy_source_id": legacy.source_id,
         "legacy_sell_price": int(round(float(legacy.sell_price or 0))),
     }
+    if legacy.category and category != legacy.category:
+        content["legacy_category_raw"] = legacy.category
     status_map = {"draft": "draft", "ready": "ready", "listed": "active"}
     if not row:
         row = OSProduct(
             sku=legacy.sku,
             name=legacy.name,
             brand=legacy.brand or "",
-            category=legacy.category or "",
+            category=category,
             origin=legacy.origin or "",
             material=legacy.material or "",
             status=status_map.get(legacy.status, "draft"),
@@ -105,7 +113,7 @@ def _upsert_product(db, legacy: Product) -> OSProduct:
     else:
         row.name = legacy.name
         row.brand = legacy.brand or ""
-        row.category = legacy.category or ""
+        row.category = category
         row.origin = legacy.origin or ""
         row.material = legacy.material or ""
         row.content_json = _dumps(content)
@@ -311,6 +319,11 @@ def _sync_orders(db, product_map: dict[int, OSProduct], variant_map: dict[int, O
             )
 
     legacy_orders = db.query(PlatformOrder).all()
+    box_line_counts = Counter(
+        (str(legacy.platform_order_id), legacy.vendor_item_id)
+        for legacy in legacy_orders
+        if legacy.platform == "coupang" and str(legacy.platform_item_id or "").startswith("box:")
+    )
     by_order: dict[tuple[str, str], set[str]] = {}
     for legacy in legacy_orders:
         key = (legacy.platform, str(legacy.platform_order_id))
@@ -324,6 +337,7 @@ def _sync_orders(db, product_map: dict[int, OSProduct], variant_map: dict[int, O
             if status in states
         )
         order = db.query(OSSalesOrder).filter_by(
+            tenant_id=DEFAULT_TENANT_ID,
             platform=legacy.platform,
             account_key="default",
             external_order_id=str(legacy.platform_order_id),
@@ -388,9 +402,9 @@ def _sync_orders(db, product_map: dict[int, OSProduct], variant_map: dict[int, O
         if listing:
             listing_variant = db.query(OSListingVariant).filter_by(
                 listing_id=listing.id,
-                external_item_id=external_item_id,
+                external_item_id=legacy.vendor_item_id or external_item_id,
             ).first()
-            if listing_variant is None:
+            if listing_variant is None and not legacy.vendor_item_id:
                 candidates = db.query(OSListingVariant).filter_by(
                     listing_id=listing.id,
                 ).all()
@@ -416,6 +430,20 @@ def _sync_orders(db, product_map: dict[int, OSProduct], variant_map: dict[int, O
             order_id=order.id,
             external_item_id=external_item_id,
         ).first()
+        if (item is None and legacy.platform == "coupang" and external_item_id.startswith("box:")
+                and box_line_counts[(order.external_order_id, legacy.vendor_item_id)] == 1):
+            # Older lists left the line ID blank, so the bridge used the vendor
+            # option or legacy row ID. Reuse the existing row and its approvals.
+            candidates = db.query(OSSalesOrderItem).filter(
+                OSSalesOrderItem.order_id == order.id,
+                OSSalesOrderItem.external_item_id.in_([legacy.vendor_item_id, str(legacy.id)]),
+            ).limit(2).all()
+            if len(candidates) == 1:
+                item = candidates[0]
+                item.external_item_id = external_item_id
+                db.flush()
+        if item and item.product_id and desired_item_status == "exception" and item_observation != "exception":
+            desired_item_status = "ready"
         if not item:
             item = OSSalesOrderItem(
                 order_id=order.id,
@@ -462,15 +490,17 @@ def _sync_orders(db, product_map: dict[int, OSProduct], variant_map: dict[int, O
                 event_key=f"workflow:order-item-collected:{int(item.id)}",
             )
         else:
-            item.product_id = os_product.id if os_product else None
-            item.variant_id = variant.id if variant else None
-            item.listing_id = listing.id if listing else None
-            item.listing_variant_id = listing_variant.id if listing_variant else None
+            if os_product:
+                same_product = item.product_id == os_product.id
+                item.product_id = os_product.id
+                item.variant_id = variant.id if variant else (item.variant_id if same_product else None)
+                item.listing_id = listing.id if listing else (item.listing_id if same_product else None)
+                item.listing_variant_id = listing_variant.id if listing_variant else (item.listing_variant_id if same_product else None)
             item.product_name = legacy.product_name or item.product_name
             item.quantity = max(1, int(legacy.quantity or item.quantity or 1))
             item.unit_sale_price_krw = int(round(float(legacy.unit_price or item.unit_sale_price_krw or 0)))
             item.line_gross_krw = int(item.unit_sale_price_krw or 0) * int(item.quantity or 0)
-            if os_product and item.exception_code == "UNLINKED_PRODUCT":
+            if item.product_id and item.exception_code == "UNLINKED_PRODUCT":
                 item.exception_code = ""
             reconcile_state(
                 item,
@@ -485,7 +515,7 @@ def _sync_orders(db, product_map: dict[int, OSProduct], variant_map: dict[int, O
                 },
             )
 
-        if legacy.platform == "smartstore":
+        if legacy.platform in {"coupang", "smartstore"}:
             reason = "판매채널 주문 상태 확인 필요"
             ops = db.query(OSOrderOpsState).filter_by(order_item_id=item.id).first()
             if item_observation == "exception":
@@ -619,14 +649,38 @@ def _sync_financials(db, product_map: dict[int, OSProduct]) -> int:
     return changed
 
 
+def _lock_legacy_bridge(db) -> None:
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(713402111)"))
+    elif db.get_bind().dialect.name == "sqlite":
+        db.execute(text("BEGIN IMMEDIATE"))
+
+
+def sync_legacy_orders_to_os() -> dict[str, Any]:
+    """Commit marketplace orders independently of changes to the product catalog."""
+    ensure_os_schema()
+    with get_db() as db:
+        _lock_legacy_bridge(db)
+        rows = (
+            db.query(Product.id, OSProduct, OSProductVariant)
+            .join(OSProduct, (OSProduct.sku == Product.sku) & (OSProduct.tenant_id == DEFAULT_TENANT_ID))
+            .outerjoin(OSProductVariant, (OSProductVariant.product_id == OSProduct.id)
+                       & (OSProductVariant.option_key == "__default__"))
+            .filter(Product.id.in_(db.query(PlatformOrder.product_id).filter(PlatformOrder.product_id.is_not(None))))
+            .all()
+        )
+        product_map = {legacy_id: product for legacy_id, product, _ in rows}
+        variant_map = {legacy_id: variant for legacy_id, _, variant in rows if variant}
+        orders, items = _sync_orders(db, product_map, variant_map)
+        db.commit()
+        return {"ok": True, "new_orders": orders, "new_order_items": items}
+
+
 def migrate_legacy_to_os() -> dict[str, Any]:
     """Reconcile all currently supported legacy operational data into v3."""
     ensure_os_schema()
     with get_db() as db:
-        if db.get_bind().dialect.name == "postgresql":
-            db.execute(text("SELECT pg_advisory_xact_lock(713402111)"))
-        elif db.get_bind().dialect.name == "sqlite":
-            db.execute(text("BEGIN IMMEDIATE"))
+        _lock_legacy_bridge(db)
         product_map, variant_map = _product_maps(db)
         offers = _sync_offers(db, product_map, variant_map)
         listings, _ = _sync_listings(db, product_map, variant_map)

@@ -260,7 +260,7 @@ def request_order_fulfillment(
             return {"ok": False, "error": "주문을 찾을 수 없습니다.", "code": "ORDER_MISSING"}
         if tenant_id is not None and int(order.tenant_id or 1) != int(tenant_id):
             return {"ok": False, "error": "다른 운영자 범위의 주문 품목입니다.", "code": "TENANT_MISMATCH"}
-        if order.platform == "smartstore" and db.query(PlatformOrder.id).filter_by(
+        if db.query(PlatformOrder.id).filter_by(
             platform=order.platform, platform_order_id=order.external_order_id,
             platform_item_id=item.external_item_id, status="market_review",
         ).first():

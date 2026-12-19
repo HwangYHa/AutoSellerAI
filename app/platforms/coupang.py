@@ -7,6 +7,7 @@ import logging
 import re
 import time
 from datetime import datetime
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any
 from urllib.parse import urlparse
 
@@ -33,6 +34,31 @@ def _plain_text(value: Any, limit: int = 4000) -> str:
     text = re.sub(r"<[^>]+>", " ", str(value or ""))
     text = re.sub(r"\s+", " ", text).strip()
     return text[:limit]
+
+
+class CoupangOrderListError(RuntimeError):
+    """A channel API query failed after some valid rows may have been read."""
+
+    def __init__(self, orders: list[dict], failures: list[str]):
+        self.orders = orders
+        super().__init__("쿠팡 발주서 일부 조회 실패 · " + " / ".join(failures))
+
+
+def _krw_amount(value: Any) -> int | None:
+    try:
+        if isinstance(value, dict):
+            if value.get("currencyCode") not in (None, "", "KRW") or value.get("units") is None:
+                return None
+            amount = Decimal(str(value["units"])) + Decimal(str(value.get("nanos") or 0)) / 1_000_000_000
+        elif value is None or value == "":
+            return None
+        else:
+            amount = Decimal(str(value))
+        if not amount.is_finite() or amount < 0:
+            return None
+        return int(amount.to_integral_value(rounding=ROUND_HALF_UP))
+    except (InvalidOperation, ValueError, TypeError):
+        return None
 
 
 class CoupangUploader:
@@ -392,14 +418,31 @@ class CoupangUploader:
             order_id = str(sheet.get("orderId") or "")
             buyer = sheet.get("orderer") or sheet.get("buyer") or {}
             receiver = sheet.get("receiver") or {}
+            box_id = str(sheet.get("shipmentBoxId") or "").strip()
             for item in sheet.get("orderItems") or []:
+                vendor_id = str(item.get("vendorItemId") or "").strip()
+                sequence = str(item.get("sequenceNo") or "").strip()
+                item_id = str(item.get("orderItemId") or "").strip()
+                if not item_id and box_id and vendor_id:
+                    item_id = f"box:{box_id}:{vendor_id}:{sequence}"
+                quantity = int(item.get("shippingCount") if item.get("shippingCount") is not None else 1)
+                cancelled = int(item.get("cancelCount") or 0)
+                held = int(item.get("holdCountForCancel") or 0)
+                unit_price = _krw_amount(item.get("salesPrice"))
+                if unit_price is None and quantity > 0:
+                    total = _krw_amount(item.get("orderPrice"))
+                    if total is not None and total % quantity == 0:
+                        unit_price = total // quantity
                 rows.append({
                     "orderId": order_id,
-                    "orderItemId": str(item.get("orderItemId") or ""),
-                    "vendorItemId": str(item.get("vendorItemId") or ""),
-                    "productName": item.get("vendorItemName") or item.get("productName") or "",
-                    "quantity": int(item.get("shippingCount") or 1),
-                    "salesPrice": float(item.get("salesPrice") or 0),
+                    "orderItemId": item_id,
+                    "vendorItemId": vendor_id,
+                    "sellerProductId": str(item.get("sellerProductId") or ""),
+                    "productName": item.get("vendorItemName") or item.get("productName") or item.get("sellerProductName") or "",
+                    "quantity": quantity,
+                    "salesPrice": unit_price,
+                    "cancelled": quantity > 0 and cancelled >= quantity,
+                    "requiresReview": held > 0 or cancelled > 0 or item.get("canceled") is True or unit_price is None,
                     "buyerName": buyer.get("name") or "",
                     "receiverName": receiver.get("name") or "",
                     "receiverAddr": f"{receiver.get('addr1') or ''} {receiver.get('addr2') or ''}".strip(),
@@ -423,6 +466,7 @@ class CoupangUploader:
             raise ValueError("쿠팡 주문 조회는 31일 이내여야 합니다.")
         path = f"/v2/providers/openapi/apis/api/v5/vendors/{self._vendor_id}/ordersheets"
         orders: dict[tuple[str, str], dict] = {}
+        failures: list[str] = []
         for status in self.ORDER_STATUSES:
             params = {
                 "createdAtFrom": f"{first_day.isoformat()}+09:00",
@@ -432,31 +476,48 @@ class CoupangUploader:
             }
             seen_tokens: set[str] = set()
             while True:
-                response = self._get(f"{path}?{urlencode(params, safe=':')}")
-                if response.status_code != 200:
-                    raise ValueError(f"쿠팡 주문 목록 조회 HTTP {response.status_code}")
-                payload = response.json()
-                if str(payload.get("code")) != "200" or not isinstance(payload.get("data"), list):
-                    raise ValueError("쿠팡 주문 목록 응답의 형식이 올바르지 않습니다.")
-                for row in self._order_rows(payload["data"], status):
-                    order_key = (row["orderId"], row["orderItemId"])
-                    if not all(order_key):
-                        raise ValueError("쿠팡 주문 목록 응답에 주문 식별자가 없습니다.")
-                    timestamp = row["paidAt"] or row["orderedAt"]
-                    if timestamp:
-                        observed = datetime.fromisoformat(timestamp)
-                        if observed.tzinfo is None:
-                            observed = observed.replace(tzinfo=kst)
-                        if not start <= observed <= end:
-                            continue
-                    orders[order_key] = row
+                try:
+                    response = self._get(f"{path}?{urlencode(params, safe=':')}")
+                    if response.status_code != 200:
+                        failures.append(f"{status} HTTP {response.status_code}")
+                        break
+                    payload = response.json()
+                    if str(payload.get("code")) != "200" or not isinstance(payload.get("data"), list):
+                        failures.append(f"{status} 응답 형식 오류")
+                        break
+                except (httpx.HTTPError, ValueError, TypeError, AttributeError):
+                    failures.append(f"{status} 조회 또는 응답 오류")
+                    break
+                invalid_rows = 0
+                for sheet in payload["data"]:
+                    try:
+                        for row in self._order_rows([sheet], status):
+                            order_key = (row["orderId"], row["orderItemId"])
+                            if not all(order_key):
+                                invalid_rows += 1
+                                continue
+                            timestamp = row["paidAt"] or row["orderedAt"]
+                            if timestamp:
+                                observed = datetime.fromisoformat(timestamp)
+                                if observed.tzinfo is None:
+                                    observed = observed.replace(tzinfo=kst)
+                                if not start <= observed <= end:
+                                    continue
+                            orders[order_key] = row
+                    except (ValueError, TypeError, AttributeError):
+                        invalid_rows += 1
+                if invalid_rows:
+                    failures.append(f"{status} 식별·형식 오류 {invalid_rows}건")
                 token = str(payload.get("nextToken") or "")
                 if not token:
                     break
                 if token in seen_tokens:
-                    raise ValueError("쿠팡 주문 목록 페이지가 진행되지 않았습니다.")
+                    failures.append(f"{status} 페이지 커서 반복")
+                    break
                 seen_tokens.add(token)
                 params["nextToken"] = token
+        if failures:
+            raise CoupangOrderListError(list(orders.values()), failures)
         return list(orders.values())
 
     def get_orders(
@@ -510,9 +571,65 @@ class CoupangUploader:
             logger.error("쿠팡 주문 수집 실패: %s", exc)
             return []
 
+    def _upload_collected_order_invoice(
+        self, order_id: str, order_item_id: str, delivery_company: str, invoice_number: str,
+    ) -> dict:
+        # This is called by the existing approval/outbox path. Validate the live
+        # package before sending a single-line invoice so split orders stay safe.
+        _, box_id, vendor_item_id, sequence = order_item_id.split(":", 3)
+        order_number, box_number, vendor_number = int(order_id), int(box_id), int(vendor_item_id)
+        path = f"/v2/providers/openapi/apis/api/v5/vendors/{self._vendor_id}/{order_number}/ordersheets"
+        current = self._get(path)
+        if current.status_code != 200:
+            return {"ok": False, "error": f"쿠팡 배송 상태 확인 실패 HTTP {current.status_code}"}
+        payload = current.json()
+        sheets = payload.get("data") or []
+        if str(payload.get("code")) != "200" or len(sheets) != 1:
+            return {"ok": False, "error": "쿠팡 묶음배송 정보를 확인하세요."}
+        sheet = sheets[0]
+        items = sheet.get("orderItems") or []
+        if (
+            str(sheet.get("shipmentBoxId")) != box_id
+            or len(items) != 1
+            or str(items[0].get("vendorItemId")) != vendor_item_id
+            or (sequence and str(items[0].get("sequenceNo") or "") != sequence)
+            or sheet.get("splitShipping")
+        ):
+            return {"ok": False, "error": "쿠팡에서 묶음 또는 분리배송 정보와 주문 품목을 확인하세요."}
+        if str(sheet.get("invoiceNumber") or "") == invoice_number:
+            return {"ok": True, "data": {"already_registered": True}}
+        if sheet.get("status") != "INSTRUCT" or any(
+            items[0].get(flag) for flag in ("cancelCount", "holdCountForCancel", "canceled")
+        ):
+            return {"ok": False, "error": "쿠팡에서 상품준비중 상태와 취소 여부를 확인하세요."}
+        path = f"/v2/providers/openapi/apis/api/v4/vendors/{self._vendor_id}/orders/invoices"
+        response = self._post(path, {
+            "vendorId": self._vendor_id,
+            "orderSheetInvoiceApplyDtos": [{
+                "shipmentBoxId": box_number,
+                "orderId": order_number,
+                "vendorItemId": vendor_number,
+                "deliveryCompanyCode": delivery_company,
+                "invoiceNumber": invoice_number,
+                "splitShipping": False,
+                "preSplitShipped": False,
+                "estimatedShippingDate": "",
+            }],
+        })
+        if response.status_code not in (200, 201):
+            return {"ok": False, "error": f"쿠팡 송장 등록 실패 HTTP {response.status_code}"}
+        raw = response.json()
+        data = raw.get("data") or {}
+        entries = data.get("responseList") or []
+        if str(data.get("responseCode")) == "0" and len(entries) == 1 and entries[0].get("succeed") is True:
+            return {"ok": True}
+        return {"ok": False, "error": "쿠팡 송장 등록 결과를 Wing에서 확인하세요."}
+
     def register_shipment(self, order_id: str, order_item_id: str, delivery_company: str, invoice_number: str) -> dict:
         path = f"/v2/providers/openapi/apis/api/v4/vendors/{self._vendor_id}/orders/{order_id}/orderItems/{order_item_id}/shipments"
         try:
+            if order_item_id.startswith("box:"):
+                return self._upload_collected_order_invoice(order_id, order_item_id, delivery_company, invoice_number)
             r = self._post(path, {"deliveryCompanyCode": delivery_company, "invoiceNumber": invoice_number})
             if r.status_code in (200, 201): return {"ok": True, "data": r.json()}
             return {"ok": False, "error": f"HTTP {r.status_code}: {r.text[:200]}"}

@@ -16,6 +16,7 @@ import httpx
 
 from app.config import get_settings
 from app.suppliers.base import NormalizedProduct
+from app.suppliers.category import category_label
 
 API_BASE = "https://www.domeggook.com/ssl/api/"
 UA = "AutoSellerAI/1.0"
@@ -228,7 +229,7 @@ def get_product(product_id: str, *, market: str = "dome") -> NormalizedProduct |
         stock=max(0, _integer(qty.get("inventory"), 0)),
         shipping_fee=_number(market_deli.get("fee", deli.get("fee"))),
         lead_time_days=max(0, _integer(deli.get("periodDeli"), 3)),
-        category=str(_find_first(data, ("category", "catename", "categoryname"), "")),
+        category=category_label(_find_first(data, ("category", "catename", "categoryname"), ""), limit=200),
         brand=str(_find_first(data, ("brand", "brandname"), "")),
         origin=str(_find_first(data, ("origin", "country", "countryname"), "")),
         material=str(_find_first(data, ("material", "materialname"), "")),

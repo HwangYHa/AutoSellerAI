@@ -20,7 +20,7 @@ from app.os.commerce_automation_models import (
     OSMarketplaceInquiry,
     OSSchedulerRule,
 )
-from app.os.commerce_ops import ingest_claims
+from app.os.commerce_ops import find_order_item_by_marketplace_ref, ingest_claims
 from app.os.domain_events import stage_workflow_event
 from app.os.commerce_ops_models import OSChannelTemplate, OSInventoryPolicy
 from app.os.models import (
@@ -321,7 +321,7 @@ def reconcile_channel_settlements() -> dict[str, int]:
 
             item_q = db.query(OSSalesOrderItem).filter_by(order_id=order.id)
             item = (
-                item_q.filter_by(external_item_id=ch.external_item_id).first()
+                find_order_item_by_marketplace_ref(db, order, ch.external_item_id)
                 if ch.external_item_id
                 else None
             )
