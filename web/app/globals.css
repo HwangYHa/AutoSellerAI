@@ -3694,3 +3694,51 @@ td strong { color: var(--text-strong) !important; }
 @media (max-width: 560px) {
   .metricGrid { grid-template-columns: 1fr !important; }
 }
+
+.searchField {
+  grid-template-columns: 28px minmax(0, 1fr);
+}
+
+.searchField input {
+  min-width: 0;
+}
+
+.orderSyncToolbar,
+.orderSyncControls,
+.orderSyncStatus {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.orderSyncToolbar {
+  margin-top: 12px;
+}
+
+.orderSyncControls select {
+  min-height: 38px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface, #101921);
+  color: var(--text);
+}
+
+.orderSyncStatus {
+  margin-top: 8px;
+  font-size: 0.85rem;
+  gap: 6px 14px;
+}
+
+.connectionFields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.connectionFields label {
+  display: grid;
+  gap: 5px;
+}

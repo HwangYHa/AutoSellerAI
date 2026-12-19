@@ -80,7 +80,7 @@ export function koTask(value: string | null | undefined) {
     fulfillment_cycle: "발주·송장 자동 처리",
     inquiry_sync: "상품·구매자 문의 수집",
     inventory_automation: "재고 자동화",
-    order_sync: "신규 주문 수집",
+    order_sync: "주문 동기화",
     payment_sync: "결제 상태 확인",
     pricing_watch: "가격·마진 감시",
     supplier_offer_sync: "공급처 실데이터 동기화",

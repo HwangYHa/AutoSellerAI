@@ -46,12 +46,12 @@ class OncProduct:
 
 _shared_client: httpx.Client | None = None
 _logged_in: bool = False
-_login_id_used: str = ""
+_login_used: tuple[str, str] = ("", "")
 
 
 def reset_client() -> None:
     """설정 변경 후 로그인 세션을 초기화해 재로그인을 강제한다."""
-    global _shared_client, _logged_in, _login_id_used
+    global _shared_client, _logged_in, _login_used
     if _shared_client is not None:
         try:
             _shared_client.close()
@@ -59,7 +59,7 @@ def reset_client() -> None:
             pass
     _shared_client = None
     _logged_in = False
-    _login_id_used = ""
+    _login_used = ("", "")
 
 
 def is_logged_in() -> bool:
@@ -68,12 +68,13 @@ def is_logged_in() -> bool:
 
 def _get_client() -> httpx.Client:
     """로그인 세션 클라이언트 (싱글턴, 로그인 1회 시도)."""
-    global _shared_client, _logged_in, _login_id_used
+    global _shared_client, _logged_in, _login_used
 
     s = get_settings()
     current_id = s.onchannel_login_id.strip()
+    login = (current_id, s.onchannel_login_pw.strip())
 
-    if _shared_client is not None and current_id != _login_id_used:
+    if _shared_client is not None and login != _login_used:
         reset_client()
 
     if _shared_client is not None:
@@ -102,10 +103,10 @@ def _get_client() -> httpx.Client:
             body_lower = resp.text.lower()
             if final_url != LOGIN_URL or "logout" in body_lower or "로그아웃" in body_lower:
                 _logged_in = True
-                _login_id_used = current_id
+                _login_used = login
                 logger.info("온채널 로그인 성공 (ID: %s)", current_id)
             else:
-                _login_id_used = current_id
+                _login_used = login
                 logger.warning(
                     "온채널 로그인 실패 (ID: %s) — 비로그인 모드로 검색 진행\n"
                     "  ▶ .env의 ONCHANNEL_LOGIN_ID / ONCHANNEL_LOGIN_PW 확인\n"
@@ -114,7 +115,7 @@ def _get_client() -> httpx.Client:
                 )
         except Exception as e:
             logger.debug("온채널 로그인 예외: %s", e)
-            _login_id_used = current_id
+            _login_used = login
 
     _shared_client = client
     return client

@@ -228,3 +228,63 @@ def test_smartstore_targeted_lookup_uses_product_order_id_and_preserves_zero_qua
     assert row["orderId"] == "321"
     assert row["originProductNo"] == "60"
     assert row["unitPrice"] == row["quantity"] == 0
+
+
+def test_coupang_console_sync_reads_every_status_and_cursor():
+    from datetime import datetime
+
+    client = object.__new__(CoupangUploader)
+    client._vendor_id = "A00000001"
+    calls = []
+
+    def fake_get(path):
+        query = parse_qs(urlparse(path).query)
+        calls.append(query)
+        status = query["status"][0]
+        page = query.get("nextToken", [""])[0]
+        rows = [{"orderId": 1, "orderer": {"name": "buyer"}, "status": status,
+                 "orderItems": [{"orderItemId": 2 if page else 1}]}] if status == "ACCEPT" else []
+        return _Response(200, {"code": 200, "data": rows, "nextToken": "next+2" if rows and not page else ""})
+
+    client._get = fake_get
+    rows = client.list_order_window(
+        datetime.fromisoformat("2026-11-19T10:00:00+09:00"),
+        datetime.fromisoformat("2026-12-19T10:00:00+09:00"),
+    )
+
+    assert [row["orderItemId"] for row in rows] == ["1", "2"]
+    assert all(row["buyerName"] == "buyer" for row in rows)
+    assert {call["status"][0] for call in calls} == set(client.ORDER_STATUSES)
+    assert calls[1]["nextToken"] == ["next+2"]
+    assert calls[0]["createdAtFrom"] == ["2026-11-19+09:00"]
+    assert calls[0]["createdAtTo"] == ["2026-12-19+09:00"]
+
+
+def test_coupang_tracking_uses_collected_box_reference_and_guards_ambiguous_packages():
+    client = object.__new__(CoupangUploader)
+    client._vendor_id = "ATEST"
+    order_id, box_id, vendor_id = 101, 202, 303
+    entries = [{"vendorItemId": vendor_id, "sequenceNo": "001"}]
+    posted = []
+
+    def fake_read(path):
+        assert path.endswith(f"/{order_id}/ordersheets")
+        return _Response(200, {"code": 200, "data": [
+            {"shipmentBoxId": box_id, "status": "INSTRUCT", "orderItems": entries}
+        ]})
+
+    def fake_upload(path, body):
+        assert path.endswith("/orders/invoices")
+        posted.extend(body["orderSheetInvoiceApplyDtos"])
+        return _Response(200, {"data": {"responseCode": 0, "responseList": [{"succeed": True}]}})
+
+    client._get = fake_read
+    client._post = fake_upload
+    item_ref = f"box:{box_id}:{vendor_id}:001"
+    assert client.register_shipment(str(order_id), item_ref, "CJGLS", "1234567890")["ok"]
+    assert [(row["orderId"], row["shipmentBoxId"], row["vendorItemId"]) for row in posted] == [
+        (order_id, box_id, vendor_id)
+    ]
+    entries.append({"vendorItemId": 304, "sequenceNo": "002"})
+    assert not client.register_shipment(str(order_id), item_ref, "CJGLS", "1234567890")["ok"]
+    assert len(posted) == 1

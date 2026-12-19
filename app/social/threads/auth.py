@@ -9,6 +9,8 @@ from datetime import datetime, timedelta
 from urllib.parse import urlencode
 
 import httpx
+
+from app.security.integration_settings import integration_value
 from cryptography.fernet import Fernet, InvalidToken
 from sqlalchemy import desc, select
 
@@ -36,9 +38,9 @@ class OAuthConfig:
     @classmethod
     def from_env(cls) -> "OAuthConfig":
         return cls(
-            app_id=os.getenv("THREADS_APP_ID", "").strip(),
-            app_secret=os.getenv("THREADS_APP_SECRET", "").strip(),
-            redirect_uri=os.getenv("THREADS_OAUTH_REDIRECT_URI", "").strip(),
+            app_id=integration_value("THREADS_APP_ID", "").strip(),
+            app_secret=integration_value("THREADS_APP_SECRET", "").strip(),
+            redirect_uri=integration_value("THREADS_OAUTH_REDIRECT_URI", "").strip(),
             encryption_key=os.getenv("THREADS_TOKEN_ENCRYPTION_KEY", "").strip(),
         )
 
@@ -215,8 +217,8 @@ def active_credentials() -> tuple[str, str] | None:
         if row.expires_at and row.expires_at <= datetime.utcnow():
             return None
         return row.threads_user_id, decrypt_token(row.access_token_encrypted)
-    env_user = os.getenv("THREADS_USER_ID", "").strip()
-    env_token = os.getenv("THREADS_ACCESS_TOKEN", "").strip()
+    env_user = integration_value("THREADS_USER_ID", "").strip()
+    env_token = integration_value("THREADS_ACCESS_TOKEN", "").strip()
     if env_user and env_token:
         return env_user, env_token
     return None

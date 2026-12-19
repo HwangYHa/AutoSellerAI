@@ -32,3 +32,35 @@ export async function syncLinkedSuppliers() {
   }
   redirect("/integrations?" + params.toString());
 }
+
+export async function saveIntegrationSettings(formData: FormData) {
+  const code = String(formData.get("code") ?? "");
+  const values = Object.fromEntries(
+    Array.from(formData.entries())
+      .filter(([key, value]) => key.startsWith("setting.") && typeof value === "string" && value.trim())
+      .map(([key, value]) => [key.slice("setting.".length), value]),
+  );
+  const params = new URLSearchParams({ profile: code });
+  try {
+    await commerceWrite("/integrations/settings/" + encodeURIComponent(code), { values }, "PUT");
+    params.set("notice", "연동 설정을 저장했습니다.");
+  } catch (error) {
+    params.set("error", error instanceof Error ? error.message.slice(0, 300) : "연동 설정을 저장하지 못했습니다.");
+  }
+  redirect("/integrations?" + params.toString() + "#api-settings");
+}
+
+export async function checkMarketplaceApi(formData: FormData) {
+  const code = String(formData.get("code") ?? "");
+  const params = new URLSearchParams({ profile: code });
+  try {
+    const result = await commerceWrite<{ ok: boolean; message: string }>(
+      "/integrations/marketplaces/" + encodeURIComponent(code) + "/probe",
+      {},
+    );
+    params.set(result.ok ? "notice" : "error", result.message);
+  } catch (error) {
+    params.set("error", error instanceof Error ? error.message.slice(0, 300) : "주문 API를 확인하지 못했습니다.");
+  }
+  redirect("/integrations?" + params.toString() + "#api-settings");
+}

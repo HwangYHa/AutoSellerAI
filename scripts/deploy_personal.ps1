@@ -4,8 +4,7 @@ param(
     [switch]$SkipPiiMigration,
     [switch]$SkipLoadSmoke,
     [switch]$RunAuthenticatedE2E,
-    [switch]$ValidateMarketplaceCredentials,
-    [switch]$LegacyUI
+    [switch]$ValidateMarketplaceCredentials
 )
 
 $ErrorActionPreference = "Stop"
@@ -111,7 +110,7 @@ Invoke-Checked "[8] Gracefully stop application containers (volumes preserved)" 
     & docker compose stop -t 180 seller-worker image-worker seller-dangerous-worker threads-worker
     if ($LASTEXITCODE -ne 0) { throw "Could not stop RQ workers cleanly." }
 
-    & docker compose down
+    & docker compose down --remove-orphans
 }
 
 Invoke-Checked "[9] Build current images" {
@@ -119,11 +118,7 @@ Invoke-Checked "[9] Build current images" {
 }
 
 Invoke-Checked "[10] Start personal production stack" {
-    if ($LegacyUI) {
-        & docker compose --profile legacy-ui up -d --force-recreate
-    } else {
-        & docker compose up -d --force-recreate
-    }
+    & docker compose up -d --force-recreate
     if ($LASTEXITCODE -ne 0) { throw "Could not start personal production stack." }
 
     & docker compose exec -T redis redis-cli DEL seller-os:maintenance:reset *> $null
@@ -138,22 +133,13 @@ do {
     Start-Sleep -Seconds 5
     try { $a = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 "http://127.0.0.1:8001/health").StatusCode -eq 200 } catch { $a = $false }
     try { $w = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 "http://127.0.0.1:3000/api/health").StatusCode -eq 200 } catch { $w = $false }
-    if ($LegacyUI) {
-        try { $s = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 "http://127.0.0.1:8501/_stcore/health").StatusCode -eq 200 } catch { $s = $false }
-    } else {
-        $s = $true
-    }
     try { $t = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 "http://127.0.0.1:8000/health").StatusCode -eq 200 } catch { $t = $false }
-    $healthy = $a -and $w -and $s -and $t
-    Write-Host ("health api={0} web={1} legacy-ui={2} social={3}" -f $a,$w,($(if ($LegacyUI) { $s } else { "disabled" })),$t)
+    $healthy = $a -and $w -and $t
+    Write-Host ("health api={0} web={1} social={2}" -f $a,$w,$t)
 } while (-not $healthy -and (Get-Date) -lt $deadline)
 if (-not $healthy) {
     & docker compose ps
-    if ($LegacyUI) {
-        & docker compose logs --tail=200 seller-api web-console autoseller social-api
-    } else {
-        & docker compose logs --tail=200 seller-api web-console social-api
-    }
+    & docker compose logs --tail=200 seller-api web-console social-api
     throw "Personal production services failed health checks."
 }
 
@@ -231,11 +217,6 @@ Write-Host ""
 Write-Host "Personal production stack is running on loopback only:" -ForegroundColor Green
 Write-Host "  Commerce OS: http://127.0.0.1:3000"
 Write-Host "  Seller API:  http://127.0.0.1:8001/health"
-if ($LegacyUI) {
-    Write-Host "  Streamlit:    http://127.0.0.1:8501 (legacy compatibility)"
-} else {
-    Write-Host "  Streamlit:    disabled by default (use -LegacyUI to enable :8501)"
-}
 Write-Host "  Social API:   http://127.0.0.1:8000/health"
 Write-Host ""
 Write-Host "IMPORTANT: this script never uses docker compose down -v." -ForegroundColor Yellow

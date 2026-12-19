@@ -327,7 +327,11 @@ def _link_platform_orders(db) -> int:
     for order in db.query(PlatformOrder).all():
         resolved: int | None = None
         if order.platform == "coupang":
-            resolved = _resolve_identity_product(db, "coupang", "vendor_item_id", str(order.vendor_item_id or ""))
+            from app.pipeline import _resolve_platform_order_product_id
+            resolved = _resolve_platform_order_product_id(
+                db, platform="coupang", vendor_item_id=str(order.vendor_item_id or ""),
+                seller_product_id=str(order.origin_product_no or ""),
+            )
         elif order.platform == "smartstore":
             from app.pipeline import _resolve_platform_order_product_id
             resolved = _resolve_platform_order_product_id(
@@ -335,6 +339,8 @@ def _link_platform_orders(db) -> int:
                 channel_product_no=str(order.vendor_item_id or ""),
             )
 
+        if not resolved and order.product_id:
+            continue
         if not resolved and order.platform != "smartstore":
             # 레거시 데이터 호환: Listing.platform_id와 직접 같은 경우
             lookup_value = str(order.origin_product_no or order.vendor_item_id or "").strip()

@@ -33,43 +33,6 @@ services:
         condition: service_healthy
     restart: "no"
 
-  autoseller:
-    # Legacy Streamlit UI is opt-in only. Next.js :3000 is the default console.
-    profiles: ["legacy-ui"]
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: autoseller
-    ports:
-      - "127.0.0.1:8501:8501"
-    volumes:
-      - ./data:/app/data
-      - sqlite-data:/app/sqlite
-    env_file:
-      - path: .env
-        required: false
-    environment:
-      DB_PATH: /app/sqlite/autoseller.db
-      DATABASE_URL: postgresql+psycopg://autoseller:${POSTGRES_PASSWORD:-autoseller_local}@postgres:5432/autoseller
-      REDIS_URL: redis://redis:6379/0
-      SD_WEBUI_URL: ${SD_WEBUI_DOCKER_URL:-http://host.docker.internal:7860}
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    depends_on:
-      db-bootstrap:
-        condition: service_completed_successfully
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8501/_stcore/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 15s
-
   seller-api:
     build:
       context: .
@@ -88,6 +51,9 @@ services:
       DB_PATH: /app/sqlite/autoseller.db
       DATABASE_URL: postgresql+psycopg://autoseller:${POSTGRES_PASSWORD:-autoseller_local}@postgres:5432/autoseller
       REDIS_URL: redis://redis:6379/0
+      SD_WEBUI_URL: ${SD_WEBUI_DOCKER_URL:-http://host.docker.internal:7860}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       db-bootstrap:
         condition: service_completed_successfully

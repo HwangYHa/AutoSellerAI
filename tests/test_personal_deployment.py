@@ -122,7 +122,7 @@ def test_personal_exposed_ports_are_loopback_only():
     assert '- "127.0.0.1:3000:3000"' in published
     assert '- "127.0.0.1:8000:8000"' in published
     assert '- "127.0.0.1:8001:8001"' in published
-    assert '- "127.0.0.1:8501:8501"' in published
+    assert not any("8501" in port for port in published)
     assert '- "127.0.0.1:8443:443"' in published
 
 

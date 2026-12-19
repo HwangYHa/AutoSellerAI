@@ -24,6 +24,7 @@ import httpx
 from bs4 import BeautifulSoup
 
 from app.config import get_settings
+from app.suppliers.category import category_label
 
 logger = logging.getLogger(__name__)
 
@@ -284,7 +285,7 @@ def _search_api(keyword: str, page: int, limit: int) -> list[DomeggookProduct]:
             name=name,
             supply_price=price,
             retail_price=_parse_price(item.get("price2") or price),
-            category=str(item.get("cate_name", "") or item.get("category", "")),
+            category=category_label(item.get("cate_name") or item.get("category"), limit=200),
             brand=str(item.get("brand", "")),
             images=[img] if img else [],
         ))
@@ -450,7 +451,7 @@ def _get_product_api(item_id: str) -> DomeggookProduct | None:
         name=name,
         supply_price=supply_price,
         retail_price=_parse_price(item.get("price2") or supply_price),
-        category=str(item.get("cate_name", "") or item.get("category", "")),
+        category=category_label(item.get("cate_name") or item.get("category"), limit=200),
         brand=str(item.get("brand", "")),
         origin=str(item.get("origin", "중국")),
         material=str(item.get("material", "")),

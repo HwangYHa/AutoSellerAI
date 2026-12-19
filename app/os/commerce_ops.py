@@ -306,6 +306,21 @@ def _cancel_order_item_for_completed_claim(
     return item_cancelled, order_cancelled
 
 
+def find_order_item_by_marketplace_ref(db, order: OSSalesOrder, external_item_id: str) -> OSSalesOrderItem | None:
+    """Resolve a marketplace item ID, or an unambiguous Coupang option within its order."""
+    from app.db import PlatformOrder
+
+    items = db.query(OSSalesOrderItem).filter_by(order_id=order.id)
+    item = items.filter_by(external_item_id=external_item_id).first()
+    if item or order.platform != "coupang":
+        return item
+    matching_lines = db.query(PlatformOrder.platform_item_id).filter_by(
+        platform="coupang", platform_order_id=order.external_order_id, vendor_item_id=external_item_id,
+    )
+    candidates = items.filter(OSSalesOrderItem.external_item_id.in_(matching_lines)).limit(2).all()
+    return candidates[0] if len(candidates) == 1 else None
+
+
 def ingest_claims(
     claims: list[dict[str, Any]],
     *,
@@ -346,10 +361,7 @@ def ingest_claims(
 
             item = None
             if order and external_item_id:
-                item = db.query(OSSalesOrderItem).filter(
-                    OSSalesOrderItem.order_id == int(order.id),
-                    OSSalesOrderItem.external_item_id == external_item_id,
-                ).first()
+                item = find_order_item_by_marketplace_ref(db, order, external_item_id)
 
             row = db.query(OSOrderClaim).filter_by(
                 tenant_id=tid,

@@ -121,34 +121,18 @@ export async function reconcileOrderMappings(formData: FormData) {
 }
 
 
-export async function recoverSmartStoreOrder(formData: FormData) {
-  const productOrderId = String(formData.get("product_order_id") ?? "").trim();
-  const params = new URLSearchParams();
-  try {
-    const result = await commerceWrite<{ order_id: number; new: boolean }>(
-      "/orders/smartstore/recover",
-      { product_order_id: productOrderId },
-    );
-    params.set("platform", "smartstore");
-    params.set("keyword", productOrderId);
-    params.set("selected", String(result.order_id));
-    params.set("notice", result.new ? "스마트스토어 주문을 가져왔습니다." : "이미 수집된 주문을 찾았습니다.");
-  } catch (error) {
-    params.set("error", error instanceof Error ? error.message.slice(0, 300) : "스마트스토어 주문을 가져오지 못했습니다.");
-  }
-  redirect("/orders?" + params.toString());
-}
-
-
 export async function collectMarketplaceOrders(formData: FormData) {
   const returnTo = safeReturnTo(formData.get("return_to"));
   const params = new URLSearchParams();
   try {
-    const result = await commerceWrite<{ ok: boolean; task_id: number }>("/orders/collect", {});
-    if (!result.ok) throw new Error("주문 수집을 예약하지 못했습니다. 작업 큐 상태를 확인하세요.");
-    params.set("notice", `최근 24시간 주문 수집을 요청했습니다. 작업 번호 #${result.task_id}`);
+    const hours = Number(formData.get("hours"));
+    const result = await commerceWrite<{ ok: boolean; task_id: number; reused: boolean }>("/orders/collect", { hours });
+    if (!result.ok) throw new Error("주문 동기화를 예약하지 못했습니다. 작업 큐 상태를 확인하세요.");
+    params.set("notice", result.reused
+      ? `같은 기간의 주문을 동기화 중입니다. 작업 #${result.task_id}`
+      : `최근 ${hours / 24}일 주문 동기화를 요청했습니다. 작업 #${result.task_id}`);
   } catch (error) {
-    params.set("error", error instanceof Error ? error.message.slice(0, 300) : "주문 수집 요청에 실패했습니다.");
+    params.set("error", error instanceof Error ? error.message.slice(0, 300) : "주문 동기화 요청에 실패했습니다.");
   }
   redirect(returnTo + (returnTo.includes("?") ? "&" : "?") + params.toString());
 }

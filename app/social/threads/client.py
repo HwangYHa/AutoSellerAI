@@ -8,6 +8,8 @@ from typing import Any
 
 import httpx
 
+from app.security.integration_settings import integration_value
+
 
 @dataclass(frozen=True)
 class ThreadsConfig:
@@ -19,8 +21,8 @@ class ThreadsConfig:
 
     @classmethod
     def from_env(cls) -> "ThreadsConfig":
-        user_id = os.getenv("THREADS_USER_ID", "").strip()
-        access_token = os.getenv("THREADS_ACCESS_TOKEN", "").strip()
+        user_id = integration_value("THREADS_USER_ID", "").strip()
+        access_token = integration_value("THREADS_ACCESS_TOKEN", "").strip()
         try:
             from app.social.threads.auth import active_credentials
             connected = active_credentials()
@@ -31,8 +33,8 @@ class ThreadsConfig:
         return cls(
             user_id=user_id,
             access_token=access_token,
-            app_secret=os.getenv("THREADS_APP_SECRET", "").strip(),
-            verify_token=os.getenv("THREADS_VERIFY_TOKEN", "").strip(),
+            app_secret=integration_value("THREADS_APP_SECRET", "").strip(),
+            verify_token=integration_value("THREADS_VERIFY_TOKEN", "").strip(),
             graph_base_url=os.getenv("THREADS_GRAPH_BASE_URL", "https://graph.threads.net").rstrip("/"),
         )
 
