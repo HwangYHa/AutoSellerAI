@@ -5,6 +5,7 @@ import { PRODUCT_DESCRIPTION, PRODUCT_TITLE } from "@/lib/brand";
 import "./globals.css";
 import "./mobile-enhancements.css";
 import "./auto-match.css";
+import { PwaInstaller } from "@/components/pwa-installer";
 
 export const metadata: Metadata = {
   title: PRODUCT_TITLE,
@@ -21,6 +22,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="ko">
       <body>
+        <PwaInstaller />
         <div className="appFrame">
           <Sidebar />
           <div className="workbenchFrame">
