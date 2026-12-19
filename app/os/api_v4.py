@@ -290,6 +290,21 @@ class BulkInventoryStockProposalRequest(BaseModel):
     product_ids: list[int] = Field(min_length=1, max_length=200)
 
 
+class SupplierAutoMatchRequest(BaseModel):
+    limit: int = Field(default=10, ge=1, le=25)
+    start_after: int | None = Field(default=None, ge=0)
+    supplier_codes: list[str] = Field(default_factory=lambda: list(supplier_codes()))
+    candidates_per_supplier: int = Field(default=5, ge=1, le=10)
+    dry_run: bool = True
+
+
+class SupplierAutomationSettingsRequest(BaseModel):
+    auto_match_enabled: bool = False
+    auto_match_interval_minutes: int = Field(default=180, ge=30, le=1440)
+    supplier_refresh_enabled: bool = False
+    supplier_refresh_interval_minutes: int = Field(default=360, ge=30, le=1440)
+
+
 class SupplierLinkRequest(BaseModel):
     supplier_code: str = Field(min_length=1, max_length=40)
     supplier_product_id: str = Field(min_length=1, max_length=220)
@@ -730,6 +745,77 @@ def get_product_mapping(
         limit=limit,
         offset=offset,
     )
+
+
+@router.post("/product-mapping/auto-match")
+def post_supplier_auto_match(
+    body: SupplierAutoMatchRequest,
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    _ = actor
+    selected = sorted(set(x.strip().lower() for x in body.supplier_codes))
+    unsupported = set(selected) - set(supplier_codes())
+    if unsupported:
+        raise HTTPException(status_code=422, detail="지원하지 않는 공급처: " + ", ".join(sorted(unsupported)))
+    return enqueue_task(
+        "supplier_auto_match",
+        {"tenant_id": tid, "limit": body.limit, "start_after": body.start_after,
+         "dry_run": body.dry_run, "supplier_codes": selected,
+         "candidates_per_supplier": body.candidates_per_supplier, "source": "manual"},
+        dedupe_key=f"supplier_auto_match:manual:{tid}:{body.start_after}:{body.dry_run}",
+    )
+
+
+def _supplier_scheduler_status() -> dict[str, Any]:
+    from app.os.commerce_automation_models import OSSchedulerRule
+    from app.os.scheduler import ensure_default_scheduler_rules
+    ensure_default_scheduler_rules()
+    with get_db() as db:
+        rows = db.query(OSSchedulerRule).filter(
+            OSSchedulerRule.task_type.in_(["supplier_auto_match", "supplier_offer_sync"])
+        ).all()
+        return {
+            row.task_type: {
+                "enabled": bool(row.enabled),
+                "interval_minutes": int(row.interval_minutes),
+                "last_enqueued_at": row.last_enqueued_at.isoformat() if row.last_enqueued_at else None,
+            }
+            for row in rows
+        }
+
+
+@router.get("/product-mapping/automation")
+def get_supplier_automation(tid: int = Depends(tenant_id)) -> dict[str, Any]:
+    _ = tid
+    return _supplier_scheduler_status()
+
+
+@router.post("/product-mapping/automation")
+def update_supplier_automation(
+    body: SupplierAutomationSettingsRequest,
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    from app.os.commerce_automation_models import OSSchedulerRule
+    from app.os.scheduler import ensure_default_scheduler_rules
+    _ = actor
+    if tid != DEFAULT_TENANT_ID:
+        raise HTTPException(status_code=403, detail="기본 작업공간 관리자만 스케줄을 변경할 수 있습니다.")
+    ensure_default_scheduler_rules()
+    config = {
+        "supplier_auto_match": (body.auto_match_enabled, body.auto_match_interval_minutes),
+        "supplier_offer_sync": (body.supplier_refresh_enabled, body.supplier_refresh_interval_minutes),
+    }
+    with get_db() as db:
+        for task_type, (enabled, interval) in config.items():
+            row = db.query(OSSchedulerRule).filter_by(task_type=task_type).first()
+            if not row:
+                raise HTTPException(status_code=409, detail=f"{task_type} 기본 스케줄 설정을 찾지 못했습니다.")
+            row.enabled = enabled
+            row.interval_minutes = interval
+        db.commit()
+    return _supplier_scheduler_status()
 
 
 @router.get("/product-mapping/{product_id}/candidates")

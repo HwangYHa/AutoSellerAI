@@ -4,6 +4,7 @@ import { TopWorkbenchBar } from "@/components/top-workbench-bar";
 import { PRODUCT_DESCRIPTION, PRODUCT_TITLE } from "@/lib/brand";
 import "./globals.css";
 import "./mobile-enhancements.css";
+import "./auto-match.css";
 
 export const metadata: Metadata = {
   title: PRODUCT_TITLE,

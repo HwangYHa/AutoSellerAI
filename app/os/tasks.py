@@ -33,6 +33,7 @@ TASK_TIMEOUT_SECONDS: dict[str, int] = {
     "legacy_bridge": 1800,
     "catalog_sync": 3600,
     "supplier_offer_sync": 3600,
+    "supplier_auto_match": 3600,
     "seo_audit": 7200,
     "order_sync": 5400,
     "fulfillment_cycle": 1800,
@@ -91,6 +92,7 @@ TASK_DEFAULT_QUEUES: dict[str, str] = {
     "legacy_bridge": QUEUE_MARKETPLACE_SYNC,
     "catalog_sync": QUEUE_MARKETPLACE_SYNC,
     "supplier_offer_sync": QUEUE_PROCUREMENT,
+    "supplier_auto_match": QUEUE_PROCUREMENT,
     "seo_audit": QUEUE_MARKETPLACE_SYNC,
     "order_sync": QUEUE_ORDER_COLLECT,
     "claim_sync": QUEUE_MARKETPLACE_SYNC,
@@ -207,6 +209,18 @@ def _task_callable(task_type: str) -> Callable[[dict[str, Any]], Any]:
             return result
         return sync_catalogs
 
+    if task_type == "supplier_auto_match":
+        def supplier_auto_match(payload: dict[str, Any]) -> Any:
+            from app.os.supplier_auto_match import scan_unmapped_products
+            return scan_unmapped_products(
+                tenant_id=max(1, int(payload.get("tenant_id", 1))),
+                limit=max(1, min(int(payload.get("limit", 10)), 25)),
+                start_after=payload.get("start_after"),
+                dry_run=bool(payload.get("dry_run", True)),
+                selected_suppliers=payload.get("supplier_codes"),
+                candidates_per_supplier=max(1, min(int(payload.get("candidates_per_supplier", 5)), 10)),
+            )
+        return supplier_auto_match
     if task_type == "supplier_offer_sync":
         def supplier_offer_sync(payload: dict[str, Any]) -> Any:
             from app.os.supplier_failover import evaluate_supplier_failover
@@ -655,7 +669,7 @@ def enqueue_task(task_type: str, payload: dict[str, Any] | None = None, *, queue
 
     def create_journal_row() -> dict[str, Any]:
         with get_db() as db:
-            if task_type == "order_sync" and payload.get("source") in {"auto", "manual"}:
+            if task_type in {"order_sync", "supplier_auto_match"} and payload.get("source") in {"auto", "manual"}:
                 if db.get_bind().dialect.name == "postgresql":
                     db.execute(text("SELECT pg_advisory_xact_lock(713402111)"))
                 elif db.get_bind().dialect.name == "sqlite":
@@ -674,7 +688,7 @@ def enqueue_task(task_type: str, payload: dict[str, Any] | None = None, *, queue
                 existing = db.query(OSBackgroundTask).filter(
                     OSBackgroundTask.task_type == task_type,
                     OSBackgroundTask.dedupe_key == dedupe_key,
-                    OSBackgroundTask.status.in_(["queued", "running", "succeeded"]),
+                    OSBackgroundTask.status.in_(["queued", "running"] if dedupe_key.startswith("scheduled:") else ["queued", "running", "succeeded"]),
                 ).order_by(OSBackgroundTask.id.desc()).first()
                 if existing:
                     return {"reused": True, "task_id": existing.id, "status": existing.status}

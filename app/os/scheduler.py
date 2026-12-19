@@ -29,6 +29,14 @@ DEFAULT_JOBS = {
     "inventory_automation": {"default_minutes": 5, "payload": {"confirmations": 2}, "queue": "inventory", "description": "안전재고 품절·재입고 감시"},
     "settlement_sync": {"default_minutes": 60, "payload": {"days": 7}, "queue": "settlement", "description": "판매채널 정산 내역 수집"},
     "catalog_sync": {"default_minutes": 60, "payload": {}, "queue": "marketplace.sync", "description": "판매상품 동기화"},
+    "supplier_auto_match": {
+        "default_minutes": 180,
+        "payload": {"tenant_id": 1, "limit": 10, "start_after": None,
+                    "dry_run": False, "source": "auto", "candidates_per_supplier": 5},
+        "queue": "procurement",
+        "description": "공급처 미연결 상품 검증 탐색 및 정확 일치 자동 연결",
+        "enabled": False,
+    },
     "supplier_offer_sync": {
         "default_minutes": 360,
         "payload": {

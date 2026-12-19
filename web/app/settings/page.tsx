@@ -80,6 +80,7 @@ export default async function SettingsPage() {
         { label: "API 연동", value: `${integrations.metrics.marketplaces_configured}개 판매채널 연결`, note: "판매채널·공급처·AI 서비스의 연동 정보를 입력하고 저장합니다.", href: "/integrations#api-settings" },
         { label: "작업 완료 알림", value: "운영 관제", note: "백그라운드 작업·아웃박스·상태전이는 운영 화면에서 추적합니다.", href: "/operations" },
         { label: "사용자·권한", value: koRole(me.role), note: "현재 세션/역할/사용자 상태를 관리합니다.", href: "/account" },
+        { label: "사용자 매뉴얼", value: "운영 가이드", note: "공급처 매칭·주문 수집·모바일 접속까지 단계별 안내합니다.", href: "/help" },
         { label: "출시 준비", value: "운영 게이트", note: "프로덕션 준비상태·보안·백업·연동 검증을 확인합니다.", href: "/release" },
       ]} />
     </PageShell>
