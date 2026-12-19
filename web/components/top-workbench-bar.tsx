@@ -44,6 +44,7 @@ export function TopWorkbenchBar() {
           <Link href="/threads" title="메시지/Threads">◉</Link>
           <Link href="/operations" title="작업 알림">●</Link>
           <Link href="/account" title="계정">♟</Link>
+          <Link href="/help" title="사용자 매뉴얼" aria-label="사용자 매뉴얼">?</Link>
         </div>
         <span className="topAnnouncement">{PRODUCT_NAME} · {PRODUCT_TAGLINE} · 개인 전용</span>
       </div>
@@ -90,6 +91,7 @@ export function TopWorkbenchBar() {
               <Link href="/orders">② 주문 현황</Link>
               <Link href="/automation">③ 스케줄러 설정</Link>
               <Link href="/operations">④ 작업 로그</Link>
+              <Link href="/products/mapping">⑤ 공급처 자동 매칭</Link>
             </div>
           </details>
           <Link className="quickSettings" href="/settings" title="환경설정">⚙</Link>

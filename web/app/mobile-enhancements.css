@@ -30,3 +30,24 @@
   .tablePanel { padding: 0; }
   .tableWrap td, .tableWrap th { padding: 10px; }
 }
+
+/* Compact mobile operator workbench; preserve horizontal scrolling for tables. */
+@media (max-width: 900px) {
+  .topWorkbenchBar { position: sticky; top: 0; z-index: 40; width: 100%; }
+  .topBrandRow { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+  .topAnnouncement { display: none; }
+  .workbenchTabRow { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+  .workspaceTabs { display: flex; overflow-x: auto; width: 100%; padding-bottom: 4px; }
+  .workspaceTab { flex: 0 0 auto; white-space: nowrap; }
+  .globalWorkbenchSearch { flex: 1 1 240px; min-width: 0; }
+  .globalWorkbenchSearch input { min-width: 0; width: 100%; }
+  .quickActionBar { flex: 0 0 auto; }
+  .quickPopoverPanel { max-width: min(92vw, 320px); }
+  .tableWrap { overscroll-behavior-x: contain; }
+}
+@media (max-width: 520px) {
+  .topWorkbenchBar { padding: 4px 8px; }
+  .topUtilities a, .topUtilities button { min-width: 32px; min-height: 32px; }
+  .quickActionBar { width: 100%; justify-content: flex-end; }
+  .quickButton { min-height: 40px; }
+}
