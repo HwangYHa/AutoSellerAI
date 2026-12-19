@@ -1,12 +1,19 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Sidebar } from "@/components/sidebar";
 import { TopWorkbenchBar } from "@/components/top-workbench-bar";
 import { PRODUCT_DESCRIPTION, PRODUCT_TITLE } from "@/lib/brand";
 import "./globals.css";
+import "./mobile-enhancements.css";
 
 export const metadata: Metadata = {
   title: PRODUCT_TITLE,
   description: PRODUCT_DESCRIPTION,
+  applicationName: "MercantOS",
+  appleWebApp: { capable: true, title: "MercantOS", statusBarStyle: "black-translucent" },
+};
+export const viewport: Viewport = {
+  width: "device-width", initialScale: 1, viewportFit: "cover",
+  themeColor: "#0a0d12",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
