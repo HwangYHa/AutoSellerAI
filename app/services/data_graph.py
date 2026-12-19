@@ -329,11 +329,13 @@ def _link_platform_orders(db) -> int:
         if order.platform == "coupang":
             resolved = _resolve_identity_product(db, "coupang", "vendor_item_id", str(order.vendor_item_id or ""))
         elif order.platform == "smartstore":
-            resolved = _resolve_identity_product(db, "smartstore", "origin_product_no", str(order.origin_product_no or ""))
-            if not resolved:
-                resolved = _resolve_identity_product(db, "smartstore", "channel_product_no", str(order.platform_item_id or ""))
+            from app.pipeline import _resolve_platform_order_product_id
+            resolved = _resolve_platform_order_product_id(
+                db, platform="smartstore", origin_product_no=str(order.origin_product_no or ""),
+                channel_product_no=str(order.vendor_item_id or ""),
+            )
 
-        if not resolved:
+        if not resolved and order.platform != "smartstore":
             # 레거시 데이터 호환: Listing.platform_id와 직접 같은 경우
             lookup_value = str(order.origin_product_no or order.vendor_item_id or "").strip()
             if lookup_value:
@@ -341,7 +343,7 @@ def _link_platform_orders(db) -> int:
                     platform=order.platform, platform_id=lookup_value, status="success"
                 ).first()
                 resolved = listing.product_id if listing else None
-        if not resolved:
+        if not resolved and order.platform != "smartstore":
             resolved = _unique_name_fallback(db, order)
 
         if resolved and order.product_id != resolved:

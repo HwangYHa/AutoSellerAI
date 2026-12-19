@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 
 import type { OrderRow } from "@/lib/api";
 import { koStatus } from "@/lib/ko-labels";
-import { bulkHoldOrders, bulkReleaseOrders, reconcileOrderMappings } from "./actions";
+import { bulkHoldOrders, bulkReleaseOrders, collectMarketplaceOrders, reconcileOrderMappings, recoverSmartStoreOrder } from "./actions";
 
 const won = new Intl.NumberFormat("ko-KR");
 
@@ -146,7 +146,7 @@ export function OrderWorkspace({
             <input
               name="keyword"
               defaultValue={query.keyword}
-              placeholder="주문번호 · 상품명 검색"
+              placeholder="주문번호 · 상품주문번호 · 상품명 검색"
             />
           </div>
           <select name="platform" defaultValue={query.platform}>
@@ -171,6 +171,20 @@ export function OrderWorkspace({
             </Link>
           ))}
         </div>
+        <form className="workspaceSearch" action={recoverSmartStoreOrder}>
+          <div className="searchField">
+            <input
+              name="product_order_id"
+              aria-label="스마트스토어 상품주문번호"
+              placeholder="스마트스토어 상품주문번호"
+              inputMode="numeric"
+              pattern="[0-9]{1,20}"
+              maxLength={20}
+              required
+            />
+          </div>
+          <button className="ghostButton" type="submit">누락 주문 가져오기</button>
+        </form>
         <form action={reconcileOrderMappings}>
           <input type="hidden" name="return_to" value={returnTo} />
           <button className="ghostButton" type="submit">안전 매핑 재조정</button>
@@ -222,7 +236,10 @@ export function OrderWorkspace({
           </div>
           <div className="gridHeadRight">
             <div className="gridActionToolbar">
-              <Link href="/flow">주문 수집</Link>
+              <form action={collectMarketplaceOrders}>
+                <input type="hidden" name="return_to" value={returnTo} />
+                <button className="ghostButton" type="submit">주문 수집</button>
+              </form>
               <Link href="/fulfillment">발주·배송</Link>
               <Link href="/settlement">정산</Link>
               <Link href="/approvals">승인 작업함</Link>

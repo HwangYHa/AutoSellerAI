@@ -13,6 +13,7 @@ import logging
 
 from app.suppliers.base import BaseSupplierAdapter, NormalizedProduct
 from app.config import get_settings
+from app.suppliers.onchannel_openapi import onchannel_openapi
 
 logger = logging.getLogger(__name__)
 
@@ -31,13 +32,24 @@ class OnchanelAdapter(BaseSupplierAdapter):
 
     def is_available(self) -> bool:
         s = get_settings()
-        return bool(s.onchannel_login_id)
+        return bool(s.onchannel_login_id and s.onchannel_login_pw) or onchannel_openapi.is_available()
 
     def search(self, keyword: str, page: int = 1, limit: int = 50,
                min_price: int = 3000, moq: int = 1) -> list[NormalizedProduct]:
+        token = keyword.strip()
+        if onchannel_openapi.is_available() and token.upper().startswith("CH") and token[2:].isdigit():
+            product = self.get_product(token.upper())
+            return [product] if product and product.supply_price >= min_price else []
+        if onchannel_openapi.is_available() and not get_settings().onchannel_login_id:
+            listing = onchannel_openapi.list_products(page=page)
+            matches = [
+                self.get_product(row["product_code"]) for row in listing["items"]
+                if token.casefold() in str(row.get("name", "")).casefold()
+            ]
+            return [item for item in matches if item and item.supply_price >= min_price][:limit]
         try:
             from app.suppliers.onchannel import search as _raw_search
-            raw_items = _raw_search(keyword=keyword, limit=limit)
+            raw_items = _raw_search(keyword=keyword, page=page, limit=limit)
         except Exception as exc:
             logger.warning("온채널 검색 실패 [%s]: %s", keyword, exc)
             return []
@@ -89,6 +101,8 @@ class OnchanelAdapter(BaseSupplierAdapter):
         return results
 
     def get_product(self, product_id: str) -> NormalizedProduct | None:
+        if onchannel_openapi.is_available() and product_id.upper().startswith("CH"):
+            return onchannel_openapi.get_product(product_id.upper())
         try:
             from app.suppliers.onchannel import get_product
             item = get_product(product_id)

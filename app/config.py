@@ -76,6 +76,9 @@ class Settings(BaseSettings):
     domemai_api_key: str = ""
     onchannel_login_id: str = ""
     onchannel_login_pw: str = ""
+    onchannel_openapi_token: str = ""
+    domesin_member_id: str = ""
+    domesin_api_key: str = ""
 
     # 오너클랜 판매사 API (JWT + GraphQL)
     ownerclan_username: str = ""

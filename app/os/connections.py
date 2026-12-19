@@ -57,7 +57,7 @@ def get_connections() -> list[dict[str, Any]]:
             "ownerclan",
             "오너클랜",
             bool(s.ownerclan_username and s.ownerclan_password),
-            ["detail_read", "order_read", "legacy_order_api"],
+            ["search", "detail_read", "order_read", "legacy_order_api"],
         ),
         _supplier_row(
             "domeggook",
@@ -68,14 +68,20 @@ def get_connections() -> list[dict[str, Any]]:
         _supplier_row(
             "domemai",
             "도매매",
-            bool(s.domemai_api_key),
+            bool(s.domemai_api_key or s.domeggook_api_key),
             ["search", "detail_read"],
         ),
         _supplier_row(
             "onchannel",
             "온채널",
-            bool(s.onchannel_login_id and s.onchannel_login_pw),
-            ["search", "detail_read", "approval"],
+            bool(s.onchannel_openapi_token or (s.onchannel_login_id and s.onchannel_login_pw)),
+            ["search", "detail_read", "approval"] + (["order_read"] if s.onchannel_openapi_token else []),
+        ),
+        _supplier_row(
+            "domesin",
+            "도매의신",
+            bool(s.domesin_member_id and s.domesin_api_key),
+            ["search", "detail_read", "order_read"],
         ),
         {
             "code": "claude",
@@ -119,3 +125,28 @@ def get_connection_summary() -> dict[str, Any]:
         "configured": sum(1 for x in rows if x["configured"]),
         "total": len(rows),
     }
+
+
+def probe_supplier_api(code: str) -> dict[str, Any]:
+    from app.suppliers.adapter_domesin import DomesinAdapter
+    from app.suppliers.domeggook_openapi import test_connection
+    from app.suppliers.onchannel_openapi import onchannel_openapi
+    from app.suppliers.ownerclan import get_ownerclan_client
+
+    connection = next((row for row in get_connections() if row["kind"] == "공급처" and row["code"] == code), None)
+    if connection is None:
+        raise LookupError("공급처를 찾을 수 없습니다.")
+    if not connection["configured"] or (code == "onchannel" and not onchannel_openapi.is_available()):
+        return {"ok": False, "message": "공식 API 인증 설정이 필요합니다."}
+    try:
+        if code == "domesin":
+            DomesinAdapter().get_balance()
+        elif code == "onchannel":
+            onchannel_openapi.get_balance()
+        elif code == "ownerclan":
+            get_ownerclan_client().list_items(search="생활", first=1)
+        elif not test_connection("supply" if code == "domemai" else "dome")["ok"]:
+            raise RuntimeError
+    except Exception:
+        return {"ok": False, "message": "API 조회에 실패했습니다. 계정의 인증 정보와 접근 권한을 확인하세요."}
+    return {"ok": True, "message": "공급처 공식 API 조회에 성공했습니다."}

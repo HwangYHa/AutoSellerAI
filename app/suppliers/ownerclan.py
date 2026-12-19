@@ -143,7 +143,9 @@ class OwnerClanClient:
           item(key: $key) {
             key
             name
-            model
+            model origin price shippingFee shippingType status
+            category { fullName }
+            images(size: large)
             options {
               price
               quantity
@@ -154,6 +156,37 @@ class OwnerClanClient:
         """
         data = self.graphql(query, {"key": key})
         return data.get("item")
+
+    def list_items(self, *, search: str, first: int = 50, after: str | None = None,
+                   min_price: int = 0) -> dict[str, Any]:
+        query = """
+        query OwnerClanItems($search: String, $first: Int, $after: String, $minPrice: Int) {
+          allItems(search: $search, first: $first, after: $after, minPrice: $minPrice) {
+            pageInfo { hasNextPage endCursor }
+            edges { node { key name price status options { price quantity optionAttributes { name value } } } }
+          }
+        }
+        """
+        return self.graphql(query, {
+            "search": search,
+            "first": max(1, min(int(first), 1000)),
+            "after": after,
+            "minPrice": min_price,
+        })["allItems"]
+
+    def list_item_history(self, *, first: int = 100, after: str | None = None,
+                          date_from: int | None = None, item_key: str | None = None) -> dict[str, Any]:
+        query = """
+        query OwnerClanItemHistory($first: Int, $after: String, $dateFrom: Timestamp, $itemKey: ID) {
+          itemHistories(first: $first, after: $after, dateFrom: $dateFrom, itemKey: $itemKey) {
+            pageInfo { hasNextPage endCursor }
+            edges { node { itemKey kind title valueBefore valueAfter createdAt } }
+          }
+        }
+        """
+        return self.graphql(query, {
+            "first": first, "after": after, "dateFrom": date_from, "itemKey": item_key,
+        })["itemHistories"]
 
     def list_orders(self, *, first: int = 100, after: str | None = None,
                     date_from: int | None = None, date_to: int | None = None,

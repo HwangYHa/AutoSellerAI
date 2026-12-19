@@ -175,3 +175,56 @@ def test_coupang_order_collection_uses_v5_minute_query():
     assert (end - start).total_seconds() == (23 * 60 + 59) * 60
 
     assert rows == []
+
+
+def test_smartstore_reads_all_pages_and_splits_multiday_backfill(monkeypatch):
+    client = object.__new__(SmartStoreUploader)
+    client._ensure_token = lambda: None
+    client._headers = lambda: {}
+    calls = []
+
+    def get_page(url, *, params, **kwargs):
+        calls.append(params)
+        item_id = f"PO-{len(calls)}"
+        return _Response(200, {"data": {
+            "contents": [{"productOrderId": item_id, "content": {
+                "order": {"orderId": f"O-{item_id}"},
+                "productOrder": {"productId": "CHANNEL-1", "productOrderStatus": "PAYED"},
+            }}],
+            "pagination": {"page": params["page"], "hasNext": len(calls) == 1},
+        }})
+
+    monkeypatch.setattr(smartstore_module.httpx, "get", get_page)
+    rows = client.get_orders(
+        "2026-12-18T00:00:00.000+09:00", "2026-12-19T01:00:00.000+09:00",
+        limit=None, raise_on_error=True,
+    )
+
+    assert [row["productOrderId"] for row in rows] == ["PO-1", "PO-2", "PO-3"]
+    assert rows[0]["channelProductNo"] == "CHANNEL-1"
+    assert [call["page"] for call in calls] == [1, 2, 1]
+    assert calls[0]["to"] == "2026-12-19T00:00:00.000+09:00"
+    assert calls[2]["from"] == "2026-12-19T00:00:00.001+09:00"
+
+
+def test_smartstore_targeted_lookup_uses_product_order_id_and_preserves_zero_quantity(monkeypatch):
+    client = object.__new__(SmartStoreUploader)
+    client._headers = lambda: {}
+
+    def query(url, *, json, **kwargs):
+        assert url.endswith("/v1/pay-order/seller/product-orders/query")
+        assert json["productOrderIds"] == ["123"]
+        return _Response(200, {"data": [{
+            "order": {"orderId": "321"},
+            "productOrder": {
+                "productOrderId": "123", "productId": "50",
+                "originalProductId": "60", "quantity": 2, "remainQuantity": 0,
+                "initialProductAmount": 24000, "remainProductAmount": 0,
+            },
+        }]})
+
+    monkeypatch.setattr(smartstore_module.httpx, "post", query)
+    row = client.get_product_order("123")
+    assert row["orderId"] == "321"
+    assert row["originProductNo"] == "60"
+    assert row["unitPrice"] == row["quantity"] == 0

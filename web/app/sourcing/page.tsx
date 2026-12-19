@@ -22,7 +22,7 @@ function numberParam(value: string | string[] | undefined, fallback: number) {
 }
 
 function providerBadge(configured: boolean) {
-  return configured ? "연결됨" : "설정 필요";
+  return configured ? "설정됨" : "설정 필요";
 }
 
 export default async function SourcingPage({
@@ -64,7 +64,7 @@ export default async function SourcingPage({
     <PageShell
       eyebrow="상품 발굴 · 수요 검증 · 공급처 비교"
       title="상품 소싱 인텔리전스"
-      description="도매꾹·도매매·온채널·오너클랜 상품을 한 번에 검색하고, 네이버 검색 관심도와 월간 검색량을 함께 보며 소싱 우선순위를 결정합니다."
+      description="도매꾹·도매매·온채널·오너클랜·도매의신 상품을 한 번에 검색하고, 네이버 검색 관심도와 월간 검색량을 함께 보며 소싱 우선순위를 결정합니다."
     >
       {error || searchError ? (
         <div className="errorBanner">{error || searchError}</div>

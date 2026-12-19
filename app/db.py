@@ -451,7 +451,7 @@ class PlatformOrder(Base):
     platform: Mapped[str] = mapped_column(String(30), index=True)           # coupang | smartstore
     platform_order_id: Mapped[str] = mapped_column(String(200), index=True) # 쿠팡 orderId / SS orderId
     platform_item_id: Mapped[str] = mapped_column(String(200), default="")  # orderItemId / productOrderId
-    vendor_item_id: Mapped[str] = mapped_column(String(200), default="")    # 쿠팡 vendorItemId (재고 업데이트용)
+    vendor_item_id: Mapped[str] = mapped_column(String(200), default="")    # 쿠팡 vendorItemId / SS 채널 상품번호
     origin_product_no: Mapped[str] = mapped_column(String(200), default="") # 스마트스토어 originProductNo
 
     product_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)  # 내부 product_id

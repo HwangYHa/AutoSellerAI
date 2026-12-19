@@ -172,3 +172,49 @@ def test_scheduled_order_sync_enables_strict_marketplace_reads(monkeypatch):
     assert calls == {"hours_back": 24, "raise_on_error": True}
     assert result["orders"]["total_new"] == 0
     assert result["legacy_graph"]["fetch_remote_identities"] is False
+
+
+def test_smartstore_recovery_uses_channel_product_identity_and_stores_only_once(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.db import init_db
+    from app.pipeline import recover_smartstore_product_order
+
+    init_db()
+    ensure_data_graph_schema()
+    token = uuid4().int
+    item_no, order_no = str(token)[:17], str(token)[-17:]
+    channel_no = str(token)[-12:]
+    product_id = 9_000_000 + token % 1000000
+    legacy_order = {
+        "productOrderId": item_no, "orderId": order_no, "status": "PAYED",
+        "channelProductNo": channel_no, "originProductNo": "unknown",
+        "quantity": 1, "unitPrice": 13940, "orderedAt": "2026-12-19T11:16:55+09:00",
+    }
+    client = SimpleNamespace(get_product_order=lambda _: legacy_order)
+    monkeypatch.setattr("app.platforms.smartstore.get_smartstore_uploader", lambda: client)
+
+    with get_db() as db:
+        identity = MarketplaceIdentity(
+            platform="smartstore", identity_type="channel_product_no",
+            identity_value=channel_no, product_id=product_id,
+        )
+        db.add(identity)
+        db.commit()
+        identity_id = identity.id
+    try:
+        assert recover_smartstore_product_order(item_no)["new"] == 1
+        assert recover_smartstore_product_order(item_no)["new"] == 0
+        with get_db() as db:
+            stored = db.query(PlatformOrder).filter_by(platform="smartstore", platform_item_id=item_no).one()
+            assert stored.product_id == product_id
+            assert stored.vendor_item_id == channel_no
+            assert stored.unit_price == 13940
+            assert stored.ordered_at == datetime(2026, 12, 19, 2, 16, 55)
+        legacy_order["claimStatus"] = "CANCEL_REQUEST"
+        assert recover_smartstore_product_order(item_no)["requires_review"] == 1
+    finally:
+        with get_db() as db:
+            db.query(PlatformOrder).filter_by(platform="smartstore", platform_item_id=item_no).delete()
+            db.delete(db.get(MarketplaceIdentity, identity_id))
+            db.commit()

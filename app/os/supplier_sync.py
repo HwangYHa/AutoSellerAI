@@ -13,10 +13,10 @@ from app.os.models import OSProduct, OSSupplier, OSSupplierOffer
 from app.os.quality_models import OSOfferVerification
 from app.os.schema import ensure_os_schema
 from app.os.supplier_mapping_service import _catalog_item_from_candidate
-from app.suppliers.registry import get_adapter
+from app.suppliers.registry import get_adapter, supplier_codes as registered_supplier_codes
 
 
-_SUPPORTED = {"onchannel", "ownerclan"}
+_SUPPORTED = frozenset(registered_supplier_codes())
 
 
 def _snapshot_compliance(db, *, supplier_id: int, supplier_product_id: str) -> dict[str, dict[str, Any]]:
