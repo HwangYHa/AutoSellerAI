@@ -90,15 +90,16 @@ def _detail_identity(master: OSProduct, variant: OSProductVariant | None, candid
 def _next_cursor(tenant_id: int) -> int:
     # Automatic cycles advance through all items rather than rescanning the first page.
     with get_db() as db:
-        row = (db.query(OSBackgroundTask)
-               .filter_by(tenant_id=int(tenant_id), task_type="supplier_auto_match", status="succeeded")
-               .order_by(OSBackgroundTask.id.desc()).first())
-        if not row:
-            return 0
-        result = _json_dict(row.result_json)
-        # Task wrapper may store result under the "result" key.
-        details = result.get("result") if isinstance(result.get("result"), dict) else result
-        return int(details.get("next_cursor") or 0)
+        rows = (db.query(OSBackgroundTask)
+                .filter_by(tenant_id=int(tenant_id), task_type="supplier_auto_match", status="succeeded")
+                .order_by(OSBackgroundTask.id.desc()).limit(100).all())
+        for row in rows:
+            result = _json_dict(row.result_json)
+            details = result.get("result") if isinstance(result.get("result"), dict) else result
+            # A preview must not advance the cursor of subsequent real writes.
+            if details.get("dry_run", True) is False:
+                return int(details.get("next_cursor") or 0)
+        return 0
 
 
 def scan_unmapped_products(

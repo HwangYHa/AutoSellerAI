@@ -771,6 +771,48 @@ def get_latest_supplier_auto_match(tid: int = Depends(tenant_id)) -> dict[str, A
                 "items": result.get("items", [])[:25]}
 
 
+@router.get("/product-mapping/review-queue")
+def get_supplier_review_queue(tid: int = Depends(tenant_id)) -> dict[str, Any]:
+    from app.os.models import OSProduct, OSSupplierOffer
+    unresolved: dict[int, dict[str, Any]] = {}
+    with get_db() as db:
+        jobs = (db.query(OSBackgroundTask)
+                .filter_by(tenant_id=int(tid), task_type="supplier_auto_match", status="succeeded")
+                .order_by(OSBackgroundTask.id.desc()).limit(100).all())
+        for job in jobs:
+            try:
+                result = json.loads(job.result_json or "{}")
+            except (ValueError, TypeError):
+                continue
+            for row in result.get("items", []):
+                if row.get("status") not in {"REVIEW", "ERROR"}:
+                    continue
+                pid = int(row.get("product_id") or 0)
+                if not pid or pid in unresolved:
+                    continue
+                unresolved[pid] = {
+                    "product_id": pid, "name": str(row.get("name") or "")[:400],
+                    "status": row.get("status"),
+                    "reason": ", ".join(str(x) for x in row.get("reasons", []))[:500],
+                    "job_id": int(job.id),
+                }
+        ids = list(unresolved)
+        if not ids:
+            return {"count": 0, "items": []}
+        active_ids = {int(x[0]) for x in (
+            db.query(OSProduct.id)
+            .filter(OSProduct.tenant_id == int(tid), OSProduct.id.in_(ids),
+                    OSProduct.fulfillment_mode == "dropship").all()
+        )}
+        linked_ids = {int(x[0]) for x in (
+            db.query(OSSupplierOffer.product_id)
+            .filter(OSSupplierOffer.product_id.in_(ids),
+                    OSSupplierOffer.status == "active").distinct().all()
+        )}
+        items = [unresolved[pid] for pid in ids if pid in active_ids and pid not in linked_ids]
+        return {"count": len(items), "items": items[:100]}
+
+
 @router.post("/product-mapping/auto-match")
 def post_supplier_auto_match(
     body: SupplierAutoMatchRequest,

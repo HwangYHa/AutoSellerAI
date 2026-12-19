@@ -4,6 +4,10 @@ import { PageShell } from "@/components/page-shell";
 import { commerceGet, type SupplierMappingBoard } from "@/lib/api";
 import { requestSupplierAutoMatch, saveSupplierAutomation } from "./actions";
 
+type SupplierMatchReviewQueue = { count: number;
+  items: Array<{ product_id: number; name: string; status: string; reason: string; job_id: number }>;
+};
+
 type SupplierMatchLatest = {
   task_id: number | null; status: string; error?: string;
   scanned: number; linked: number; review: number; failed: number;
@@ -73,10 +77,11 @@ export default async function ProductMappingPage({
   if (query.keyword) api.set("keyword", query.keyword);
   if (query.status) api.set("status", query.status);
 
-  const [data, automation, latest] = await Promise.all([
+  const [data, automation, latest, reviewQueue] = await Promise.all([
     commerceGet<SupplierMappingBoard>(`/product-mapping?${api.toString()}`),
     commerceGet<MappingAutomation>("/product-mapping/automation"),
     commerceGet<SupplierMatchLatest>("/product-mapping/auto-match/latest"),
+    commerceGet<SupplierMatchReviewQueue>("/product-mapping/review-queue"),
   ]);
   const notice = textParam(params.notice);
   const error = textParam(params.error);
@@ -182,6 +187,30 @@ export default async function ProductMappingPage({
         ) : <p>실행한 작업의 완료 결과가 여기에 표시됩니다. 작업 등록 직후에는 운영 로그에서 진행 상태를 확인하세요.</p>}
       </section>
 
+      <section className="panel batchMatchPanel" id="reviews">
+        <div className="panelHead">
+          <div><span className="eyebrow">검토함 · 최근 작업 기록</span><h2>불확실하거나 실패한 공급처 후보</h2></div>
+          <span className="muted">{reviewQueue.count}개</span>
+        </div>
+        <p>자동 연결되지 않은 항목입니다. 해당 상품의 공급처 상세로 이동해 옵션과 공급정보를 직접 확인하세요. 이 목록은 최근 100개 완료 작업 기록을 기준으로 구성됩니다.</p>
+        {reviewQueue.items.length ? (
+          <div className="tableWrap">
+            <table>
+              <thead><tr><th>상품</th><th>상태</th><th>검토 사유</th><th>기록</th><th>작업</th></tr></thead>
+              <tbody>
+                {reviewQueue.items.map((row) => (
+                  <tr key={row.product_id}>
+                    <td><strong>{row.name}</strong><small className="cellSub mono">#{row.product_id}</small></td>
+                    <td><span className="riskPill">{row.status}</span></td>
+                    <td>{row.reason}</td><td className="mono">#{row.job_id}</td>
+                    <td><Link href={`/products/mapping/${row.product_id}`} className="ghostButton">수동 검토</Link></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : <p>현재 최근 작업 기록에 남아 있는 검토 대상이 없습니다.</p>}
+      </section>
       <section className="metricGrid mappingMetricGrid">
         <div className="metricCard">
           <span>전체 상품</span>
