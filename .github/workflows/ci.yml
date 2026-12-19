@@ -28,7 +28,7 @@ jobs:
       - name: Validate deployment PowerShell syntax
         shell: pwsh
         run: |
-          foreach ($script in @("scripts/deploy_personal.ps1", "scripts/deploy_local.ps1")) {
+          foreach ($script in @("scripts/deploy_personal.ps1", "scripts/deploy_local.ps1", "scripts/verify_local_stack.ps1", "scripts/configure_private_https.ps1")) {
             $tokens = $null
             $errors = $null
             [System.Management.Automation.Language.Parser]::ParseFile(
