@@ -1759,7 +1759,17 @@ class MarketplaceOrderCollectionError(RuntimeError):
     """At least one channel failed, possibly after another channel committed."""
 
 
-def _store_smartstore_orders(orders: list[dict]) -> dict:
+def _store_marketplace_orders(platform: str, orders: list[dict]) -> dict:
+    states = {
+        "coupang": {"ACCEPT": "new", "INSTRUCT": "fulfilling", "DEPARTURE": "shipped",
+                    "DELIVERING": "shipped", "NONE_TRACKING": "shipped", "FINAL_DELIVERY": "completed"},
+        "smartstore": {"PAYED": "new", "DELIVERING": "shipped", "DELIVERED": "shipped",
+                       "PURCHASE_DECIDED": "completed", "CANCELED": "cancelled", "RETURNED": "cancelled",
+                       "CANCELED_BY_NOPAYMENT": "cancelled", "PAYMENT_WAITING": "market_review",
+                       "EXCHANGED": "completed"},
+    }[platform]
+    rank = {"new": 0, "fulfilling": 1, "shipped": 2, "completed": 3, "cancelled": 4}
+    is_naver = platform == "smartstore"
     outcome = {"collected": len(orders), "new": 0, "requires_review": 0}
     if not orders:
         return outcome
@@ -1772,188 +1782,121 @@ def _store_smartstore_orders(orders: list[dict]) -> dict:
 
         for order in orders:
             order_id = str(order.get("orderId") or "").strip()
-            item_id = str(order.get("productOrderId") or "").strip()
+            item_id = str(order.get("productOrderId" if is_naver else "orderItemId") or "").strip()
             if not order_id or not item_id:
-                raise ValueError("스마트스토어 주문을 저장하려면 주문번호와 상품주문번호가 필요합니다.")
-
+                raise ValueError("주문 목록에 주문번호 또는 상품주문번호가 없습니다.")
+            quantity = int(order.get("quantity") or 0)
+            raw_status = str(order.get("status") or ("ACCEPT" if not is_naver else ""))
+            observed = states.get(raw_status, "market_review")
             claim = str(order.get("claimStatus") or "")
-            if (
-                str(order.get("status") or "") != "PAYED"
-                or claim and not claim.endswith("_REJECT")
-                or int(order.get("quantity") or 0) <= 0
-            ):
+            if observed == "new" and (quantity <= 0 or claim and not claim.endswith("_REJECT")):
+                observed = "market_review"
+            if observed == "market_review":
                 outcome["requires_review"] += 1
-                continue
 
             origin_no = str(order.get("originProductNo") or "")
-            channel_no = str(order.get("channelProductNo") or "")
+            vendor_no = str(order.get("channelProductNo" if is_naver else "vendorItemId") or "")
             product_id = _resolve_platform_order_product_id(
-                db,
-                platform="smartstore",
-                origin_product_no=origin_no,
-                channel_product_no=channel_no,
+                db, platform=platform, origin_product_no=origin_no,
+                channel_product_no=vendor_no if is_naver else "", vendor_item_id=vendor_no if not is_naver else "",
             )
-            existing = db.query(PlatformOrder).filter_by(
-                platform="smartstore", platform_item_id=item_id,
-            ).first()
-            if existing:
-                if existing.platform_order_id != order_id:
-                    raise ValueError("저장된 스마트스토어 상품주문번호의 주문번호가 일치하지 않습니다.")
-                existing.origin_product_no = origin_no or existing.origin_product_no
-                existing.vendor_item_id = channel_no or existing.vendor_item_id
-                if not existing.product_id and product_id:
-                    existing.product_id = product_id
-                continue
-
-            db.add(PlatformOrder(
-                platform="smartstore",
-                platform_order_id=order_id,
-                platform_item_id=item_id,
-                origin_product_no=origin_no,
-                vendor_item_id=channel_no,
-                product_id=product_id,
-                product_name=str(order.get("productName") or "")[:300],
-                quantity=int(order["quantity"]),
-                unit_price=float(order.get("unitPrice") or 0),
-                buyer_name=str(order.get("buyerName") or ""),
-                receiver_name=str(order.get("receiverName") or ""),
-                shipping_address=str(order.get("receiverAddr") or ""),
-                receiver_phone=str(order.get("receiverPhone") or ""),
-                shipping_message=str(order.get("shippingMessage") or ""),
-                status="new",
-                ordered_at=_parse_marketplace_order_datetime(order.get("orderedAt")),
-            ))
-            outcome["new"] += 1
+            existing = db.query(PlatformOrder).filter_by(platform=platform, platform_item_id=item_id).first()
+            if existing and existing.platform_order_id != order_id:
+                raise ValueError("저장된 상품주문번호의 주문번호가 일치하지 않습니다.")
+            if not existing:
+                existing = PlatformOrder(platform=platform, platform_order_id=order_id, platform_item_id=item_id,
+                                         status=observed, ordered_at=_parse_marketplace_order_datetime(order.get("orderedAt")))
+                db.add(existing)
+                outcome["new"] += 1
+            current = existing.status
+            if current not in {"completed", "cancelled"} and (
+                current == "market_review" or observed == "market_review" and current == "new"
+                or rank.get(observed, -1) >= rank.get(current, 0)
+            ):
+                existing.status = observed
+            existing.origin_product_no = origin_no or existing.origin_product_no or ""
+            existing.vendor_item_id = vendor_no or existing.vendor_item_id or ""
+            existing.product_id = existing.product_id or product_id
+            existing.product_name = str(order.get("productName") or existing.product_name or "")[:300]
+            existing.quantity = quantity if quantity > 0 else (existing.quantity or 1)
+            price = order.get("unitPrice" if is_naver else "salesPrice")
+            if price not in (None, "") and (quantity > 0 or existing.unit_price is None):
+                existing.unit_price = float(price)
+            for field, key in (
+                ("buyer_name", "buyerName"), ("receiver_name", "receiverName"),
+                ("shipping_address", "receiverAddr"), ("receiver_phone", "receiverPhone"),
+                ("shipping_message", "shippingMessage"),
+            ):
+                setattr(existing, field, str(order.get(key) or getattr(existing, field) or ""))
+            # Some historical or cancelled orders omit the unit price.
+            if existing.unit_price is None:
+                existing.unit_price = 0
+            db.flush()
         db.commit()
     return outcome
 
 
-def recover_smartstore_product_order(product_order_id: str) -> dict:
+def collect_platform_orders(
+    hours_back: int = 3, *, raise_on_error: bool = False, channels: list[str] | None = None,
+) -> dict:
+    """Read marketplace lists and upsert operational orders. Console jobs explicitly select channels."""
+    from app.platforms.coupang import get_coupang_uploader
     from app.platforms.smartstore import get_smartstore_uploader
-    from app.services.data_graph import ensure_data_graph_schema
-
-    order = get_smartstore_uploader().get_product_order(product_order_id)
-    if order is None:
-        raise LookupError("연결된 스마트스토어 계정에서 상품주문번호를 찾을 수 없습니다.")
-    ensure_data_graph_schema()
-    return _store_smartstore_orders([order])
-
-
-def collect_platform_orders(hours_back: int = 3, *, raise_on_error: bool = False) -> dict:
-    """Collect marketplace orders into the legacy operational order table.
-
-    Normal UI/manual callers remain fail-soft by default. Scheduled order_sync
-    uses raise_on_error=True so a marketplace API outage cannot be reported as
-    a successful zero-order sync.
-    """
     from app.services.data_graph import ensure_data_graph_schema
 
     ensure_data_graph_schema()
     result: dict = {
         "coupang": {"collected": 0, "new": 0},
         "smartstore": {"collected": 0, "new": 0},
-        "total_new": 0,
-        "errors": [],
+        "total_new": 0, "errors": [],
     }
-
-    # Coupang
-    try:
-        from app.platforms.coupang import get_coupang_uploader
-
-        uploader = get_coupang_uploader()
-        cp_orders = uploader.get_orders(
-            status="ACCEPT",
-            hours_back=max(1, int(hours_back)),
-            raise_on_error=raise_on_error,
-        )
-        result["coupang"]["collected"] = len(cp_orders)
-
-        with get_db() as db:
-            for o in cp_orders:
-                vendor_item_id = str(o.get("vendorItemId") or "")
-                product_id = _resolve_platform_order_product_id(
-                    db,
-                    platform="coupang",
-                    vendor_item_id=vendor_item_id,
+    hours_back = min(720, max(1, int(hours_back)))
+    end = datetime.now(timezone(timedelta(hours=9)))
+    start = end - timedelta(hours=hours_back)
+    for platform in ("coupang", "smartstore"):
+        if channels is not None and platform not in channels:
+            result[platform]["skipped"] = True
+            continue
+        try:
+            if platform == "coupang":
+                uploader = get_coupang_uploader()
+                orders = (
+                    uploader.list_order_window(start, end) if channels is not None
+                    else uploader.get_orders(status="ACCEPT", hours_back=hours_back, raise_on_error=raise_on_error)
                 )
-                exists = db.query(PlatformOrder).filter_by(
-                    platform="coupang",
-                    platform_item_id=str(o.get("orderItemId") or ""),
-                ).first()
-                if exists:
-                    if not exists.product_id and product_id:
-                        exists.product_id = product_id
-                    continue
-
-                po = PlatformOrder(
-                    platform="coupang",
-                    platform_order_id=str(o.get("orderId") or ""),
-                    platform_item_id=str(o.get("orderItemId") or ""),
-                    vendor_item_id=vendor_item_id,
-                    product_id=product_id,
-                    product_name=str(o.get("productName") or ""),
-                    quantity=max(1, int(o.get("quantity") or 1)),
-                    unit_price=float(o.get("salesPrice") or 0),
-                    buyer_name=str(o.get("buyerName") or ""),
-                    receiver_name=str(o.get("receiverName") or ""),
-                    shipping_address=str(o.get("receiverAddr") or ""),
-                    receiver_phone=str(o.get("receiverPhone") or ""),
-                    shipping_message=str(o.get("shippingMessage") or ""),
-                    status="new",
-                    ordered_at=_parse_marketplace_order_datetime(o.get("orderedAt")),
+            else:
+                uploader = get_smartstore_uploader()
+                orders = uploader.get_orders(
+                    from_date=start.isoformat(timespec="milliseconds"),
+                    to_date=end.isoformat(timespec="milliseconds"),
+                    pay_status="" if channels is not None else "PAYMENT_DONE",
+                    limit=None,
+                    raise_on_error=raise_on_error,
                 )
-                db.add(po)
-                result["coupang"]["new"] += 1
-            db.commit()
-    except Exception as exc:
-        message = f"coupang: {type(exc).__name__}: {exc}"
-        result["coupang"]["error"] = message
-        result["errors"].append(message)
-        logger.error("쿠팡 주문 수집 실패: %s", exc)
-
-    # SmartStore
-    try:
-        from app.platforms.smartstore import get_smartstore_uploader
-
-        ss_uploader = get_smartstore_uploader()
-        kst = timezone(timedelta(hours=9))
-        now = datetime.now(kst)
-        start_at = now - timedelta(hours=max(1, int(hours_back)))
-        ss_orders = ss_uploader.get_orders(
-            from_date=start_at.isoformat(timespec="milliseconds"),
-            to_date=now.isoformat(timespec="milliseconds"),
-            limit=None,
-            raise_on_error=raise_on_error,
-        )
-        result["smartstore"] = _store_smartstore_orders(ss_orders)
-    except Exception as exc:
-        message = f"smartstore: {type(exc).__name__}: {exc}"
-        result["smartstore"]["error"] = message
-        result["errors"].append(message)
-        logger.error("스마트스토어 주문 수집 실패: %s", exc)
+            result[platform] = _store_marketplace_orders(platform, orders)
+        except Exception as exc:
+            message = f"{platform}: {type(exc).__name__}: {exc}"
+            result[platform]["error"] = message
+            result["errors"].append(message)
+            logger.error("판매채널 주문 동기화 실패 (%s): %s", platform, type(exc).__name__)
 
     result["total_new"] = result["coupang"]["new"] + result["smartstore"]["new"]
-
-    if result["total_new"] > 0:
+    if result["total_new"]:
         try:
             from app.notify.events import EventType, NotifyLevel, notify
 
             notify(
                 level=NotifyLevel.INFO,
                 title=f"신규 주문 {result['total_new']}건 수집",
-                body=(
-                    f"쿠팡 {result['coupang']['new']}건 "
-                    f"/ 스마트스토어 {result['smartstore']['new']}건"
-                ),
+                body=f"쿠팡 {result['coupang']['new']}건 / 스마트스토어 {result['smartstore']['new']}건",
                 event_type=EventType.ORDER_NEW,
             )
         except Exception:
             pass
-
     if raise_on_error and result["errors"]:
-        raise MarketplaceOrderCollectionError("주문 수집 일부 실패: " + " | ".join(result["errors"]))
-
+        raise MarketplaceOrderCollectionError("주문 동기화 일부 실패: " + " | ".join(result["errors"]))
     return result
+
 
 def list_platform_orders(status: str = "", platform: str = "",
                          limit: int = 100) -> dict:

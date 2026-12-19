@@ -6,6 +6,8 @@ from typing import Any, Callable
 
 import httpx
 
+from app.security.integration_settings import integration_value
+
 from app.image_studio.schemas import WebUICapabilities
 
 
@@ -15,10 +17,10 @@ class StableDiffusionWebUIError(RuntimeError):
 
 class StableDiffusionWebUIClient:
     def __init__(self, base_url: str | None = None, timeout_seconds: float | None = None):
-        self.base_url = (base_url or os.getenv("SD_WEBUI_URL", "http://127.0.0.1:7860")).rstrip("/")
+        self.base_url = (base_url or integration_value("SD_WEBUI_URL", "http://127.0.0.1:7860")).rstrip("/")
         self.timeout_seconds = float(timeout_seconds or os.getenv("SD_WEBUI_TIMEOUT_SECONDS", "900"))
-        username = os.getenv("SD_WEBUI_USERNAME", "").strip()
-        password = os.getenv("SD_WEBUI_PASSWORD", "")
+        username = integration_value("SD_WEBUI_USERNAME", "").strip()
+        password = integration_value("SD_WEBUI_PASSWORD", "")
         self.auth = (username, password) if username else None
 
     def _request(self, method: str, path: str, *, timeout: float | None = None, **kwargs) -> Any:

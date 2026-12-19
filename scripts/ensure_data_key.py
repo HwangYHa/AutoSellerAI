@@ -50,6 +50,9 @@ def ensure(env_path: Path) -> dict:
     if direct or file_ref:
         return {"ok": True, "created": False, "reason": "key already configured"}
 
+    if (env_path.parent / "data" / "integrations.enc").is_file():
+        raise RuntimeError("저장된 연동 정보를 읽으려면 기존 데이터 암호화 키를 복구하세요.")
+
     encrypted = _encrypted_value_count()
     if encrypted > 0:
         raise RuntimeError(

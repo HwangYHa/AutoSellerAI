@@ -81,7 +81,7 @@ Verified Marketplace / Supplier driver
 Browser
    │
    ▼
-Streamlit Seller OS :8501
+MercantOS Next.js :3000
    │
    ├── Seller OS Application Layer (app/os)
    │
@@ -169,26 +169,22 @@ Bridge가 만든 기존 공급처 Offer는 자동으로 신뢰하지 않습니�
 
 ```bash
 cp .env.example .env
-docker compose up --build
+docker compose up --build --remove-orphans
 ```
 
-- Seller OS: `http://localhost:8501`
+- MercantOS: `http://localhost:3000`
 - Seller OS API health: `http://localhost:8001/health`
 - Threads API health: `http://localhost:8000/health`
 
 Seller OS API는 Docker에서 localhost에만 노출합니다. `ENV`가 local/dev/test가 아닌 경우 `SELLER_API_TOKEN`을 반드시 설정해야 `/api/v3/*` Control Plane을 사용할 수 있습니다.
 
-### 로컬 Python
+### 판매채널 및 공급처 연결
 
-```bash
-python -m venv venv
-# Windows
-.\venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-streamlit run gui/app.py
-```
+Windows 개인 배포는 프로젝트 폴더에서 `powershell -ExecutionPolicy Bypass -File .\scripts\deploy_personal.ps1`로 실행합니다. 기존 작업 브랜치를 배포할 때는 `-SkipGitSync`를 추가합니다.
 
-백그라운드 자동화를 함께 사용하려면 Redis와 RQ worker를 실행해야 합니다.
+MercantOS의 **연동 → API 연결 설정**에서 자격증명을 저장하고 판매채널의 **저장된 주문 API 테스트**로 읽기 권한을 확인합니다. 기존 환경변수는 저장 전 호환값으로 사용됩니다. 화면에서 입력한 값은 `data/integrations.enc`에 암호화되어 저장됩니다. 데이터 폴더와 설치 시 생성된 암호화 키를 함께 보존하면 연동을 복구할 수 있습니다.
+
+주문센터의 **주문 동기화**로 연결된 채널의 최근 1·7·30일 주문 목록을 수집합니다. 자동 동기화의 기본 간격은 1분이며 기존 설치에서는 자동화 화면에 저장된 간격을 이용합니다.
 
 ## 테스트 / CI
 

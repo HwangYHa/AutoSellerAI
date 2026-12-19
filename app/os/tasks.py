@@ -13,6 +13,7 @@ from uuid import uuid4
 
 from redis import Redis
 from rq import Queue, get_current_job
+from sqlalchemy import text
 
 from app.config import get_settings
 from app.db import get_db
@@ -242,14 +243,18 @@ def _task_callable(task_type: str) -> Callable[[dict[str, Any]], Any]:
         def sync_orders(payload: dict[str, Any]) -> Any:
             from app.pipeline import MarketplaceOrderCollectionError, collect_platform_orders
             from app.os.bridge import migrate_legacy_to_os
+            from app.os.connections import configured_order_channels
             from app.os.order_mapping import reconcile_order_item_mappings
             from app.services.data_graph import reconcile_data_graph
 
             tenant_id = int(payload.get("tenant_id") or 1)
             hours = max(1, int(payload.get("hours", 24)))
+            channels = payload["channels"] if "channels" in payload else configured_order_channels()
+            if not channels:
+                raise MarketplaceOrderCollectionError("쿠팡 또는 스마트스토어 주문 API를 먼저 설정하세요.")
             collection_error = None
             try:
-                result = collect_platform_orders(hours_back=hours, raise_on_error=True)
+                result = collect_platform_orders(hours_back=hours, raise_on_error=True, channels=channels)
             except MarketplaceOrderCollectionError as exc:
                 collection_error = exc
             graph = reconcile_data_graph(fetch_remote_identities=False)
@@ -621,7 +626,22 @@ def enqueue_task(task_type: str, payload: dict[str, Any] | None = None, *, queue
 
     def create_journal_row() -> dict[str, Any]:
         with get_db() as db:
-            if dedupe_key:
+            if task_type == "order_sync" and payload.get("source") in {"auto", "manual"}:
+                if db.get_bind().dialect.name == "postgresql":
+                    db.execute(text("SELECT pg_advisory_xact_lock(713402111)"))
+                elif db.get_bind().dialect.name == "sqlite":
+                    db.execute(text("BEGIN IMMEDIATE"))
+                pending = db.query(OSBackgroundTask).filter(
+                    OSBackgroundTask.task_type == task_type,
+                    OSBackgroundTask.status.in_(["queued", "running"]),
+                )
+                if payload["source"] == "manual":
+                    pending = pending.filter(OSBackgroundTask.dedupe_key == dedupe_key)
+                active = pending.order_by(OSBackgroundTask.id.desc()).first()
+                if active:
+                    return {"reused": True, "task_id": active.id, "status": active.status}
+                # Finished console jobs never prevent the next sync.
+            elif dedupe_key:
                 existing = db.query(OSBackgroundTask).filter(
                     OSBackgroundTask.task_type == task_type,
                     OSBackgroundTask.dedupe_key == dedupe_key,

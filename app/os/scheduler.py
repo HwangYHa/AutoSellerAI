@@ -12,6 +12,7 @@ from redis import Redis
 from app.config import get_settings
 from app.db import get_db
 from app.os.commerce_automation_models import OSSchedulerRule
+from app.os.connections import configured_order_channels
 from app.os.schema import ensure_os_schema
 from app.os.task_recovery import prune_missing_failed_registry_entries, recover_stale_safe_tasks
 from app.os.tasks import enqueue_task
@@ -20,7 +21,7 @@ logger = logging.getLogger(__name__)
 MAINTENANCE_RESET_KEY = "seller-os:maintenance:reset"
 
 DEFAULT_JOBS = {
-    "order_sync": {"default_minutes": 1, "payload": {"hours": 24}, "queue": "order.collect", "description": "쿠팡/스마트스토어 신규 주문 수집"},
+    "order_sync": {"default_minutes": 1, "payload": {"hours": 24}, "queue": "order.collect", "description": "쿠팡·스마트스토어 주문 동기화"},
     "claim_sync": {"default_minutes": 1, "payload": {"hours": 24}, "queue": "marketplace.sync", "description": "취소·반품·교환 변경분 수집"},
     "payment_sync": {"default_minutes": 1, "payload": {"limit": 100}, "queue": "procurement", "description": "카드앱/API 결제상태 확인"},
     "fulfillment_cycle": {"default_minutes": 1, "payload": {}, "queue": "fulfillment", "description": "발주·송장 자동화 사이클"},
@@ -136,6 +137,12 @@ def schedule_due_jobs(redis: Redis | None = None, *, now: float | None = None) -
         if not spec["enabled"]:
             continue
         task_type = spec["task_type"]
+        payload = dict(spec["payload"])
+        if task_type == "order_sync":
+            channels = configured_order_channels()
+            if not channels:
+                continue
+            payload.update(source="auto", channels=channels)
         interval = spec["interval_minutes"]
         bucket = _bucket(interval, timestamp)
         marker = f"seller-os:schedule:{task_type}:{bucket}"
@@ -144,11 +151,11 @@ def schedule_due_jobs(redis: Redis | None = None, *, now: float | None = None) -
             continue
         result = enqueue_task(
             task_type,
-            dict(spec["payload"]),
+            payload,
             queue_name=str(spec["queue"]),
             dedupe_key=f"scheduled:{task_type}",
         )
-        if result.get("ok"):
+        if result.get("ok") and not result.get("reused"):
             with get_db() as db:
                 row = db.query(OSSchedulerRule).filter_by(id=int(spec["id"])).first()
                 if row:

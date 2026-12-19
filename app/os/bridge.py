@@ -20,6 +20,7 @@ from app.db import (
     SupplierRawProduct,
     get_db,
 )
+from app.os.commerce_ops_models import OSOrderOpsState
 from app.os.domain_events import stage_workflow_event
 from app.os.models import (
     OSFulfillment,
@@ -276,6 +277,7 @@ def _sync_orders(db, product_map: dict[int, OSProduct], variant_map: dict[int, O
         "shipped": "shipped",
         "completed": "completed",
         "cancelled": "cancelled",
+        "market_review": "exception",
     }
 
     def reconcile_state(row, machine, target: str, *, entity_type: str, metadata: dict[str, Any]) -> None:
@@ -308,8 +310,19 @@ def _sync_orders(db, product_map: dict[int, OSProduct], variant_map: dict[int, O
                 },
             )
 
-    for legacy in db.query(PlatformOrder).all():
-        observed_order_status = status_map.get(str(legacy.status or ""), "new")
+    legacy_orders = db.query(PlatformOrder).all()
+    by_order: dict[tuple[str, str], set[str]] = {}
+    for legacy in legacy_orders:
+        key = (legacy.platform, str(legacy.platform_order_id))
+        by_order.setdefault(key, set()).add(status_map.get(str(legacy.status or ""), "new"))
+
+    for legacy in legacy_orders:
+        item_observation = status_map.get(str(legacy.status or ""), "new")
+        states = by_order[(legacy.platform, str(legacy.platform_order_id))]
+        observed_order_status = next(
+            status for status in ("exception", "new", "fulfilling", "shipped", "completed", "cancelled")
+            if status in states
+        )
         order = db.query(OSSalesOrder).filter_by(
             platform=legacy.platform,
             account_key="default",
@@ -384,13 +397,15 @@ def _sync_orders(db, product_map: dict[int, OSProduct], variant_map: dict[int, O
                 if len(candidates) == 1:
                     listing_variant = candidates[0]
 
-        if observed_order_status == "cancelled":
+        if item_observation == "cancelled":
             desired_item_status = "cancelled"
-        elif observed_order_status == "completed":
+        elif item_observation == "completed":
             desired_item_status = "completed"
-        elif legacy.tracking_number or observed_order_status == "shipped":
+        elif legacy.tracking_number or item_observation == "shipped":
             desired_item_status = "shipped"
-        elif legacy.supplier_order_id:
+        elif item_observation == "exception":
+            desired_item_status = "exception"
+        elif legacy.supplier_order_id or item_observation == "fulfilling":
             desired_item_status = "ordered"
         elif os_product:
             desired_item_status = "ready"
@@ -469,6 +484,20 @@ def _sync_orders(db, product_map: dict[int, OSProduct], variant_map: dict[int, O
                     "external_item_id": str(item.external_item_id or ""),
                 },
             )
+
+        if legacy.platform == "smartstore":
+            reason = "판매채널 주문 상태 확인 필요"
+            ops = db.query(OSOrderOpsState).filter_by(order_item_id=item.id).first()
+            if item_observation == "exception":
+                if not ops:
+                    ops = OSOrderOpsState(order_item_id=item.id)
+                    db.add(ops)
+                if not ops.shipment_hold:
+                    ops.shipment_hold = True
+                    ops.hold_reason = reason
+            elif ops and ops.hold_reason == reason and not ops.claim_blocked:
+                ops.shipment_hold = False
+                ops.hold_reason = ""
 
         if os_product:
             supplier = (

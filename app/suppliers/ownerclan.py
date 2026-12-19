@@ -16,7 +16,7 @@ from typing import Any
 
 import httpx
 
-from app.config import get_settings
+from app.config import Settings, get_settings
 
 logger = logging.getLogger(__name__)
 
@@ -31,8 +31,9 @@ class OwnerClanAPIError(RuntimeError):
 
 
 class OwnerClanClient:
-    def __init__(self) -> None:
-        s = get_settings()
+    def __init__(self, settings: Settings | None = None) -> None:
+        s = settings or get_settings()
+        self._settings = s
         self.username = (s.ownerclan_username or "").strip()
         self.password = (s.ownerclan_password or "").strip()
         self.environment = (s.ownerclan_environment or "production").strip().lower()
@@ -293,8 +294,9 @@ _client: OwnerClanClient | None = None
 
 def get_ownerclan_client() -> OwnerClanClient:
     global _client
-    if _client is None:
-        _client = OwnerClanClient()
+    settings = get_settings()
+    if _client is None or _client._settings is not settings:
+        _client = OwnerClanClient(settings)
     return _client
 
 

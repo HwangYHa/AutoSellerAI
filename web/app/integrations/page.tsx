@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { PageShell } from "@/components/page-shell";
-import { commerceGet, type IntegrationBoard } from "@/lib/api";
+import { commerceGet, type AuthMe, type IntegrationBoard, type IntegrationSettings } from "@/lib/api";
 import { koCapability, koStatus } from "@/lib/ko-labels";
-import { checkSupplierApi, syncLinkedSuppliers } from "./actions";
+import { checkMarketplaceApi, checkSupplierApi, saveIntegrationSettings, syncLinkedSuppliers } from "./actions";
 
 function hasCap(capabilities: string[], ...candidates: string[]) {
   return candidates.some((name) => capabilities.includes(name));
@@ -15,10 +15,15 @@ function CapabilityMark({ ok }: { ok: boolean }) {
 export default async function IntegrationsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ notice?: string; error?: string }>;
+  searchParams: Promise<{ notice?: string; error?: string; profile?: string }>;
 }) {
-  const { notice, error } = await searchParams;
-  const data = await commerceGet<IntegrationBoard>("/integrations");
+  const { notice, error, profile } = await searchParams;
+  const [data, me] = await Promise.all([
+    commerceGet<IntegrationBoard>("/integrations"),
+    commerceGet<AuthMe>("/auth/me"),
+  ]);
+  const settings = me.tenant_id === 1 && ["admin", "owner"].includes(me.role)
+    ? await commerceGet<IntegrationSettings>("/integrations/settings") : null;
   return (
     <PageShell
       eyebrow="연동 허브"
@@ -38,6 +43,52 @@ export default async function IntegrationsPage({
           <Link href="/flow">전체 수집</Link>
         </div>
       </section>
+
+      {settings ? (
+        <section className="settingsSection" id="api-settings">
+          <h2>API 연결 설정</h2>
+          <p className="muted">변경할 값만 입력하고 저장하세요. 기존 설정은 입력란을 비워두면 유지됩니다.</p>
+          {!settings.can_save ? <p className="errorBanner">연동 설정 저장에는 설치 단계에서 생성하는 데이터 암호화 키가 필요합니다.</p> : null}
+          <div className="settingsRows">
+            {settings.profiles.map((row) => (
+              <details className="settingsRow" key={row.code} open={profile === row.code || (!profile && row.code === "coupang")}>
+                <summary>
+                  <span>{row.name}</span>
+                  <strong>{row.fields.filter((field) => field.configured).length}/{row.fields.length}개 설정</strong>
+                  <i>⌄</i>
+                </summary>
+                <div className="settingsRowBody">
+                  <form action={saveIntegrationSettings} key={`${row.code}:${notice || error || ""}`} autoComplete="off">
+                    <input type="hidden" name="code" value={row.code} />
+                    <div className="connectionFields">
+                      {row.fields.map((field) => (
+                        <label key={field.key}>
+                          <span>{field.label}</span>
+                          <input
+                            name={`setting.${field.key}`}
+                            type={/key|secret|password|_pw$|token/.test(field.key) ? "password" : "text"}
+                            autoComplete="new-password"
+                            spellCheck={false}
+                            placeholder={field.saved ? "화면에서 저장됨" : field.configured ? "기존 설정 있음" : ""}
+                            maxLength={4096}
+                          />
+                        </label>
+                      ))}
+                    </div>
+                    <button className="primaryButton" type="submit" disabled={!settings.can_save}>연동 설정 저장</button>
+                  </form>
+                  {["coupang", "smartstore"].includes(row.code) ? (
+                    <form action={checkMarketplaceApi}>
+                      <input type="hidden" name="code" value={row.code} />
+                      <button className="ghostButton" type="submit">저장된 주문 API 테스트</button>
+                    </form>
+                  ) : null}
+                </div>
+              </details>
+            ))}
+          </div>
+        </section>
+      ) : null}
 
       <section className="metricGrid">
         <article className="metricCard"><span>판매채널</span><strong>{data.metrics.marketplaces_configured}/{data.metrics.marketplaces}</strong><small>설정 완료</small></article>

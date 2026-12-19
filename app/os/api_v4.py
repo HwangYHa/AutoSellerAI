@@ -1,6 +1,7 @@
 """Stable tenant-aware HTTP contract for AutoSellerAI Commerce OS v4."""
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
 from typing import Any, Generic, TypeVar
 
@@ -47,7 +48,7 @@ from app.os.control_center_read_model import (
 )
 from app.os.commands import COMMAND_ROUTES, stage_command
 from app.os.commerce_ops import set_shipment_hold
-from app.os.models import OSApprovalRequest, OSSalesOrder, OSSalesOrderItem, OSSettlementLine
+from app.os.models import OSApprovalRequest, OSBackgroundTask, OSSettlementLine
 from app.os.saas_models import DEFAULT_TENANT_ID
 from app.os.operations import request_order_fulfillment
 from app.os.inventory_ops_service import create_inventory_stock_proposals, update_inventory_policies
@@ -122,8 +123,13 @@ class SafeTaskRequest(BaseModel):
     dedupe_key: str = ""
 
 
-class SmartStoreOrderRecoveryRequest(BaseModel):
-    product_order_id: str = Field(pattern=r"^[0-9]{1,20}$")
+class OrderSyncRequest(BaseModel):
+    hours: int = Field(default=168, ge=1, le=720)
+
+
+class IntegrationSettingsRequest(BaseModel):
+    values: dict[str, str] = Field(default_factory=dict, max_length=30)
+    remove: set[str] = Field(default_factory=set, max_length=30)
 
 
 class OrderMappingReconcileRequest(BaseModel):
@@ -892,55 +898,51 @@ def get_orders(
     return CollectionResponse(items=rows, count=len(rows), limit=limit, offset=offset).model_dump()
 
 
+@router.get("/orders/sync/status")
+def order_sync_status(tid: int = Depends(tenant_id)) -> dict[str, Any]:
+    from app.os.commerce_automation_models import OSSchedulerRule
+    from app.os.connections import configured_order_channels
+    from app.os.scheduler import DEFAULT_JOBS, _enabled
+
+    defaults = DEFAULT_JOBS["order_sync"]
+    with get_db() as db:
+        rule = db.query(OSSchedulerRule).filter_by(task_type="order_sync").first()
+        task_query = db.query(OSBackgroundTask).filter_by(task_type="order_sync", tenant_id=tid)
+        latest = task_query.order_by(OSBackgroundTask.id.desc()).first()
+        last_success = task_query.filter_by(status="succeeded").order_by(OSBackgroundTask.finished_at.desc()).first()
+        result = json.loads(latest.result_json or "{}") if latest else {}
+        return {
+            "automatic": _enabled() and (rule.enabled if rule else True),
+            "interval_minutes": rule.interval_minutes if rule else defaults["default_minutes"],
+            "channels": configured_order_channels() if tid == DEFAULT_TENANT_ID else [],
+            "latest": ({
+                "id": latest.id, "status": latest.status,
+                "error": latest.error if latest.status == "failed" else "",
+                "new": result.get("orders", {}).get("total_new", 0),
+            } if latest else None),
+            "last_success_at": last_success.finished_at.replace(tzinfo=timezone.utc)
+            if last_success and last_success.finished_at else None,
+        }
+
+
 @router.post("/orders/collect")
 def queue_order_collection(
+    body: OrderSyncRequest = OrderSyncRequest(),
     tid: int = Depends(tenant_id),
     actor: AuthActor = Depends(require_permission("operate")),
 ) -> dict[str, Any]:
+    from app.os.connections import configured_order_channels
+
     if tid != DEFAULT_TENANT_ID:
-        raise HTTPException(status_code=403, detail="로컬 판매채널 계정의 기본 작업공간에서 주문을 수집하세요.")
-    minute = int(datetime.now(timezone.utc).timestamp()) // 60
+        raise HTTPException(status_code=403, detail="기본 작업공간에서 주문을 동기화하세요.")
+    channels = configured_order_channels()
+    if not channels:
+        raise HTTPException(status_code=409, detail="연동 화면에서 쿠팡 또는 스마트스토어 주문 API를 먼저 설정하세요.")
     return enqueue_task(
-        "order_sync", {"tenant_id": tid, "hours": 24},
-        dedupe_key=f"order_sync:manual:{tid}:{minute}",
+        "order_sync",
+        {"tenant_id": tid, "hours": body.hours, "channels": channels, "source": "manual"},
+        dedupe_key=f"order_sync:manual:{tid}:{body.hours}:{','.join(channels)}",
     )
-
-
-@router.post("/orders/smartstore/recover")
-def recover_smartstore_order(
-    body: SmartStoreOrderRecoveryRequest,
-    tid: int = Depends(tenant_id),
-    actor: AuthActor = Depends(require_permission("operate")),
-) -> dict[str, Any]:
-    from app.os.bridge import migrate_legacy_to_os
-    from app.pipeline import recover_smartstore_product_order
-
-    if tid != DEFAULT_TENANT_ID:
-        raise HTTPException(status_code=403, detail="로컬 스마트스토어 계정의 기본 작업공간에서 주문을 가져오세요.")
-
-    try:
-        result = recover_smartstore_product_order(body.product_order_id)
-    except LookupError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail="스마트스토어 주문을 가져오지 못했습니다. Commerce API 인증과 주문 권한을 확인하세요.") from exc
-
-    if result["requires_review"]:
-        raise HTTPException(status_code=409, detail="주문은 조회됐습니다. 결제 상태, 취소·반품 또는 잔여 수량을 스마트스토어에서 확인하세요.")
-
-    migrate_legacy_to_os()
-    reconcile_order_item_mappings(tenant_id=tid, limit=1000)
-    with get_db() as db:
-        imported_id = (
-            db.query(OSSalesOrder.id)
-            .join(OSSalesOrderItem, OSSalesOrderItem.order_id == OSSalesOrder.id)
-            .filter_by(external_item_id=body.product_order_id)
-            .filter(OSSalesOrder.tenant_id == tid, OSSalesOrder.platform == "smartstore")
-            .scalar()
-        )
-    if imported_id is None:
-        raise HTTPException(status_code=503, detail="주문 수집 후 주문 원장을 확인할 수 없습니다. 잠시 뒤 다시 가져오세요.")
-    return {"order_id": imported_id, "new": bool(result["new"])}
 
 
 @router.post("/orders/bulk/shipment-hold")
@@ -1416,6 +1418,54 @@ def get_learning_profile(
     tid: int = Depends(tenant_id),
 ) -> dict[str, Any]:
     return learning_profile(tenant_id=tid, product_id=product_id)
+
+
+@router.get("/integrations/settings")
+def get_integration_settings(
+    actor: AuthActor = Depends(require_permission("integrations.manage")),
+) -> dict[str, Any]:
+    from app.os.connections import connection_settings_view
+
+    if actor.tenant_id != DEFAULT_TENANT_ID:
+        raise HTTPException(status_code=403, detail="기본 작업공간에서 연동을 설정하세요.")
+    return connection_settings_view()
+
+
+@router.put("/integrations/settings/{code}")
+def put_integration_settings(
+    code: str,
+    body: IntegrationSettingsRequest,
+    actor: AuthActor = Depends(require_permission("integrations.manage")),
+) -> dict[str, Any]:
+    from app.os.connections import update_connection_settings
+    from app.security.data_protection import EncryptionKeyUnavailable
+    from app.security.integration_settings import FIELDS
+
+    if actor.tenant_id != DEFAULT_TENANT_ID:
+        raise HTTPException(status_code=403, detail="기본 작업공간에서 연동을 설정하세요.")
+    if code not in FIELDS:
+        raise HTTPException(status_code=404, detail="연동 서비스를 찾을 수 없습니다.")
+    try:
+        update_connection_settings(code, body.values, body.remove)
+    except EncryptionKeyUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"ok": True}
+
+
+@router.post("/integrations/marketplaces/{code}/probe")
+def probe_marketplace(
+    code: str,
+    actor: AuthActor = Depends(require_permission("integrations.manage")),
+) -> dict[str, Any]:
+    from app.os.connections import probe_marketplace_orders
+
+    if actor.tenant_id != DEFAULT_TENANT_ID:
+        raise HTTPException(status_code=403, detail="기본 작업공간에서 연동을 확인하세요.")
+    if code not in {"coupang", "smartstore"}:
+        raise HTTPException(status_code=404, detail="판매채널을 찾을 수 없습니다.")
+    return probe_marketplace_orders(code)
 
 
 @router.get("/integrations")

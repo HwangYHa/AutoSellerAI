@@ -154,9 +154,10 @@ def test_scheduled_order_sync_enables_strict_marketplace_reads(monkeypatch):
 
     calls = {}
 
-    def fake_collect_platform_orders(*, hours_back, raise_on_error=False):
+    def fake_collect_platform_orders(*, hours_back, raise_on_error=False, channels=None):
         calls["hours_back"] = hours_back
         calls["raise_on_error"] = raise_on_error
+        calls["channels"] = channels
         return {"coupang": {"collected": 0, "new": 0}, "smartstore": {"collected": 0, "new": 0}, "total_new": 0, "errors": []}
 
     monkeypatch.setattr("app.pipeline.collect_platform_orders", fake_collect_platform_orders)
@@ -167,18 +168,17 @@ def test_scheduled_order_sync_enables_strict_marketplace_reads(monkeypatch):
     monkeypatch.setattr("app.os.bridge.migrate_legacy_to_os", lambda: {"ok": True})
 
     fn = task_module._task_callable("order_sync")
-    result = fn({"hours": 24})
+    result = fn({"hours": 24, "channels": ["coupang", "smartstore"]})
 
-    assert calls == {"hours_back": 24, "raise_on_error": True}
+    assert calls == {"hours_back": 24, "raise_on_error": True, "channels": ["coupang", "smartstore"]}
     assert result["orders"]["total_new"] == 0
     assert result["legacy_graph"]["fetch_remote_identities"] is False
 
 
-def test_smartstore_recovery_uses_channel_product_identity_and_stores_only_once(monkeypatch):
+def test_smartstore_list_sync_uses_channel_product_identity_and_stores_only_once(monkeypatch):
     from types import SimpleNamespace
 
     from app.db import init_db
-    from app.pipeline import recover_smartstore_product_order
 
     init_db()
     ensure_data_graph_schema()
@@ -191,7 +191,7 @@ def test_smartstore_recovery_uses_channel_product_identity_and_stores_only_once(
         "channelProductNo": channel_no, "originProductNo": "unknown",
         "quantity": 1, "unitPrice": 13940, "orderedAt": "2026-12-19T11:16:55+09:00",
     }
-    client = SimpleNamespace(get_product_order=lambda _: legacy_order)
+    client = SimpleNamespace(get_orders=lambda **_: [legacy_order])
     monkeypatch.setattr("app.platforms.smartstore.get_smartstore_uploader", lambda: client)
 
     with get_db() as db:
@@ -203,8 +203,8 @@ def test_smartstore_recovery_uses_channel_product_identity_and_stores_only_once(
         db.commit()
         identity_id = identity.id
     try:
-        assert recover_smartstore_product_order(item_no)["new"] == 1
-        assert recover_smartstore_product_order(item_no)["new"] == 0
+        assert collect_platform_orders(channels=["smartstore"])["smartstore"]["new"] == 1
+        assert collect_platform_orders(channels=["smartstore"])["smartstore"]["new"] == 0
         with get_db() as db:
             stored = db.query(PlatformOrder).filter_by(platform="smartstore", platform_item_id=item_no).one()
             assert stored.product_id == product_id
@@ -212,7 +212,16 @@ def test_smartstore_recovery_uses_channel_product_identity_and_stores_only_once(
             assert stored.unit_price == 13940
             assert stored.ordered_at == datetime(2026, 12, 19, 2, 16, 55)
         legacy_order["claimStatus"] = "CANCEL_REQUEST"
-        assert recover_smartstore_product_order(item_no)["requires_review"] == 1
+        assert collect_platform_orders(channels=["smartstore"])["smartstore"]["requires_review"] == 1
+        with get_db() as db:
+            stored = db.query(PlatformOrder).filter_by(platform="smartstore", platform_item_id=item_no).one()
+            assert stored.status == "market_review"
+        legacy_order["claimStatus"] = ""
+        legacy_order["status"] = "DELIVERING"
+        assert collect_platform_orders(channels=["smartstore"])["smartstore"]["new"] == 0
+        with get_db() as db:
+            assert db.query(PlatformOrder).filter_by(platform="smartstore", platform_item_id=item_no).one().status == "shipped"
+
     finally:
         with get_db() as db:
             db.query(PlatformOrder).filter_by(platform="smartstore", platform_item_id=item_no).delete()

@@ -14,7 +14,7 @@ from typing import Any
 import httpx
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
-from app.config import get_settings
+from app.config import Settings, get_settings
 
 logger = logging.getLogger(__name__)
 API = "https://api.commerce.naver.com/external"
@@ -65,8 +65,9 @@ def commerce_secret_valid(value: str) -> bool:
 
 
 class SmartStoreUploader:
-    def __init__(self):
-        s = get_settings()
+    def __init__(self, settings: Settings | None = None):
+        s = settings or get_settings()
+        self._settings = s
         self._client_id = s.naver_client_id.strip()
         self._client_secret = normalize_commerce_secret(s.naver_client_secret)
         self._after_service_phone = (s.naver_after_service_phone or "010-0000-0000").strip()
@@ -100,7 +101,7 @@ class SmartStoreUploader:
             timeout=10,
         )
         if r.status_code not in (200, 201):
-            raise ValueError(f"네이버 Commerce API 인증 실패 HTTP {r.status_code}: {r.text[:300]}")
+            raise ValueError(f"네이버 Commerce API 인증 실패 HTTP {r.status_code}")
         data = r.json()
         self._access_token = data["access_token"]
         self._token_exp = time.time() + data.get("expires_in", 3600)
@@ -710,8 +711,9 @@ _uploader: SmartStoreUploader | None = None
 
 def get_smartstore_uploader() -> SmartStoreUploader:
     global _uploader
-    if _uploader is None:
-        _uploader = SmartStoreUploader()
+    settings = get_settings()
+    if _uploader is None or _uploader._settings is not settings:
+        _uploader = SmartStoreUploader(settings)
     return _uploader
 
 
