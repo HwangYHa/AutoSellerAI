@@ -5,11 +5,12 @@ supplier evidence while operator-reviewed compliance facts are preserved.
 """
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from app.db import get_db
 from app.os.catalog import ingest_supplier_catalog_item
-from app.os.models import OSProduct, OSSupplier, OSSupplierOffer
+from app.os.models import OSAuditEvent, OSProduct, OSSupplier, OSSupplierOffer
 from app.os.quality_models import OSOfferVerification
 from app.os.schema import ensure_os_schema
 from app.os.supplier_mapping_service import _catalog_item_from_candidate
@@ -83,6 +84,49 @@ def _restore_compliance(
         db.commit()
 
 
+def _offer_facts(offer: OSSupplierOffer) -> dict[str, int | None]:
+    return {
+        "supply_price_krw": offer.supply_price_krw,
+        "shipping_fee_krw": offer.shipping_fee_krw,
+        "stock_qty": offer.stock_qty,
+        "moq": offer.moq,
+    }
+
+
+def _record_supplier_changes(
+    *, tenant_id: int, supplier_id: int, product_id: int, source_id: str,
+    previous: dict[str, dict[str, int | None]],
+) -> int:
+    updated = 0
+    with get_db() as db:
+        rows = db.query(OSSupplierOffer).filter(
+            OSSupplierOffer.supplier_id == int(supplier_id),
+            OSSupplierOffer.product_id == int(product_id),
+            OSSupplierOffer.supplier_product_id == str(source_id),
+        ).all()
+        for row in rows:
+            before = previous.get(str(row.supplier_variant_id))
+            if before is None:
+                continue
+            after = _offer_facts(row)
+            if before == after:
+                continue
+            db.add(OSAuditEvent(
+                tenant_id=int(tenant_id), actor="supplier-sync",
+                action="supplier.offer.facts.changed",
+                entity_type="supplier_offer", entity_id=str(row.id),
+                data_json=json.dumps({
+                    "supplier_id": int(supplier_id),
+                    "product_id": int(product_id),
+                    "supplier_product_id": str(source_id),
+                    "before": before, "after": after,
+                }, ensure_ascii=False),
+            ))
+            updated += 1
+        db.commit()
+    return updated
+
+
 def sync_linked_supplier_offers(
     *,
     tenant_id: int = 1,
@@ -128,6 +172,7 @@ def sync_linked_supplier_offers(
         "missing_remote": 0,
         "failed": 0,
         "offers_updated": 0,
+        "facts_changed": 0,
     }
     errors: list[dict[str, str]] = []
 
@@ -144,6 +189,14 @@ def sync_linked_supplier_offers(
                     supplier_id=int(supplier_id),
                     supplier_product_id=str(supplier_product_id),
                 )
+                previous = {
+                    str(row.supplier_variant_id): _offer_facts(row)
+                    for row in db.query(OSSupplierOffer).filter(
+                        OSSupplierOffer.supplier_id == int(supplier_id),
+                        OSSupplierOffer.product_id == int(product_id),
+                        OSSupplierOffer.supplier_product_id == str(supplier_product_id),
+                    ).all()
+                }
 
             normalized = adapter.get_product(str(supplier_product_id))
             if normalized is None:
@@ -163,6 +216,11 @@ def sync_linked_supplier_offers(
                 supplier_id=int(supplier_id),
                 supplier_product_id=str(supplier_product_id),
                 snapshot=compliance,
+            )
+            stats["facts_changed"] += _record_supplier_changes(
+                tenant_id=int(tenant_id), supplier_id=int(supplier_id),
+                product_id=int(product_id), source_id=str(supplier_product_id),
+                previous=previous,
             )
             stats["synced"] += 1
             stats["offers_updated"] += len(result.get("offer_ids") or [])
