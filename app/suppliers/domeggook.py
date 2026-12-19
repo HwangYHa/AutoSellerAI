@@ -28,7 +28,7 @@ from app.config import get_settings
 logger = logging.getLogger(__name__)
 
 BASE = "https://domeggook.com"
-API_BASE = "https://domeggook.com/ssl/api/"
+API_BASE = "https://www.domeggook.com/ssl/api/"
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
 _session_id: str | None = None

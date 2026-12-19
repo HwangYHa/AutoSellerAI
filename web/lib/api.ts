@@ -810,7 +810,7 @@ export type IntegrationBoard = {
   }>;
   suppliers: Array<{
     id: number | null;
-    supplier_id: number;
+    supplier_id: number | null;
     code: string;
     name: string;
     account_key: string;

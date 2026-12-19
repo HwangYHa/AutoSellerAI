@@ -240,20 +240,26 @@ def _task_callable(task_type: str) -> Callable[[dict[str, Any]], Any]:
 
     if task_type == "order_sync":
         def sync_orders(payload: dict[str, Any]) -> Any:
-            from app.pipeline import collect_platform_orders
+            from app.pipeline import MarketplaceOrderCollectionError, collect_platform_orders
             from app.os.bridge import migrate_legacy_to_os
             from app.os.order_mapping import reconcile_order_item_mappings
             from app.services.data_graph import reconcile_data_graph
 
             tenant_id = int(payload.get("tenant_id") or 1)
             hours = max(1, int(payload.get("hours", 24)))
-            result = collect_platform_orders(hours_back=hours, raise_on_error=True)
+            collection_error = None
+            try:
+                result = collect_platform_orders(hours_back=hours, raise_on_error=True)
+            except MarketplaceOrderCollectionError as exc:
+                collection_error = exc
             graph = reconcile_data_graph(fetch_remote_identities=False)
             bridge = migrate_legacy_to_os()
             mapping = reconcile_order_item_mappings(
                 tenant_id=tenant_id,
                 limit=max(1, int(payload.get("mapping_limit", 1000))),
             )
+            if collection_error is not None:
+                raise collection_error
             return {
                 "orders": result,
                 # Catalog sync owns expensive remote identity refresh. Order sync

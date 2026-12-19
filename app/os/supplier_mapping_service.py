@@ -20,10 +20,10 @@ from app.os.models import OSProduct
 from app.os.quality_models import OSOfferVerification
 from app.os.schema import ensure_os_schema
 from app.suppliers.base import NormalizedProduct
-from app.suppliers.registry import get_adapter
+from app.suppliers.registry import get_adapter, supplier_codes
 
 
-_ALLOWED_SUPPLIERS = {"onchannel", "ownerclan"}
+_ALLOWED_SUPPLIERS = frozenset(supplier_codes())
 
 
 def _clean_text(value: str) -> str:
@@ -111,18 +111,44 @@ def _candidate_evidence(product: NormalizedProduct) -> dict[str, Any]:
         # Current OwnerClan item query exposes attributes but no stable option key.
         variant_identity_verified = not bool(product.options)
 
-    elif supplier == "onchannel":
-        # Current scraper can prove a logged-in supply price, but stock/shipping/MOQ
-        # compatibility defaults must not be treated as supplier facts.
-        raw_price = float(product.supply_price or 0)
-        price_known = raw_price > 0
-        stock_value = None
-        stock_known = False
-        shipping_value = None
-        shipping_known = False
-        moq_value = None
-        moq_known = False
-        variant_identity_verified = not bool(product.options)
+    elif supplier == "onchannel" and "prd_code" in raw:
+        options = raw.get("options") or []
+        status = _int_if_present(raw, "prd_state")
+        if status in {2, 3, 4, 5}:
+            stock_value = 0
+        elif options and all(_int_if_present(option, "option_sec") in {1, 2, 3} for option in options):
+            active = [option for option in options if _int_if_present(option, "option_sec") == 1]
+            if all(_int_if_present(option, "amount") is not None for option in active):
+                stock_value = sum(max(0, _int_if_present(option, "amount")) for option in active)
+        stock_known = stock_value is not None
+        shipping_value = _int_if_present(raw.get("extends_info") or {}, "send_price")
+        shipping_known = shipping_value is not None
+
+    elif supplier == "domesin":
+        status = _int_if_present(raw, "status")
+        if status in {1, 2, 3}:
+            stock_value = 0
+        elif _int_if_present(raw, "i_hold_free") != 1:
+            stock_value = _int_if_present(raw, "i_hold")
+        stock_known = stock_value is not None and stock_value >= 0
+        delivery_type = _int_if_present(raw, "delivery_type")
+        shipping_value = 0 if delivery_type == 1 else (
+            _int_if_present(raw, "delivery_amount") if delivery_type == 0 else None
+        )
+        shipping_known = shipping_value is not None
+
+    elif supplier in {"domeggook", "domemai"}:
+        market = "dome" if supplier == "domeggook" else "supply"
+        qty = raw.get("qty") or {}
+        deli = raw.get("deli") or {}
+        stock_value = _int_if_present(qty, "inventory")
+        stock_known = stock_value is not None and stock_value >= 0
+        moq_value = _int_if_present(qty, f"{market}Moq")
+        moq_known = moq_value is not None and moq_value > 0
+        shipping_value = _int_if_present(deli.get(market) or {}, "fee")
+        shipping_known = shipping_value is not None
+        # The shared detail response may expose options separately.
+        variant_identity_verified = False
 
     return {
         "price_known": price_known,
@@ -176,7 +202,7 @@ def search_supplier_candidates(
     target = _product(tenant_id, product_id)
     token = str(keyword or "").strip() or str(target.name or "").strip()
     selected_supplier = str(supplier_code or "").strip().lower()
-    suppliers = [selected_supplier] if selected_supplier else ["onchannel", "ownerclan"]
+    suppliers = [selected_supplier] if selected_supplier else list(supplier_codes())
 
     results: list[dict[str, Any]] = []
     sources: list[dict[str, Any]] = []
@@ -244,7 +270,7 @@ def _catalog_item_from_candidate(product: NormalizedProduct) -> SupplierCatalogI
     # If the supplier product has option groups but no stable supplier-variant
     # identifier in the current adapter, create an explicit unverified variant.
     # This intentionally keeps variant_identity_verified=False.
-    if product.options:
+    if not evidence["variant_identity_verified"]:
         variants = (
             SupplierCatalogVariant(
                 supplier_variant_id="",

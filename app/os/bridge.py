@@ -10,6 +10,8 @@ import json
 from datetime import datetime
 from typing import Any
 
+from sqlalchemy import text
+
 from app.db import (
     Listing,
     Order,
@@ -62,6 +64,7 @@ def _supplier(db, code: str) -> OSSupplier:
         "domeggook": "도매꾹",
         "domemai": "도매매",
         "onchannel": "온채널",
+        "domesin": "도매의신",
         "coupang_import": "쿠팡 가져오기",
         "smartstore_import": "스마트스토어 가져오기",
     }
@@ -591,6 +594,10 @@ def migrate_legacy_to_os() -> dict[str, Any]:
     """Reconcile all currently supported legacy operational data into v3."""
     ensure_os_schema()
     with get_db() as db:
+        if db.get_bind().dialect.name == "postgresql":
+            db.execute(text("SELECT pg_advisory_xact_lock(713402111)"))
+        elif db.get_bind().dialect.name == "sqlite":
+            db.execute(text("BEGIN IMMEDIATE"))
         product_map, variant_map = _product_maps(db)
         offers = _sync_offers(db, product_map, variant_map)
         listings, _ = _sync_listings(db, product_map, variant_map)

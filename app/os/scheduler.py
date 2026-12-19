@@ -32,7 +32,6 @@ DEFAULT_JOBS = {
         "default_minutes": 360,
         "payload": {
             "tenant_id": 1,
-            "supplier_codes": ["onchannel", "ownerclan"],
             "limit": 100,
             "create_failover_proposals": True,
         },

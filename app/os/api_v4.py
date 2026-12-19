@@ -1,7 +1,7 @@
 """Stable tenant-aware HTTP contract for AutoSellerAI Commerce OS v4."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Generic, TypeVar
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from app.db import get_db
 from app.integrations.marketplaces import list_marketplace_adapters
 from app.observability import observability_status
+from app.suppliers.registry import supplier_codes
 from app.os.ai_agent import query_operations_conversation
 from app.os.ad_attribution import ad_cost_fact_status, ingest_ad_cost_facts, reconcile_ad_cost_facts
 from app.os.ai_conversation import conversation_view
@@ -46,7 +47,8 @@ from app.os.control_center_read_model import (
 )
 from app.os.commands import COMMAND_ROUTES, stage_command
 from app.os.commerce_ops import set_shipment_hold
-from app.os.models import OSApprovalRequest, OSSettlementLine
+from app.os.models import OSApprovalRequest, OSSalesOrder, OSSalesOrderItem, OSSettlementLine
+from app.os.saas_models import DEFAULT_TENANT_ID
 from app.os.operations import request_order_fulfillment
 from app.os.inventory_ops_service import create_inventory_stock_proposals, update_inventory_policies
 from app.os.product_bulk import create_bulk_price_proposals, create_listing_price_proposals
@@ -120,6 +122,10 @@ class SafeTaskRequest(BaseModel):
     dedupe_key: str = ""
 
 
+class SmartStoreOrderRecoveryRequest(BaseModel):
+    product_order_id: str = Field(pattern=r"^[0-9]{1,20}$")
+
+
 class OrderMappingReconcileRequest(BaseModel):
     limit: int = Field(default=1000, ge=1, le=5000)
 
@@ -187,7 +193,7 @@ class SupplierFailoverRequest(BaseModel):
 
 
 class SupplierSyncRequest(BaseModel):
-    supplier_codes: list[str] = Field(default_factory=lambda: ["onchannel", "ownerclan"])
+    supplier_codes: list[str] = Field(default_factory=lambda: list(supplier_codes()))
     limit: int = Field(default=100, ge=1, le=500)
     create_failover_proposals: bool = True
 
@@ -886,6 +892,57 @@ def get_orders(
     return CollectionResponse(items=rows, count=len(rows), limit=limit, offset=offset).model_dump()
 
 
+@router.post("/orders/collect")
+def queue_order_collection(
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    if tid != DEFAULT_TENANT_ID:
+        raise HTTPException(status_code=403, detail="로컬 판매채널 계정의 기본 작업공간에서 주문을 수집하세요.")
+    minute = int(datetime.now(timezone.utc).timestamp()) // 60
+    return enqueue_task(
+        "order_sync", {"tenant_id": tid, "hours": 24},
+        dedupe_key=f"order_sync:manual:{tid}:{minute}",
+    )
+
+
+@router.post("/orders/smartstore/recover")
+def recover_smartstore_order(
+    body: SmartStoreOrderRecoveryRequest,
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    from app.os.bridge import migrate_legacy_to_os
+    from app.pipeline import recover_smartstore_product_order
+
+    if tid != DEFAULT_TENANT_ID:
+        raise HTTPException(status_code=403, detail="로컬 스마트스토어 계정의 기본 작업공간에서 주문을 가져오세요.")
+
+    try:
+        result = recover_smartstore_product_order(body.product_order_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="스마트스토어 주문을 가져오지 못했습니다. Commerce API 인증과 주문 권한을 확인하세요.") from exc
+
+    if result["requires_review"]:
+        raise HTTPException(status_code=409, detail="주문은 조회됐습니다. 결제 상태, 취소·반품 또는 잔여 수량을 스마트스토어에서 확인하세요.")
+
+    migrate_legacy_to_os()
+    reconcile_order_item_mappings(tenant_id=tid, limit=1000)
+    with get_db() as db:
+        imported_id = (
+            db.query(OSSalesOrder.id)
+            .join(OSSalesOrderItem, OSSalesOrderItem.order_id == OSSalesOrder.id)
+            .filter_by(external_item_id=body.product_order_id)
+            .filter(OSSalesOrder.tenant_id == tid, OSSalesOrder.platform == "smartstore")
+            .scalar()
+        )
+    if imported_id is None:
+        raise HTTPException(status_code=503, detail="주문 수집 후 주문 원장을 확인할 수 없습니다. 잠시 뒤 다시 가져오세요.")
+    return {"order_id": imported_id, "new": bool(result["new"])}
+
+
 @router.post("/orders/bulk/shipment-hold")
 def bulk_order_shipment_hold(
     body: BulkShipmentHoldRequest,
@@ -1288,6 +1345,19 @@ def shadow_evaluate(
     )
 
 
+@router.post("/suppliers/{code}/probe")
+def probe_supplier_connection(
+    code: str,
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    from app.os.connections import probe_supplier_api
+
+    try:
+        return probe_supplier_api(code)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @router.post("/suppliers/sync-linked")
 def sync_linked_suppliers(
     body: SupplierSyncRequest,
@@ -1298,10 +1368,11 @@ def sync_linked_suppliers(
     codes = sorted({
         str(code or "").strip().lower()
         for code in body.supplier_codes
-        if str(code or "").strip().lower() in {"onchannel", "ownerclan"}
+        if str(code or "").strip().lower() in supplier_codes()
     })
     if not codes:
         raise HTTPException(status_code=422, detail="동기화할 지원 공급처가 없습니다.")
+    minute = int(datetime.now(timezone.utc).timestamp()) // 60
     return enqueue_task(
         "supplier_offer_sync",
         {
@@ -1311,7 +1382,7 @@ def sync_linked_suppliers(
             "create_failover_proposals": body.create_failover_proposals,
         },
         queue_name="auto",
-        dedupe_key=f"supplier_offer_sync:{tid}:{','.join(codes)}",
+        dedupe_key=f"supplier_offer_sync:{tid}:{','.join(codes)}:{body.limit}:{body.create_failover_proposals}:{minute}",
     )
 
 

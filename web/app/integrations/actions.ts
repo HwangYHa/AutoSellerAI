@@ -1,0 +1,34 @@
+"use server";
+
+import { redirect } from "next/navigation";
+import { commerceWrite } from "@/lib/api";
+
+export async function checkSupplierApi(formData: FormData) {
+  const code = String(formData.get("supplier") ?? "");
+  const params = new URLSearchParams();
+  try {
+    const result = await commerceWrite<{ ok: boolean; message: string }>(
+      "/suppliers/" + encodeURIComponent(code) + "/probe",
+      {},
+    );
+    params.set(result.ok ? "notice" : "error", result.message);
+  } catch (error) {
+    params.set("error", error instanceof Error ? error.message.slice(0, 300) : "API 확인에 실패했습니다.");
+  }
+  redirect("/integrations?" + params.toString());
+}
+
+export async function syncLinkedSuppliers() {
+  const params = new URLSearchParams();
+  try {
+    const result = await commerceWrite<{ ok: boolean; error?: string }>("/suppliers/sync-linked", {
+      limit: 500,
+      create_failover_proposals: false,
+    });
+    if (!result.ok) throw new Error(result.error || "상품 정보 갱신을 예약하지 못했습니다.");
+    params.set("notice", "공급처 상품 정보 갱신을 예약했습니다. 작업 화면에서 처리 결과를 확인할 수 있습니다.");
+  } catch (error) {
+    params.set("error", error instanceof Error ? error.message.slice(0, 300) : "정보 갱신을 예약하지 못했습니다.");
+  }
+  redirect("/integrations?" + params.toString());
+}
