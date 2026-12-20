@@ -101,7 +101,18 @@ export function TopWorkbenchBar(){
         <button aria-label="검색" type="submit"><OperatorIcon name="search" size={17}/></button>
       </form>
       <div className="quickActionBar quickPopover">
-        <Link href="/sourcing" className="quickButton quickRegister"><OperatorIcon name="plus" size={15}/> 퀵등록</Link>
+        <details className="quickPopover operatorRegisterPopover">
+          <summary className="quickButton quickRegister"><OperatorIcon name="plus" size={15}/> 퀵등록</summary>
+          <div className="quickPopoverPanel operatorRegisterPanel">
+            <strong>빠른 상품 등록</strong>
+            <p>공급처 상품을 조회하고 기존 통합 상품 원장에 연결한 후 채널 등록을 준비합니다.</p>
+            <Link href="/sourcing">① 공급처 상품 소싱</Link>
+            <Link href="/products">② 통합 상품 관리</Link>
+            <Link href="/sku-matching">③ SKU·옵션 매칭</Link>
+            <Link href="/settings/integrations">④ 쇼핑몰 API 계정 관리</Link>
+            <small>판매채널 실제 등록은 기존 승인 절차를 따릅니다.</small>
+          </div>
+        </details>
         <Link href="/quick-collect" className="quickButton quickCollect"><OperatorIcon name="sync" size={15}/> 퀵수집</Link>
         <button type="button" className="quickSettings" onClick={()=>setShowQuick(!showQuick)}
           aria-expanded={showQuick} aria-controls="operator-quick-links" title="업무 바로가기" aria-label="업무 바로가기">
