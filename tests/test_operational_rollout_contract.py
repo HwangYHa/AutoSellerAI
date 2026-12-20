@@ -85,6 +85,6 @@ def test_secret_safe_scanner_cli_does_not_echo_secrets():
     payload = '{"services":{"web":{"ports":[],"environment":{"KEY":"PRIVATE_TEST_TOKEN"}}}}'
     out = io.StringIO()
     err = io.StringIO()
-    with patch("sys.stdin", io.StringIO(payload)), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+    with patch("sys.argv", ["check_compose_legacy_ports.py"]), patch("sys.stdin", io.StringIO(payload)), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         assert main() == 0
     assert "PRIVATE_TEST_TOKEN" not in out.getvalue() + err.getvalue()
