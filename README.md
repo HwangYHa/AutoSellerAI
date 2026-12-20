@@ -97,7 +97,7 @@ Redis :6379 (Docker internal)
 
 Docker Compose 서비스:
 
-- `autoseller`: Streamlit Seller OS
+- `web-console`: MercantOS Next.js (127.0.0.1:3000)
 - `seller-api`: Seller OS FastAPI control plane
 - `seller-worker`: `sync`, `automation` 작업
 - `seller-dangerous-worker`: 승인된 외부 mutation 전용
@@ -198,7 +198,7 @@ GitHub Actions는 다음을 검증합니다.
 - Seller OS Alembic migration smoke test
 - 수익 피드백 closed-loop test
 - Docker Compose build/start
-- Streamlit health
+- Next.js web-console health
 - Seller OS API health
 - Threads API health
 - Redis

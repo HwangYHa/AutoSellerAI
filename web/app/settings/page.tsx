@@ -77,7 +77,7 @@ export default async function SettingsPage() {
       ]} />
 
       <SettingSection title="시스템 설정" rows={[
-        { label: "API 연동", value: `${integrations.metrics.marketplaces_configured}개 판매채널 연결`, note: "판매채널·공급처·AI 서비스의 연동 정보를 입력하고 저장합니다.", href: "/integrations#api-settings" },
+        { label: "API 연동", value: `${integrations.metrics.marketplaces_configured}개 판매채널 연결`, note: "판매채널·공급처·AI 서비스의 연동 정보를 입력하고 저장합니다.", href: "/settings/integrations#api-settings" },
         { label: "작업 완료 알림", value: "운영 관제", note: "백그라운드 작업·아웃박스·상태전이는 운영 화면에서 추적합니다.", href: "/operations" },
         { label: "사용자·권한", value: koRole(me.role), note: "현재 세션/역할/사용자 상태를 관리합니다.", href: "/account" },
         { label: "사용자 매뉴얼", value: "운영 가이드", note: "공급처 매칭·주문 수집·모바일 접속까지 단계별 안내합니다.", href: "/help" },

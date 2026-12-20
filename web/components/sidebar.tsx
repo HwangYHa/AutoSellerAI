@@ -69,7 +69,8 @@ const groups: NavGroup[] = [
     icon: "⚙",
     label: "설정",
     items: [
-      { label: "연동", href: "/integrations" },
+      { label: "API 연결 설정", href: "/settings/integrations" },
+      { label: "연동 현황", href: "/integrations" },
       { label: "환경설정", href: "/settings" },
       { label: "계정·권한", href: "/account" },
       { label: "출시 준비", href: "/release" },

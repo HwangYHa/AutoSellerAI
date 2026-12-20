@@ -15,7 +15,7 @@ export async function checkSupplierApi(formData: FormData) {
   } catch (error) {
     params.set("error", error instanceof Error ? error.message.slice(0, 300) : "API 확인에 실패했습니다.");
   }
-  redirect("/integrations?" + params.toString());
+  redirect("/settings/integrations?" + params.toString());
 }
 
 export async function syncLinkedSuppliers() {
@@ -30,7 +30,7 @@ export async function syncLinkedSuppliers() {
   } catch (error) {
     params.set("error", error instanceof Error ? error.message.slice(0, 300) : "정보 갱신을 예약하지 못했습니다.");
   }
-  redirect("/integrations?" + params.toString());
+  redirect("/settings/integrations?" + params.toString());
 }
 
 export async function saveIntegrationSettings(formData: FormData) {
@@ -47,7 +47,7 @@ export async function saveIntegrationSettings(formData: FormData) {
   } catch (error) {
     params.set("error", error instanceof Error ? error.message.slice(0, 300) : "연동 설정을 저장하지 못했습니다.");
   }
-  redirect("/integrations?" + params.toString() + "#api-settings");
+  redirect("/settings/integrations?" + params.toString() + "#api-settings");
 }
 
 export async function checkMarketplaceApi(formData: FormData) {
@@ -62,5 +62,5 @@ export async function checkMarketplaceApi(formData: FormData) {
   } catch (error) {
     params.set("error", error instanceof Error ? error.message.slice(0, 300) : "주문 API를 확인하지 못했습니다.");
   }
-  redirect("/integrations?" + params.toString() + "#api-settings");
+  redirect("/settings/integrations?" + params.toString() + "#api-settings");
 }

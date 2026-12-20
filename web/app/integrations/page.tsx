@@ -22,16 +22,24 @@ export default async function IntegrationsPage({
     commerceGet<IntegrationBoard>("/integrations"),
     commerceGet<AuthMe>("/auth/me"),
   ]);
-  const settings = me.tenant_id === 1 && ["admin", "owner"].includes(me.role)
-    ? await commerceGet<IntegrationSettings>("/integrations/settings") : null;
+  let settings: IntegrationSettings | null = null;
+  let settingsError = "";
+  if (me.tenant_id === 1 && ["admin", "owner"].includes(me.role)) {
+    try {
+      settings = await commerceGet<IntegrationSettings>("/integrations/settings");
+    } catch {
+      settingsError = "연동 설정 API 조회 실패. 관리자 권한 및 Seller API 버전을 확인하세요.";
+    }
+  }
   return (
     <PageShell
       eyebrow="연동 허브"
-      title="연동"
+      title="API 연결 설정"
       description="판매채널과 공급처 계정을 표준 어댑터로 연결하고, 자격증명 원문을 노출하지 않은 채 연동 상태를 관리합니다."
     >
       {notice ? <div className="noticeBanner">{notice}</div> : null}
       {error ? <div role="alert" className="errorBanner">{error}</div> : null}
+      {settingsError ? <div role="alert" className="errorBanner">{settingsError}</div> : null}
       <section className="integrationToolbar panel">
         <div>
           <strong>쇼핑몰 계정 관리</strong>
@@ -39,6 +47,7 @@ export default async function IntegrationsPage({
         </div>
         <div className="rowActionLinks">
           <Link href="/settings">환경설정</Link>
+          <Link href="/help">사용 가이드</Link>
           <Link href="/onboarding">연동 가이드</Link>
           <Link href="/flow">전체 수집</Link>
         </div>

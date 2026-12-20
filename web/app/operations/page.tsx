@@ -1,18 +1,72 @@
 import Link from "next/link";
 import { PageShell } from "@/components/page-shell";
-import { commerceGet, type Collection, type JobRow, type ObservabilityStatus, type OperationsBriefing, type OutboxRow, type RuntimeHealth, type TransitionRow } from "@/lib/api";
+import { commerceGet, type AuthMe, type Collection, type JobRow, type ObservabilityStatus, type OperationsBriefing, type OutboxRow, type RuntimeHealth, type TransitionRow } from "@/lib/api";
 import { koQueue, koStatus, koTask } from "@/lib/ko-labels";
-import { recoverSafeTasks, retryDeadOutbox } from "./actions";
+import { recoverSafeTasks, retryDeadOutbox, pruneMissingFailedRegistry } from "./actions";
 
-export default async function OperationsPage() {
-  const [jobs, outbox, transitions, runtime, observability, briefing] = await Promise.all([
+type JournalDiagnostics = {
+  stale_queued: number; stale_running: number; failed_24h: number;
+  by_type: Array<{ task_type: string; count: number }>;
+  recent: Array<{ id: number; task_type: string; queue: string; status: string;
+    category: string; created_at: string | null }>;
+};
+
+function fallback<T>(result: PromiseSettledResult<T>, defaultValue: T): T {
+  if (result.status === "fulfilled") return result.value;
+  const err = result.reason as { digest?: string } | null;
+  // Auth/role redirects from Next.js must propagate, not be swallowed.
+  if (err?.digest?.startsWith("NEXT_REDIRECT")) throw result.reason;
+  return defaultValue;
+}
+
+export default async function OperationsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ notice?: string; error?: string }>;
+}) {
+  // Require a valid session independently of optional monitoring APIs.
+  await commerceGet<AuthMe>("/auth/me");
+  const params = await searchParams;
+  const settled = await Promise.allSettled([
     commerceGet<Collection<JobRow>>("/jobs?limit=80"),
     commerceGet<Collection<OutboxRow>>("/outbox?limit=80"),
     commerceGet<Collection<TransitionRow>>("/state-transitions?limit=80"),
     commerceGet<RuntimeHealth>("/operations/runtime"),
     commerceGet<ObservabilityStatus>("/operations/observability"),
     commerceGet<OperationsBriefing>("/operations/briefing"),
-  ]);
+    commerceGet<JournalDiagnostics>("/operations/tasks/diagnostics"),
+  ] as const);
+  const [j, o, t, r, v, b, d] = settled;
+  const names = ["작업", "아웃박스", "상태 이력", "런타임", "모니터링", "이상징후", "작업 진단"];
+  const failedSections = settled
+    .map((value, index) => value.status === "rejected" ? names[index] : "")
+    .filter(Boolean);
+  const jobs = fallback(j, { items: [], count: 0, limit: 80, offset: 0 });
+  const outbox = fallback(o, { items: [], count: 0, limit: 80, offset: 0 });
+  const transitions = fallback(t, { items: [], count: 0, limit: 80, offset: 0 });
+  const runtime = fallback(r, {
+    ok: false, ready: false, status: "unavailable", checked_at: "",
+    database: { status: "확인 불가" }, redis: { status: "확인 불가" },
+    rq: { status: "unavailable", worker_count: 0, worker_names: [], queues: {} },
+    tasks: { status: "unavailable", active: 0, stale_queued: 0, stale_running: 0,
+      failed_24h: 0, orphaned_24h: 0, reason: "런타임 API 응답 없음", requires_operator_attention: true },
+    configuration: { status: "unavailable", checks: {},
+      missing_or_invalid: [], critical_missing: [] },
+  } satisfies RuntimeHealth);
+  const observability = fallback(v, {
+    service_name: "확인 불가", sentry_enabled: false,
+    sentry_traces_sample_rate: 0, otel_enabled: false,
+    otel_requested: false, otel_endpoint_configured: false,
+    request_id_enabled: false, send_default_pii: false,
+  } satisfies ObservabilityStatus);
+  const briefing = fallback(b, {
+    ok: false, tenant_id: 1, generated_at: "", status: "attention",
+    critical_count: 0, warning_count: 0, attention_category_count: 0,
+    cards: [], attention: [], blocked_actions: [], guardrail_policy: {},
+  } satisfies OperationsBriefing);
+  const diagnostic = fallback(d, null as JournalDiagnostics | null);
+  const unavailable = (index: number, value: number) =>
+    settled[index].status === "rejected" ? "확인 불가" : String(value);
 
   const failedJobs = jobs.items.filter((x) => ["failed", "orphaned"].includes(x.status)).length;
   const pendingCommands = outbox.items.filter((x) => ["pending", "retry", "processing"].includes(x.status)).length;
@@ -24,13 +78,19 @@ export default async function OperationsPage() {
       title="운영"
       description="큐·아웃박스·워커·상태 전이를 하나의 운영 관제 화면에서 추적합니다."
     >
+      {params.notice ? <div className="noticeBanner">{params.notice}</div> : null}
+      {params.error ? <div role="alert" className="errorBanner">{params.error}</div> : null}
+      {failedSections.length ? <div role="alert" className="errorBanner">
+        일부 운영 API 응답이 실패했습니다: {failedSections.join(" · ")}.
+        다른 섹션은 계속 사용할 수 있습니다. API 로그를 확인하세요.
+      </div> : null}
       <section className="panel runtimePanel">
         <div className="runtimeStatus">
           <div>
             <span className="eyebrow">런타임 준비 상태</span>
             <h2>
               <span className={runtime.ready ? "statePill" : "riskPill"}>
-                {runtime.ready ? "준비됨" : "준비 안 됨"}
+                {r.status === "rejected" ? "확인 불가" : runtime.ready ? "준비됨" : "준비 안 됨"}
               </span>
               <span>{koStatus(runtime.status)}</span>
             </h2>
@@ -55,6 +115,40 @@ export default async function OperationsPage() {
         ) : null}
       </section>
 
+      <section className="panel journalPanel" style={{ marginTop: 18 }}>
+        <div className="panelHead">
+          <div><span className="eyebrow">작업 기록 · 안전 복구</span><h2>Stale / 실패 작업 진단</h2></div>
+          <Link href="/help">운영 가이드</Link>
+        </div>
+        <p className="muted">실패 기록을 삭제하지 않습니다. 안전 복구는 RQ의 실제 상태를 대조하며, 실발주·상품등록 같은 위험 작업은 재실행하지 않습니다.</p>
+        <div className="metricGrid">
+          <article className="metricCard"><span>장시간 대기</span><strong>{diagnostic ? diagnostic.stale_queued : "확인 불가"}</strong></article>
+          <article className="metricCard"><span>장시간 실행</span><strong>{diagnostic ? diagnostic.stale_running : "확인 불가"}</strong></article>
+          <article className="metricCard"><span>최근 24시간 실패</span><strong>{diagnostic ? diagnostic.failed_24h : "확인 불가"}</strong></article>
+        </div>
+        <div className="journalActions">
+          <form action={recoverSafeTasks}><button className="ghostButton" type="submit">안전 작업 상태 대조·복구</button></form>
+          <form action={pruneMissingFailedRegistry}><button className="ghostButton" type="submit">깨진 실패 큐 참조 정리</button></form>
+        </div>
+        {diagnostic?.by_type.length ? (
+          <div className="tableWrap"><table>
+            <thead><tr><th>작업 유형</th><th>24시간 실패 수</th></tr></thead>
+            <tbody>{diagnostic.by_type.map((row) => (
+              <tr key={row.task_type}><td>{koTask(row.task_type)} <small className="cellSub mono">{row.task_type}</small></td><td>{row.count}</td></tr>
+            ))}</tbody>
+          </table></div>
+        ) : <p className="muted">{diagnostic ? "집계된 최근 실패 작업이 없습니다." : "진단 정보를 불러오지 못했습니다."}</p>}
+        {diagnostic?.recent.length ? (
+          <details className="journalDetails"><summary>최근 오류 분류 ({diagnostic.recent.length}건)</summary>
+            <div className="tableWrap"><table>
+              <thead><tr><th>ID</th><th>작업</th><th>상태</th><th>오류 분류</th><th>시각(UTC)</th></tr></thead>
+              <tbody>{diagnostic.recent.map((item) => (
+                <tr key={item.id}><td>#{item.id}</td><td>{koTask(item.task_type)}</td><td>{koStatus(item.status)}</td><td>{item.category}</td><td>{item.created_at || "—"}</td></tr>
+              ))}</tbody>
+            </table></div>
+          </details>
+        ) : null}
+      </section>
       <section className="panel" style={{marginTop: 18}}>
         <div className="panelHead">
           <div>
@@ -108,11 +202,11 @@ export default async function OperationsPage() {
       </section>
 
       <section className="metricGrid">
-        <article className="metricCard"><span>최근 작업</span><strong>{jobs.count}</strong><small>최근 실행 작업</small></article>
-        <article className="metricCard"><span>실패 작업</span><strong>{failedJobs}</strong><small>실패 / 고아 작업</small></article>
-        <article className="metricCard"><span>처리 중 명령</span><strong>{pendingCommands}</strong><small>대기 / 재시도 / 처리 중</small></article>
-        <article className="metricCard"><span>데드 레터</span><strong>{deadCommands}</strong><small>수동 확인 필요</small></article>
-        <article className="metricCard"><span>상태전이</span><strong>{transitions.count}</strong><small>최근 감사 이력</small></article>
+        <article className="metricCard"><span>최근 작업</span><strong>{unavailable(0, jobs.count)}</strong><small>최근 실행 작업</small></article>
+        <article className="metricCard"><span>실패 작업</span><strong>{unavailable(0, failedJobs)}</strong><small>실패 / 고아 작업</small></article>
+        <article className="metricCard"><span>처리 중 명령</span><strong>{unavailable(1, pendingCommands)}</strong><small>대기 / 재시도 / 처리 중</small></article>
+        <article className="metricCard"><span>데드 레터</span><strong>{unavailable(1, deadCommands)}</strong><small>수동 확인 필요</small></article>
+        <article className="metricCard"><span>상태전이</span><strong>{unavailable(2, transitions.count)}</strong><small>최근 감사 이력</small></article>
       </section>
 
       <section className="twoCol">
