@@ -100,7 +100,7 @@ export function TopWorkbenchBar(){
         <input value={keyword} onChange={event=>setKeyword(event.target.value)} placeholder="상품명·SKU·주문번호 통합 검색" aria-label="검색어"/>
         <button aria-label="검색" type="submit"><OperatorIcon name="search" size={17}/></button>
       </form>
-      <div className="quickActionBar">
+      <div className="quickActionBar quickPopover">
         <Link href="/sourcing" className="quickButton quickRegister"><OperatorIcon name="plus" size={15}/> 퀵등록</Link>
         <Link href="/quick-collect" className="quickButton quickCollect"><OperatorIcon name="sync" size={15}/> 퀵수집</Link>
         <button type="button" className="quickSettings" onClick={()=>setShowQuick(!showQuick)}

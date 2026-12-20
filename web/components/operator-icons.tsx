@@ -1,4 +1,4 @@
-import type { SVGProps } from "react";
+import type { SVGProps, ReactNode } from "react";
 
 export type OperatorIconName =
   | "home" | "orders" | "question" | "inventory" | "products" | "chart"
@@ -6,7 +6,7 @@ export type OperatorIconName =
   | "help" | "bell" | "calendar" | "plus" | "sync" | "user"
   | "menu" | "close" | "arrow" | "check" | "link";
 
-const paths: Record<OperatorIconName, React.ReactNode> = {
+const paths: Record<OperatorIconName, ReactNode> = {
   home: <><path d="m3 10 9-7 9 7v10H3z" /><path d="M9 20v-7h6v7" /></>,
   orders: <><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 8h8M8 12h8M8 16h5" /></>,
   question: <><path d="M6 8h12M6 12h8"/><path d="M4 4h16v14H9l-5 3z"/></>,
