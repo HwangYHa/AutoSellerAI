@@ -40,6 +40,7 @@ const groups: NavGroup[] = [
     items: [
       { label: "상품 소싱", href: "/sourcing" },
       { label: "통합 상품", href: "/products" },
+      { label: "SKU 매칭", href: "/sku-matching" },
       { label: "상품 매핑", href: "/products/mapping" },
       { label: "SEO 최적화", href: "/seo" },
       { label: "가격 관리", href: "/pricing" },
@@ -59,6 +60,8 @@ const groups: NavGroup[] = [
     icon: "⚡",
     label: "작업",
     items: [
+      { label: "퀵수집", href: "/quick-collect" },
+      { label: "통합 작업관리", href: "/operations" },
       { label: "승인 작업함", href: "/approvals" },
       { label: "워크플로우", href: "/automation" },
       { label: "AI 운영 Agent", href: "/ai" },

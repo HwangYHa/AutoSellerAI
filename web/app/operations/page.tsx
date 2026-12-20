@@ -22,11 +22,12 @@ function fallback<T>(result: PromiseSettledResult<T>, defaultValue: T): T {
 export default async function OperationsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ notice?: string; error?: string }>;
+  searchParams: Promise<{ notice?: string; error?: string; view?: string }>;
 }) {
   // Require a valid session independently of optional monitoring APIs.
   await commerceGet<AuthMe>("/auth/me");
   const params = await searchParams;
+  const view = ["all", "failed", "active", "completed"].includes(params.view || "") ? params.view : "all";
   const settled = await Promise.allSettled([
     commerceGet<Collection<JobRow>>("/jobs?limit=80"),
     commerceGet<Collection<OutboxRow>>("/outbox?limit=80"),
@@ -209,6 +210,17 @@ export default async function OperationsPage({
         <article className="metricCard"><span>상태전이</span><strong>{unavailable(2, transitions.count)}</strong><small>최근 감사 이력</small></article>
       </section>
 
+      <section className="panel playautoConsole">
+        <div className="panelHead"><h2>통합 작업관리</h2><Link href="/quick-collect" className="ghostButton">퀵수집 시작</Link></div>
+        <nav className="statusTabs" aria-label="최근 작업 상태 필터">
+          {([
+            ["all", "전체"], ["failed", "실패·고아"], ["active", "진행·대기"], ["completed", "완료"],
+          ] as const).map(([code, name]) =>
+            <Link className={view === code ? "statusTab statusTabActive" : "statusTab"}
+              href={`/operations?view=${code}`} key={code}>{name}</Link>)}
+        </nav>
+        <p className="muted">조회 범위는 최근 80개 작업입니다. 오래된 실패는 위 작업 저널에서 분류별로 확인하세요.</p>
+      </section>
       <section className="twoCol">
         <article className="panel tablePanel">
           <div className="panelHead"><h2>아웃박스 명령 목록</h2><span className="muted">DB → 디스패처 → RQ</span></div>
@@ -244,7 +256,7 @@ export default async function OperationsPage({
             <table>
               <thead><tr><th>작업</th><th>큐</th><th>상태</th><th>진행률</th><th>오류</th></tr></thead>
               <tbody>
-                {jobs.items.map((row) => (
+                {jobs.items.filter((row) => view === "all" || (view === "failed" && ["failed","orphaned"].includes(row.status)) || (view === "active" && ["queued","running"].includes(row.status)) || (view === "completed" && ["succeeded","cancelled"].includes(row.status))).map((row) => (
                   <tr key={row.id}>
                     <td><strong>{koTask(row.task_type)}</strong><small className="cellSub mono">{row.task_type}</small></td>
                     <td>{koQueue(row.queue)}</td>

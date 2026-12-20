@@ -57,3 +57,28 @@
 .journalDetails { margin-top:16px; }
 .journalDetails summary { padding:12px 0; cursor:pointer; }
 @media(max-width:650px) { .journalPanel .journalActions form, .journalPanel .journalActions button { width:100%; } }
+
+/* PlayAuto-inspired workflow: compact forms, quick-collect cards, twin-pane SKU search */
+.playautoConsole { margin-top:18px; }
+.quickCollectGrid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; margin:16px 0; }
+.quickCollectCard { padding:18px; border:1px solid var(--line,#263846); border-radius:10px; display:flex; flex-direction:column; gap:12px; background:rgba(124,148,169,.035); }
+.quickCollectCard h3 { margin:0; font-size:17px; }
+.quickCollectCard p { margin:0; flex:1; opacity:.85; line-height:1.6; }
+.quickCollectCard label { display:flex; flex-direction:column; gap:8px; font-size:13px; }
+.quickCollectCard select { min-height:40px; padding:8px; }
+.quickChannelCards { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin:14px 0; }
+.quickChannelCard { padding:14px; display:flex; gap:14px; flex-wrap:wrap; align-items:center; border:1px solid var(--line,#263846); border-radius:10px; }
+.skuWorkbench { display:grid; grid-template-columns:minmax(280px,0.37fr) minmax(0,0.63fr); gap:0; min-height:520px; }
+.skuPane { padding:14px; min-width:0; }
+.skuMasterPane { border-right:1px solid var(--line,#263846); }
+.skuTabs { flex-wrap:wrap; margin:12px 0; }
+.skuSearch { display:flex; gap:8px; margin-bottom:12px; }
+.skuSearch input { min-width:0; flex:1; padding:9px; }
+.skuRows { overflow-y:auto; max-height:620px; display:flex; flex-direction:column; gap:4px; }
+.skuRow { padding:12px; text-decoration:none; display:flex; flex-direction:column; align-items:flex-start; gap:5px; border:1px solid transparent; border-radius:8px; }
+.skuRow:hover,.skuRowSelected { background:rgba(67,191,152,.09); border-color:var(--accent,#3dd6ac); }
+.skuRow strong { font-size:13px; } .skuRow small { opacity:.7; }
+.skuSelected { display:flex; flex-direction:column; gap:8px; padding:12px; border:1px solid var(--line,#263846); border-radius:8px; }
+.skuSelected p { margin:0; } .skuCandidateTable { margin-top:14px; }
+@media(max-width:1000px){ .quickCollectGrid { grid-template-columns:repeat(2,minmax(0,1fr)); } .skuWorkbench { grid-template-columns:1fr; } .skuMasterPane { border-right:0; border-bottom:1px solid var(--line,#263846); } .skuRows { max-height:260px; }}
+@media(max-width:610px){ .quickCollectGrid,.quickChannelCards { grid-template-columns:1fr; } .quickCollectCard button { min-height:44px; } .skuPane { padding:8px; } }

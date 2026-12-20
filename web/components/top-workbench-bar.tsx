@@ -12,7 +12,8 @@ const tabs = [
   ["재고", "재고", "/inventory"],
   ["자동화", "자동화", "/automation"],
   ["정산", "정산", "/settlement"],
-  ["연동", "연동", "/integrations"],
+  ["연동", "연동", "/settings/integrations"],
+  ["작업", "작업", "/operations"],
 ];
 
 const targets = [
@@ -87,11 +88,13 @@ export function TopWorkbenchBar() {
             <div className="quickPopoverPanel">
               <strong>안전한 데이터 수집</strong>
               <p>외부 mutation 없이 주문·상품·정산 데이터를 안전 작업 큐로 수집합니다.</p>
-              <Link href="/flow">① 원큐 운영</Link>
-              <Link href="/orders">② 주문 현황</Link>
-              <Link href="/automation">③ 스케줄러 설정</Link>
-              <Link href="/operations">④ 작업 로그</Link>
-              <Link href="/products/mapping">⑤ 공급처 자동 매칭</Link>
+              <Link href="/quick-collect">① 퀵수집</Link>
+              <Link href="/flow">② 원큐 운영</Link>
+              <Link href="/orders">③ 주문 현황</Link>
+              <Link href="/automation">④ 스케줄러 설정</Link>
+              <Link href="/operations">⑤ 통합 작업관리</Link>
+              <Link href="/sku-matching">⑥ SKU 매칭</Link>
+              <Link href="/products/mapping">⑦ 공급처 자동 매칭</Link>
             </div>
           </details>
           <Link className="quickSettings" href="/settings" title="환경설정">⚙</Link>

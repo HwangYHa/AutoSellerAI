@@ -3,6 +3,7 @@ import Link from "next/link";
 import { PageShell } from "@/components/page-shell";
 import { commerceGet, type SupplierMappingBoard } from "@/lib/api";
 import { requestSupplierAutoMatch, saveSupplierAutomation } from "./actions";
+import { SupplierOpsPanels, type SupplierLiveAudit, type SupplierSyncHistory } from "@/components/supplier-ops-panels";
 
 type SupplierMatchReviewQueue = { count: number;
   items: Array<{ product_id: number; name: string; status: string; reason: string; job_id: number }>;
@@ -83,6 +84,10 @@ export default async function ProductMappingPage({
     commerceGet<SupplierMatchLatest>("/product-mapping/auto-match/latest"),
     commerceGet<SupplierMatchReviewQueue>("/product-mapping/review-queue"),
   ]);
+  const [audit, history] = await Promise.all([
+    commerceGet<SupplierLiveAudit>("/product-mapping/live-audit").catch(() => null),
+    commerceGet<SupplierSyncHistory>("/product-mapping/sync-history?limit=20").catch(() => null),
+  ]);
   const notice = textParam(params.notice);
   const error = textParam(params.error);
 
@@ -101,6 +106,11 @@ export default async function ProductMappingPage({
       title="상품 매핑센터"
       description="판매채널에서 가져온 상품을 실제 도매 공급상품과 분리해 보고, 공급가·재고·MOQ·옵션 검증 상태를 기준으로 자동발주 가능 여부를 판단합니다."
     >
+      <div className="rowActionLinks">
+        <Link className="primaryButton" href="/sku-matching">SKU 매칭 워크벤치</Link>
+        <Link className="ghostButton" href="/quick-collect">퀵수집</Link>
+        <Link className="ghostButton" href="/operations">통합 작업관리</Link>
+      </div>
       {notice ? <div className="noticeBanner">{notice}</div> : null}
       {error ? <div role="alert" className="errorBanner">{error}</div> : null}
       <section className="panel batchMatchPanel">
@@ -187,6 +197,7 @@ export default async function ProductMappingPage({
         ) : <p>실행한 작업의 완료 결과가 여기에 표시됩니다. 작업 등록 직후에는 운영 로그에서 진행 상태를 확인하세요.</p>}
       </section>
 
+      <SupplierOpsPanels audit={audit} history={history} />
       <section className="panel batchMatchPanel" id="reviews">
         <div className="panelHead">
           <div><span className="eyebrow">검토함 · 최근 작업 기록</span><h2>불확실하거나 실패한 공급처 후보</h2></div>
