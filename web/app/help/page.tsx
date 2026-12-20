@@ -65,6 +65,11 @@ const chapters = [
     content: "Commerce API 404이면 웹 화면과 Seller API 버전·경로를 확인합니다. 주문이 비어 있으면 퀵수집과 최근 작업 이력·실제 판매채널 인증을 확인합니다. 공급처 원가·배송비·재고·MOQ 미확인은 0이 아니며, 미연결 API가 존재하거나 기존 연결 제품의 원본 상품 식별자가 누락되면 자동 동기화를 활성화하지 않습니다. 로컬 git pull에서 여러 브랜치 오류가 나면 git fetch + git merge --ff-only FETCH_HEAD를 사용하세요. Tailscale이 없다면 먼저 설치해야 합니다. 사용하지 않는 Streamlit 패키지는 scripts/retire_streamlit_local.ps1 -UninstallLocalStreamlit로 선택적으로 제거할 수 있습니다.",
     links: [["API 연결 설정", "/settings/integrations"], ["주문 퀵수집", "/quick-collect"], ["SKU 검토", "/sku-matching"], ["작업 진단", "/operations"]],
   },
+  {
+    title: "13 · PlayAuto형 운영 콘솔 화면 사용법",
+    content: "상단 남색 헤더에서 열린 업무 탭을 확인하고 × 버튼으로 개별 탭을 닫을 수 있습니다. 왼쪽 파란색 레일의 업무 분류를 누르면 하위 메뉴가 열립니다. 주문·상품·재고·정산 페이지는 왼쪽 검색 필터와 오른쪽 운영 원장으로 나뉩니다. 상태별 버튼으로 필터링하고 표의 행을 눌러 상세를 확인하세요. 퀵수집과 SKU 매칭·작업관리는 상단 바로가기에서도 실행할 수 있습니다. 모바일에서는 동일 화면이 카드 방식으로 전환됩니다.",
+    links: [["주문 운영", "/orders"], ["상품 원장", "/products"], ["정산 원장", "/settlement"], ["SKU 매칭", "/sku-matching"], ["퀵수집", "/quick-collect"]],
+  },
 ] as const;
 
 export default function HelpPage() {

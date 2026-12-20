@@ -168,3 +168,29 @@
   .operatorProcessSteps a,.operatorProcessSteps a:nth-child(2n) { border-right:0; border-bottom:1px solid #dce4ec; }
   .operatorProcessSteps a:last-child { grid-column:auto; border:0; }
 }
+
+/* Settlement search and evidence ledger: same dual-panel operator workflow. */
+.operatorSettlementGrid { margin-top:14px; }
+.operatorSettlementGrid .settlementSearch {
+  display:flex!important; flex-direction:column!important; align-items:stretch!important;
+  width:100%; gap:8px!important;
+}
+.operatorSettlementGrid .settlementSearch>select,
+.operatorSettlementGrid .settlementSearch>.searchField,
+.operatorSettlementGrid .settlementSearch button,
+.operatorSettlementGrid .settlementSearch a {
+  width:100%!important; min-width:0!important; max-width:none!important;
+}
+.operatorSettlementGrid .settlementSearch .searchField>input { width:100%; min-width:0; }
+.operatorSettlementGrid .settlementWorkspaceTable { width:100%; }
+.operatorSettlementGrid .statusTabs { display:grid!important; grid-template-columns:repeat(2,minmax(0,1fr)); }
+@media(max-width:900px) {
+  .operatorSettlementGrid .settlementSearch {
+    display:grid!important; grid-template-columns:repeat(2,minmax(0,1fr))!important;
+  }
+  .operatorSettlementGrid .settlementSearch>.searchField { grid-column:1/-1; }
+  .operatorSettlementGrid .statusTabs { display:flex!important; }
+}
+@media(max-width:520px) {
+  .operatorSettlementGrid .settlementSearch { display:flex!important; flex-direction:column!important; }
+}
