@@ -236,6 +236,7 @@ def _task_callable(task_type: str) -> Callable[[dict[str, Any]], Any]:
                 tenant_id=tenant_id,
                 supplier_codes=supplier_codes,
                 limit=max(1, int(payload.get("limit", 500))),
+                source=str(payload.get("source") or "manual"),
             )
             failover = evaluate_supplier_failover(
                 tenant_id=tenant_id,

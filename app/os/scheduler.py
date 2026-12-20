@@ -151,6 +151,9 @@ def schedule_due_jobs(redis: Redis | None = None, *, now: float | None = None) -
             if not channels:
                 continue
             payload.update(source="auto", channels=channels)
+        if task_type == "supplier_offer_sync":
+            # Persisted scheduler rules may predate the automatic cursor field.
+            payload["source"] = "auto"
         interval = spec["interval_minutes"]
         bucket = _bucket(interval, timestamp)
         marker = f"seller-os:schedule:{task_type}:{bucket}"

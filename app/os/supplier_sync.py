@@ -8,9 +8,11 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from sqlalchemy import func
+
 from app.db import get_db
 from app.os.catalog import ingest_supplier_catalog_item
-from app.os.models import OSAuditEvent, OSProduct, OSSupplier, OSSupplierOffer
+from app.os.models import OSAuditEvent, OSBackgroundTask, OSProduct, OSSupplier, OSSupplierOffer
 from app.os.quality_models import OSOfferVerification
 from app.os.schema import ensure_os_schema
 from app.os.supplier_mapping_service import _catalog_item_from_candidate
@@ -147,13 +149,40 @@ def _record_supplier_changes(
         db.commit()
     return count
 
+def cursor_from_supplier_runs(rows: list[Any]) -> int:
+    """Only automatic refresh runs can advance the periodic processing cursor."""
+    for row in rows:
+        try:
+            result = json.loads(row.result_json or "{}")
+            data = result.get("supplier_sync", {})
+            if isinstance(data, dict) and data.get("source") == "auto":
+                return max(0, int(data.get("next_cursor") or 0))
+        except (TypeError, ValueError, AttributeError):
+            continue
+    return 0
+
+
+def _next_supplier_refresh_cursor(tenant_id: int) -> int:
+    with get_db() as db:
+        rows = (
+            db.query(OSBackgroundTask)
+            .filter_by(tenant_id=int(tenant_id), task_type="supplier_offer_sync", status="succeeded")
+            .order_by(OSBackgroundTask.id.desc())
+            .limit(100)
+            .all()
+        )
+    return cursor_from_supplier_runs(rows)
+
+
 def sync_linked_supplier_offers(
     *,
     tenant_id: int = 1,
     supplier_codes: list[str] | tuple[str, ...] | None = None,
     limit: int = 500,
+    source: str = "manual",
+    start_after: int | None = None,
 ) -> dict[str, Any]:
-    """Refresh canonical offers that were explicitly linked to a master product."""
+    """Refresh canonical offers. Automatic cycles advance by stable offer IDs."""
     ensure_os_schema()
     requested = {
         str(code or "").strip().lower()
@@ -163,13 +192,19 @@ def sync_linked_supplier_offers(
     if not requested:
         requested = set(_SUPPORTED)
 
+    is_auto = str(source).lower() == "auto"
+    cursor = _next_supplier_refresh_cursor(tenant_id) if is_auto and start_after is None else max(0, int(start_after or 0))
+    # Distinct source products are processed in stable offer-ID order, preventing
+    # the first N supplier products from monopolizing every scheduled cycle.
     with get_db() as db:
+        cursor_expr = func.min(OSSupplierOffer.id)
         rows = (
             db.query(
                 OSSupplier.id,
                 OSSupplier.code,
                 OSSupplierOffer.product_id,
                 OSSupplierOffer.supplier_product_id,
+                cursor_expr.label("cursor_id"),
             )
             .join(OSSupplierOffer, OSSupplierOffer.supplier_id == OSSupplier.id)
             .join(OSProduct, OSProduct.id == OSSupplierOffer.product_id)
@@ -178,12 +213,19 @@ def sync_linked_supplier_offers(
                 OSProduct.fulfillment_mode == "dropship",
                 OSSupplier.code.in_(sorted(requested)),
                 OSSupplierOffer.status == "active",
+                OSSupplierOffer.id > cursor,
             )
-            .distinct()
-            .order_by(OSSupplier.code.asc(), OSSupplierOffer.product_id.asc())
+            .group_by(
+                OSSupplier.id, OSSupplier.code,
+                OSSupplierOffer.product_id, OSSupplierOffer.supplier_product_id,
+            )
+            .order_by(cursor_expr.asc())
             .limit(max(1, min(int(limit), 5000)))
             .all()
         )
+    # An empty tail advances the next scheduled cycle back to zero. When a
+    # partial tail is encountered we have reached the end of this scan.
+    next_cursor = int(rows[-1][4]) if len(rows) == max(1, min(int(limit), 5000)) else 0
 
     stats = {
         "targets": len(rows),
@@ -196,7 +238,7 @@ def sync_linked_supplier_offers(
     }
     errors: list[dict[str, str]] = []
 
-    for supplier_id, supplier_code, product_id, supplier_product_id in rows:
+    for supplier_id, supplier_code, product_id, supplier_product_id, _cursor_id in rows:
         adapter = get_adapter(str(supplier_code))
         if not adapter or not adapter.is_available():
             stats["unavailable"] += 1
@@ -258,6 +300,9 @@ def sync_linked_supplier_offers(
         "ok": stats["failed"] == 0,
         "tenant_id": int(tenant_id),
         "supplier_codes": sorted(requested),
+        "source": "auto" if is_auto else "manual",
+        "start_after": cursor,
+        "next_cursor": next_cursor,
         **stats,
         "errors": errors[:100],
         "marketplace_mutations_performed": 0,
