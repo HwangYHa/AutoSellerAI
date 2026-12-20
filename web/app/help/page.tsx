@@ -62,7 +62,7 @@ const chapters = [
   },
   {
     title: "12 · 자주 발생하는 오류",
-    content: "Commerce API 404이면 웹 화면과 Seller API 버전·경로를 확인합니다. 주문이 비어 있으면 퀵수집과 최근 작업 이력·실제 판매채널 인증을 확인합니다. 상품 원가 미확인은 0원이 아닙니다. API 공급처 설정만 완료되어도 실상품 연결이 없는 경우 자동 동기화는 차단될 수 있습니다. 장시간 큐 대기는 운영 화면에서 안전 복구하되 발주·채널 등록을 강제 재실행하지 마세요.",
+    content: "Commerce API 404이면 웹 화면과 Seller API 버전·경로를 확인합니다. 주문이 비어 있으면 퀵수집과 최근 작업 이력·실제 판매채널 인증을 확인합니다. 공급처 원가·배송비·재고·MOQ 미확인은 0이 아니며, 미연결 API가 존재하거나 기존 연결 제품의 원본 상품 식별자가 누락되면 자동 동기화를 활성화하지 않습니다. 로컬 git pull에서 여러 브랜치 오류가 나면 git fetch + git merge --ff-only FETCH_HEAD를 사용하세요. Tailscale이 없다면 먼저 설치해야 합니다. 사용하지 않는 Streamlit 패키지는 scripts/retire_streamlit_local.ps1 -UninstallLocalStreamlit로 선택적으로 제거할 수 있습니다.",
     links: [["API 연결 설정", "/settings/integrations"], ["주문 퀵수집", "/quick-collect"], ["SKU 검토", "/sku-matching"], ["작업 진단", "/operations"]],
   },
 ] as const;

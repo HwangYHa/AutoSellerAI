@@ -35,3 +35,18 @@ def test_mobile_pages_and_help_are_available():
     assert Path("web/app/mobile/page.tsx").is_file()
     assert Path("web/components/mobile-workspace-cards.tsx").is_file()
     assert Path("web/components/help-search.tsx").is_file()
+
+
+def test_windows_rollout_uses_direct_http_without_broken_nested_command():
+    script = Path("scripts/operational_rollout.ps1").read_text(encoding="utf-8")
+    assert "Invoke-WebRequest -UseBasicParsing" in script
+    assert 'powershell -NoProfile -Command' not in script
+    assert '$global:LASTEXITCODE = 0' in script
+
+
+def test_legacy_streamlit_retirement_is_opt_in_and_preserves_db():
+    script = Path("scripts/retire_streamlit_local.ps1").read_text(encoding="utf-8")
+    assert "[switch]$UninstallLocalStreamlit" in script
+    assert "pip uninstall -y streamlit" in script
+    assert "docker compose down" not in script
+    assert "docker compose rm" not in script

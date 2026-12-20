@@ -174,11 +174,62 @@ def supplier_sync_history(*, tenant_id: int = 1, limit: int = 30) -> dict[str, A
             "run_count": len(formatted_runs), "change_count": len(history)}
 
 
-def supplier_remote_sample(*, tenant_id: int = 1, per_supplier: int = 1) -> dict[str, Any]:
-    """Optional explicit read-only adapter GET sampling; never ingests or links.
+def classify_supplier_remote_offer(
+    *, raw_id: str, saved_price: int | None, saved_shipping: int | None,
+    saved_stock: int | None, saved_moq: int | None,
+    remote: Any, evidence: dict[str, Any] | None = None,
+) -> tuple[str, list[str]]:
+    """Classify a provider's exact item without falsely accepting unknown facts.
 
-    This can consume provider API quota and is disabled in the ordinary audit.
-    Exceptions are category-only, protecting credentials and personal data.
+    MATCH means identical identity and *observed* price, shipping, stock, MOQ
+    and option identity. Unknown stored or API facts cannot silently equal 0.
+    """
+    if remote is None:
+        return "MISSING_REMOTE", []
+    if str(remote.raw_id) != str(raw_id):
+        return "IDENTITY_MISMATCH", ["supplier_product_id"]
+
+    proof = evidence or {}
+    required = ("price_known", "shipping_fee_known", "stock_known",
+                "moq_known", "variant_identity_verified")
+    remote_missing = [key for key in required if not proof.get(key)]
+    if remote_missing:
+        return "INCOMPLETE_REMOTE", remote_missing
+
+    if proof.get("moq") != 1:
+        return "MOQ_NOT_ONE", ["moq"]
+    if proof.get("stock_qty") is None or int(proof["stock_qty"]) < 1:
+        return "OUT_OF_STOCK", ["stock_qty"]
+
+    saved_missing = []
+    if saved_price is None or int(saved_price) <= 0:
+        saved_missing.append("supply_price_krw")
+    if saved_shipping is None or int(saved_shipping) < 0:
+        saved_missing.append("shipping_fee_krw")
+    if saved_stock is None:
+        saved_missing.append("stock_qty")
+    if saved_moq is None:
+        saved_missing.append("moq")
+    if saved_missing:
+        return "INCOMPLETE_SAVED", saved_missing
+
+    changed = []
+    if int(saved_price) != int(round(float(remote.supply_price))):
+        changed.append("supply_price_krw")
+    if int(saved_shipping) != int(proof["shipping_fee_krw"]):
+        changed.append("shipping_fee_krw")
+    if int(saved_stock) != int(proof["stock_qty"]):
+        changed.append("stock_qty")
+    if int(saved_moq) != int(proof["moq"]):
+        changed.append("moq")
+    return ("DIFFERENT", changed) if changed else ("MATCH", [])
+
+
+def supplier_remote_sample(*, tenant_id: int = 1, per_supplier: int = 1) -> dict[str, Any]:
+    """Explicit read-only API sampling, with fail-closed commercial fact proof.
+
+    Diagnostic statuses are non-sensitive and writes/ingestion are prohibited.
+    A provider with no existing link is never counted as verified.
     """
     from app.suppliers.registry import get_adapter
     from app.os.supplier_mapping_service import _candidate_evidence
@@ -187,7 +238,9 @@ def supplier_remote_sample(*, tenant_id: int = 1, per_supplier: int = 1) -> dict
     with get_db() as db:
         rows = (
             db.query(OSSupplier.code, OSSupplierOffer.supplier_product_id,
-                     OSSupplierOffer.supply_price_krw, OSSupplierOffer.stock_qty)
+                     OSSupplierOffer.supply_price_krw,
+                     OSSupplierOffer.shipping_fee_krw,
+                     OSSupplierOffer.stock_qty, OSSupplierOffer.moq)
             .join(OSSupplierOffer, OSSupplierOffer.supplier_id == OSSupplier.id)
             .join(OSProduct, OSProduct.id == OSSupplierOffer.product_id)
             .filter(OSProduct.tenant_id == int(tenant_id),
@@ -196,10 +249,11 @@ def supplier_remote_sample(*, tenant_id: int = 1, per_supplier: int = 1) -> dict
             .order_by(OSSupplier.code.asc(), OSSupplierOffer.id.asc()).all()
         )
     batches: dict[str, list] = defaultdict(list)
-    for code, raw_id, price, stock in rows:
+    for code, raw_id, price, shipping, stock, moq in rows:
         if len(batches[code]) < per_supplier and str(raw_id) not in {x[0] for x in batches[code]}:
-            batches[code].append((str(raw_id), price, stock))
-    results = []
+            batches[code].append((str(raw_id), price, shipping, stock, moq))
+
+    results: list[dict[str, Any]] = []
     for code in sorted(SUPPORTED):
         adapter = get_adapter(code)
         if not adapter or not adapter.is_available():
@@ -208,27 +262,26 @@ def supplier_remote_sample(*, tenant_id: int = 1, per_supplier: int = 1) -> dict
         if code not in batches:
             results.append({"supplier": code, "status": "NO_LINKED_SAMPLE", "checked": 0})
             continue
-        for raw_id, saved_price, saved_stock in batches[code]:
+
+        for raw_id, saved_price, saved_shipping, saved_stock, saved_moq in batches[code]:
             try:
                 remote = adapter.get_product(raw_id)
-                if not remote:
-                    status = "MISSING_REMOTE"
-                    fields = []
-                elif str(remote.raw_id) != raw_id:
-                    status = "IDENTITY_MISMATCH"
-                    fields = ["supplier_product_id"]
-                else:
-                    evidence = _candidate_evidence(remote)
-                    fields = []
-                    if evidence.get("price_known") and saved_price != remote.supply_price:
-                        fields.append("supply_price_krw")
-                    if evidence.get("stock_known") and saved_stock != evidence.get("stock_qty"):
-                        fields.append("stock_qty")
-                    status = "DIFFERENT" if fields else "MATCH"
+                status, fields = classify_supplier_remote_offer(
+                    raw_id=raw_id,
+                    saved_price=saved_price,
+                    saved_shipping=saved_shipping,
+                    saved_stock=saved_stock,
+                    saved_moq=saved_moq,
+                    remote=remote,
+                    evidence=_candidate_evidence(remote) if remote else None,
+                )
                 results.append({"supplier": code, "status": status,
                                 "changed_fields": fields, "checked": 1})
             except Exception as exc:
                 results.append({"supplier": code, "status": "API_ERROR",
                                 "error_type": type(exc).__name__, "checked": 1})
-    return {"ok": True, "read_only": True, "remote_requests": sum(x["checked"] for x in results),
-            "results": results, "note": "변경값은 DB에 반영되지 않았습니다."}
+    success = bool(results) and all(row["status"] == "MATCH" for row in results)
+    return {"ok": success, "read_only": True,
+            "remote_requests": sum(x["checked"] for x in results),
+            "results": results,
+            "note": "공급처 상태·공급가·배송비·재고·MOQ·옵션 근거를 확인합니다. DB는 변경하지 않았습니다."}

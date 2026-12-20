@@ -1,38 +1,44 @@
-# Retire local Streamlit :8501 references without printing credentials.
-# Run from repository root with the MercantOS virtual environment activated.
+# Safe legacy Streamlit/8501 retirement. No DB, Docker volumes or source data touched.
 [CmdletBinding()]
-param([switch]$KeepInstalledPackage)
+param([switch]$UninstallLocalStreamlit)
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
-$root = Split-Path -Parent $PSScriptRoot
-Set-Location $root
-$envFile = Join-Path $root ".env"
-if (Test-Path $envFile) {
-    $original = [System.IO.File]::ReadAllText($envFile)
-    $updated = $original
-    # Change only old, named UI redirect fields; never rewrite unrelated secrets.
-    $updated = [regex]::Replace($updated,
-        '(?m)^SELLER_GUI_URL=\s*https?://(?:localhost|127\.0\.0\.1):8501[^\r\n]*$',
-        'SELLER_GUI_URL=http://127.0.0.1:3000/threads')
-    $updated = [regex]::Replace($updated,
-        '(?m)^THREADS_OAUTH_SUCCESS_URL=\s*https?://(?:localhost|127\.0\.0\.1):8501[^\r\n]*$',
-        'THREADS_OAUTH_SUCCESS_URL=http://127.0.0.1:3000/threads')
-    if ($updated -ne $original) {
-        $backupPath = "$envFile.bak.$(Get-Date -Format yyyyMMdd-HHmmss)"
-        Copy-Item -LiteralPath $envFile -Destination $backupPath -ErrorAction Stop
-        [System.IO.File]::WriteAllText($envFile, $updated, [System.Text.UTF8Encoding]::new($false))
-        Write-Host "Old UI redirect settings updated; encrypted backup not changed." -ForegroundColor Green
-        Write-Host "Backup: $backupPath" -ForegroundColor DarkGray
-    } else {
-        Write-Host "No :8501 UI redirects found." -ForegroundColor Green
-    }
+
+if (-not (Test-Path "docker-compose.yml")) {
+    throw "Run from MercantOS repository root."
 }
-if (-not $KeepInstalledPackage) {
-    $venvPython = Join-Path $root "venv\Scripts\python.exe"
-    if (-not (Test-Path $venvPython)) { throw "MercantOS venv Python not found: $venvPython" }
-    & $venvPython -m pip uninstall -y streamlit
-    if ($LASTEXITCODE -ne 0) { throw "Streamlit uninstall failed" }
-    & $venvPython -m pip check
-    if ($LASTEXITCODE -ne 0) { Write-Warning "Remaining Python dependency conflicts need manual review." }
+
+Write-Host "[MercantOS] Checking legacy Streamlit 8501" -ForegroundColor Cyan
+$published = (& docker compose config --format json | ConvertFrom-Json)
+if ($LASTEXITCODE -ne 0) { throw "Docker Compose configuration cannot be read." }
+$exposed = @($published.services.PSObject.Properties | ForEach-Object {
+    $_.Value.ports
+} | Where-Object { $_ -and $_.published -eq "8501" })
+if ($exposed.Count -gt 0) {
+    throw "Port 8501 is still published in Docker Compose; remove this configuration before retiring Streamlit."
 }
-Write-Host "Port 8501 is not used by MercantOS Compose. Verify no other process is using that port." -ForegroundColor Cyan
+Write-Host "Docker Compose has no externally published 8501 port." -ForegroundColor Green
+
+$py = Join-Path (Get-Location) "venv\Scripts\python.exe"
+if (-not (Test-Path $py)) {
+    Write-Warning "Local virtualenv Python was not found; no package changes made."
+    exit 0
+}
+& $py -m pip show streamlit *> $null
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "Streamlit is not installed in the local venv." -ForegroundColor Green
+    exit 0
+}
+if (-not $UninstallLocalStreamlit) {
+    Write-Host "Legacy Streamlit package remains in venv. Nothing was uninstalled." -ForegroundColor Yellow
+    Write-Host "To explicitly uninstall it, rerun with -UninstallLocalStreamlit."
+    exit 0
+}
+Write-Host "Explicit removal requested: local venv Streamlit only." -ForegroundColor Yellow
+& $py -m pip uninstall -y streamlit
+if ($LASTEXITCODE -ne 0) { throw "Could not remove Streamlit from the local venv." }
+& $py -m pip check
+if ($LASTEXITCODE -ne 0) {
+    Write-Warning "Other Python dependency conflicts remain; inspect pip check output."
+}
+Write-Host "Legacy Streamlit removal finished. Docker/DB/services were not changed." -ForegroundColor Green

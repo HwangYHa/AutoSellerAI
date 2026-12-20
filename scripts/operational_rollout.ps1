@@ -17,6 +17,8 @@ if (-not (Get-Command python -ErrorAction SilentlyContinue)) { throw "Python req
 
 function Invoke-Step([string]$Description, [scriptblock]$Body) {
     Write-Host "[MercantOS] $Description" -ForegroundColor Cyan
+    # Avoid a previous native exit code leaking into PowerShell-only health steps.
+    $global:LASTEXITCODE = 0
     & $Body
     if ($LASTEXITCODE -ne 0) { throw "$Description failed: exit code $LASTEXITCODE" }
 }
@@ -33,8 +35,14 @@ if (-not $SkipDeploy) {
         & python scripts\postgres_backup.py backup-and-drill --output-dir backups
     }
 }
-Invoke-Step "Commerce OS API health" {
-    & powershell -NoProfile -Command '$ErrorActionPreference="Stop"; $r=Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:8001/health" -TimeoutSec 10; if($r.StatusCode -ne 200){exit 1}'
+Invoke-Step "Seller API + Commerce Web health" {
+    # This is an in-process PowerShell call. Do NOT nest a -Command string:
+    # Windows PowerShell may strip quotes around the ActionPreference enum.
+    $api = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:8001/health" -TimeoutSec 15
+    $web = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:3000/api/health" -TimeoutSec 15
+    if ($api.StatusCode -ne 200 -or $web.StatusCode -ne 200) {
+        throw "Health probe failed: seller API=$($api.StatusCode), web=$($web.StatusCode)"
+    }
 }
 Invoke-Step "Read-only persisted supplier mapping audit" {
     & docker compose exec -T seller-api python scripts/verify_supplier_live_data.py

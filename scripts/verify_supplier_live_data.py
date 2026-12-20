@@ -25,6 +25,9 @@ def main() -> int:
     print(json.dumps(report, ensure_ascii=False, indent=2))
     if report["cross_product_duplicate_count"]:
         return 2
+    # Opted-in remote probe must not return exit 0 when the providers failed.
+    if args.remote_sample and not report["remote"]["ok"]:
+        return 2
     return 0
 
 if __name__ == "__main__":

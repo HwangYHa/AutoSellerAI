@@ -59,3 +59,27 @@ In Chrome for Android select **Add to Home screen** or **Install app**.
 For iOS Safari, choose **Share → Add to Home Screen**. The service worker
 caches only a static offline fallback, never API/order/address/settlement
 responses. Offline operation cannot sync orders or update state.
+
+
+## Live supplier validation troubleshooting (2026-12-20)
+
+A successful PostgreSQL backup and Docker health check do **not** prove five
+supplier APIs are working. Run the database-only supplier audit first:
+
+```powershell
+docker compose exec -T seller-api python scripts/verify_supplier_live_data.py
+```
+
+After correcting API connection settings and validating the product identifiers,
+explicitly run the remote read-only audit:
+
+```powershell
+docker compose exec -T seller-api python scripts/verify_supplier_live_data.py --remote-sample --per-supplier 1
+```
+
+Statuses `MISSING_REMOTE`, `UNCONFIGURED`, `NO_LINKED_SAMPLE`,
+`INCOMPLETE_REMOTE`, `INCOMPLETE_SAVED`, `MOQ_NOT_ONE`,
+`OUT_OF_STOCK`, `DIFFERENT` and `API_ERROR` block activation.
+Only `MATCH` confirms all required facts for the sampled item.
+Provider errors and missing facts are **not** treated as zero-priced or
+in-stock items; use the SKU matching review workspace for manual resolution.
