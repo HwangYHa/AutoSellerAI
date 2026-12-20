@@ -422,6 +422,12 @@ thead .checkCell { background:var(--operator-head)!important; }
   .skuWorkbench { grid-template-columns:1fr!important; }
   .skuMasterPane { border-right:0!important; border-bottom:1px solid #d8e2ec!important; }
 }
+/* Legacy tablet CSS switches the grid off at 900px; keep the desktop rail
+ * until the explicitly-designed mobile header takes over at 760px. */
+@media (min-width:761px) and (max-width:900px) {
+  .appFrame { display:grid!important; grid-template-columns:54px minmax(0,1fr)!important; }
+  .operatorSidebar { width:54px!important; height:100vh!important; position:sticky!important; }
+}
 @media (max-width:760px) {
   .appFrame { display:block!important; }
   .operatorSidebar { width:100%!important; height:46px!important; min-height:46px; position:relative!important; flex-direction:row!important; z-index:85; }

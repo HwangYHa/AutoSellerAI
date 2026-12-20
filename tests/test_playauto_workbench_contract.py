@@ -57,3 +57,9 @@ def test_owner_operator_manual_describes_navigation():
     manual = read("web/app/help/page.tsx")
     assert 'PlayAuto형 운영 콘솔' in manual
     assert 'SKU 매칭' in manual
+
+
+def test_tablet_keeps_sidebar_as_rail_instead_of_old_block_layout():
+    theme = read("web/app/playauto-workbench.css")
+    assert "@media (min-width:761px) and (max-width:900px)" in theme
+    assert ".appFrame { display:grid!important;" in theme
