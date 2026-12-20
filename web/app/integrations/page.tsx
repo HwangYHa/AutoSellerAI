@@ -18,10 +18,16 @@ export default async function IntegrationsPage({
   searchParams: Promise<{ notice?: string; error?: string; profile?: string }>;
 }) {
   const { notice, error, profile } = await searchParams;
-  const [data, me] = await Promise.all([
-    commerceGet<IntegrationBoard>("/integrations"),
-    commerceGet<AuthMe>("/auth/me"),
-  ]);
+  const me = await commerceGet<AuthMe>("/auth/me");
+  let dataError = "";
+  let data: IntegrationBoard;
+  try {
+    data = await commerceGet<IntegrationBoard>("/integrations");
+  } catch {
+    dataError = "연동 현황 조회 API가 응답하지 않습니다. 연결 설정의 저장 여부와 무관하게 API·작업 로그를 확인하세요.";
+    data = { metrics: { marketplaces: 0, marketplaces_configured: 0, suppliers: 0,
+      suppliers_configured: 0 }, marketplaces: [], suppliers: [] };
+  }
   let settings: IntegrationSettings | null = null;
   let settingsError = "";
   if (me.tenant_id === 1 && ["admin", "owner"].includes(me.role)) {
@@ -40,6 +46,7 @@ export default async function IntegrationsPage({
       {notice ? <div className="noticeBanner">{notice}</div> : null}
       {error ? <div role="alert" className="errorBanner">{error}</div> : null}
       {settingsError ? <div role="alert" className="errorBanner">{settingsError}</div> : null}
+      {dataError ? <div role="alert" className="errorBanner">{dataError}</div> : null}
       <section className="integrationToolbar panel">
         <div>
           <strong>쇼핑몰 계정 관리</strong>
