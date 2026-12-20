@@ -161,7 +161,7 @@ export default async function ProductMappingPage({
           </label>
           <button type="submit" className="primaryButton">스케줄 저장</button>
         </form>
-        <p>API 요청량과 인증 상태를 점검한 뒤 활성화하세요. 외부 판매채널 가격·재고 변경 및 실제 발주는 이 설정으로 자동 실행되지 않습니다.</p>
+        <p>공급정보 자동 갱신을 처음 활성화하려면 운영 PC에서 실데이터 확인과 공급처 API 샘플 검증을 통과해야 합니다. 통과 후 발급된 24시간 유효한 로컬 검증 기록이 없으면 화면 활성화가 차단됩니다. 외부 판매채널 가격·재고 변경 및 실제 발주는 실행되지 않습니다.</p>
       </section>
 
       <section className="panel batchMatchPanel">

@@ -15,6 +15,7 @@ import sys
 from typing import Any
 
 from app.db import get_db
+from app.os.models import OSAuditEvent
 from app.os.supplier_live_audit import (
     SUPPORTED, supplier_live_data_audit, supplier_remote_sample,
 )
@@ -62,6 +63,18 @@ def enable_refresh_schedule(interval_minutes: int) -> None:
             raise RuntimeError("supplier_offer_sync scheduler rule not found")
         row.enabled = True
         row.interval_minutes = interval_minutes
+        # A recent recorded live read-only verification is required for a future
+        # schedule re-enable via the web UI. Write atomically with activation.
+        db.add(OSAuditEvent(
+            tenant_id=1, actor="owner-local-activation",
+            action="supplier.refresh.activation_gate.passed",
+            entity_type="scheduler_rule", entity_id=str(row.id),
+            data_json=json.dumps({
+                "verified_supplier_codes": sorted(SUPPORTED),
+                "read_only_sample_per_supplier": 1,
+                "interval_minutes": interval_minutes,
+            }, ensure_ascii=False),
+        ))
         # Preserve custom routing and payload from the current production DB.
         db.commit()
 

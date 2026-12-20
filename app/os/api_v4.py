@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from typing import Any, Generic, TypeVar
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
@@ -48,7 +48,7 @@ from app.os.control_center_read_model import (
 )
 from app.os.commands import COMMAND_ROUTES, stage_command
 from app.os.commerce_ops import set_shipment_hold
-from app.os.models import OSApprovalRequest, OSBackgroundTask, OSSettlementLine
+from app.os.models import OSApprovalRequest, OSBackgroundTask, OSSettlementLine, OSAuditEvent
 from app.os.saas_models import DEFAULT_TENANT_ID
 from app.os.operations import request_order_fulfillment
 from app.os.inventory_ops_service import create_inventory_stock_proposals, update_inventory_policies
@@ -898,6 +898,18 @@ def update_supplier_automation(
             row = db.query(OSSchedulerRule).filter_by(task_type=task_type).first()
             if not row:
                 raise HTTPException(status_code=409, detail=f"{task_type} 기본 스케줄 설정을 찾지 못했습니다.")
+            if task_type == "supplier_offer_sync" and enabled and not row.enabled:
+                # Web toggles cannot bypass the actual owner-PC supplier-API gate.
+                proof = (db.query(OSAuditEvent)
+                    .filter_by(tenant_id=int(tid), action="supplier.refresh.activation_gate.passed",
+                               entity_type="scheduler_rule", entity_id=str(row.id))
+                    .order_by(OSAuditEvent.id.desc()).first())
+                checked_at = proof.created_at if proof else None
+                if checked_at is not None and checked_at.tzinfo is None:
+                    checked_at = checked_at.replace(tzinfo=timezone.utc)
+                if checked_at is None or datetime.now(timezone.utc) - checked_at > timedelta(hours=24):
+                    raise HTTPException(status_code=409,
+                        detail="공급처 정기 동기화 활성화 전 운영 PC에서 공급처 API 실데이터 검증이 필요합니다. scripts/operational_rollout.ps1 -SkipDeploy -EnableScheduledSupplierRefresh 실행 후 다시 확인하세요.")
             row.enabled = enabled
             row.interval_minutes = interval
         db.commit()
