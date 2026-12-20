@@ -144,6 +144,9 @@ def supplier_sync_history(*, tenant_id: int = 1, limit: int = 30) -> dict[str, A
                 "unavailable": int(stats.get("unavailable") or 0),
                 "failed": int(stats.get("failed") or 0),
                 "facts_changed": int(stats.get("facts_changed") or 0),
+                "source": str(stats.get("source") or "legacy"),
+                "start_after": int(stats.get("start_after") or 0),
+                "next_cursor": int(stats.get("next_cursor") or 0),
             })
         history = []
         for entry in change_events:

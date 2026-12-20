@@ -12,7 +12,8 @@ export type SupplierLiveAudit = {
 export type SupplierSyncHistory = {
   runs: Array<{ id: number; status: string; started_at: string | null;
     finished_at: string | null; targets: number; synced: number;
-    unavailable: number; failed: number; facts_changed: number }>;
+    unavailable: number; failed: number; facts_changed: number;
+    source: string; start_after: number; next_cursor: number }>;
   changes: Array<{ id: number; offer_id: string; product_id: number;
     event: string; changed_fields: string[]; created_at: string | null;
     before: Record<string, number | string | null>;
@@ -57,12 +58,12 @@ export function SupplierOpsPanels({
       <p className="muted">갱신 작업 실행 여부는 작업 원장, 공급정보 변경 전후는 별도 감사 원장에 기록합니다. 기존 기록을 삭제하지 않습니다.</p>
       {history ? <>
         <h3>최근 공급정보 동기화 ({history.runs.length}건)</h3>
-        <div className="tableWrap"><table><thead><tr><th>작업</th><th>상태</th><th>대상</th><th>성공</th><th>실패/미연동</th><th>변경</th><th>완료 시각(UTC)</th></tr></thead>
+        <div className="tableWrap"><table><thead><tr><th>작업</th><th>유형</th><th>상태</th><th>대상</th><th>성공</th><th>실패/미연동</th><th>변경</th><th>다음 처리 위치</th><th>완료 시각(UTC)</th></tr></thead>
           <tbody>{history.runs.map((r) => <tr key={r.id}>
-            <td>#{r.id}</td><td>{r.status}</td><td>{r.targets}</td><td>{r.synced}</td>
-            <td>{r.failed}/{r.unavailable}</td><td>{r.facts_changed}</td><td>{r.finished_at || "—"}</td>
+            <td>#{r.id}</td><td>{r.source === "auto" ? "정기" : r.source === "manual" ? "수동" : "이전 기록"}</td><td>{r.status}</td><td>{r.targets}</td><td>{r.synced}</td>
+            <td>{r.failed}/{r.unavailable}</td><td>{r.facts_changed}</td><td>{r.source === "auto" ? (r.next_cursor || "처음부터") : "—"}</td><td>{r.finished_at || "—"}</td>
           </tr>)}
-            {!history.runs.length && <tr><td colSpan={7}>등록된 동기화 작업이 없습니다.</td></tr>}
+            {!history.runs.length && <tr><td colSpan={9}>등록된 동기화 작업이 없습니다.</td></tr>}
           </tbody></table></div>
         <details className="journalDetails"><summary>공급정보 전후 변경 이력 ({history.changes.length}건)</summary>
           <div className="tableWrap"><table><thead>

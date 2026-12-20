@@ -50,3 +50,12 @@ still governed by Approval -> Outbox -> Worker.
 An API configured badge is *not* proof that all operations work. Verify
 actual provider sample responses, live order collection count, and mapping
 review queue; only then enable periodic sync or approved external changes.
+
+## Full-catalog refresh cursor
+
+Automatic `supplier_offer_sync` remembers its last processed supplier-offer ID
+from the successful task journal, and continues on the next scheduled run.
+A manual refresh does not advance the automatic cursor. An empty/final page
+resets to the beginning. The mapping history screen shows the next cursor.
+Because each run is bounded, a large catalog can require multiple cycles;
+choose the interval and batch size according to provider API quotas.
