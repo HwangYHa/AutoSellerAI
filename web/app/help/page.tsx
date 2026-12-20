@@ -91,7 +91,9 @@ export default function HelpPage() {
         <p>실행 전에 현재 브랜치와 Docker 상태를 확인하세요. DB 검증 결과가 미정인 상태에서는 자동 발주를 켜지 마세요.</p>
         <pre className="operatorHelpCode"><code>{`cd G:\\Dev\\python-workspace\\AutoSellerAI
 git status --short
-git pull --ff-only origin feature/mercantos-supplier-mobile-foundation
+git switch review/mercantos-supplier-mobile
+git fetch origin refs/heads/feature/mercantos-supplier-mobile-foundation
+git merge --ff-only FETCH_HEAD
 powershell -ExecutionPolicy Bypass -File .\\scripts\\operational_rollout.ps1 -VerifyLiveSupplierApi
 # 모든 공급처 실데이터 대조가 정상인 경우에만:
 powershell -ExecutionPolicy Bypass -File .\\scripts\\operational_rollout.ps1 -SkipDeploy -EnableScheduledSupplierRefresh
