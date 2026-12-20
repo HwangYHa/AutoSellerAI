@@ -8,22 +8,24 @@ if (-not (Test-Path "docker-compose.yml")) {
     throw "Run from MercantOS repository root."
 }
 
-Write-Host "[MercantOS] Checking legacy Streamlit 8501" -ForegroundColor Cyan
-$published = (& docker compose config --format json | ConvertFrom-Json)
-if ($LASTEXITCODE -ne 0) { throw "Docker Compose configuration cannot be read." }
-$exposed = @($published.services.PSObject.Properties | ForEach-Object {
-    $_.Value.ports
-} | Where-Object { $_ -and $_.published -eq "8501" })
-if ($exposed.Count -gt 0) {
-    throw "Port 8501 is still published in Docker Compose; remove this configuration before retiring Streamlit."
-}
-Write-Host "Docker Compose has no externally published 8501 port." -ForegroundColor Green
+Write-Host "[MercantOS] Checking legacy Streamlit host port 8501 (secret-safe)" -ForegroundColor Cyan
 
 $py = Join-Path (Get-Location) "venv\Scripts\python.exe"
 if (-not (Test-Path $py)) {
     Write-Warning "Local virtualenv Python was not found; no package changes made."
     exit 0
 }
+if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
+    throw "Docker is required to validate published ports. Nothing was removed."
+}
+# Important: Compose's full JSON contains expanded .env credentials.
+# NEVER print it, use ConvertFrom-Json on it, or include it in exceptions.
+# Python consumes stdin and prints only sanitized port-check status.
+& docker compose config --format json | & $py scripts/check_compose_legacy_ports.py --port 8501
+if ($LASTEXITCODE -ne 0) {
+    throw "Port validation failed or 8501 is published. No package was removed."
+}
+Write-Host "Compose publishes no host port 8501." -ForegroundColor Green
 & $py -m pip show streamlit *> $null
 if ($LASTEXITCODE -ne 0) {
     Write-Host "Streamlit is not installed in the local venv." -ForegroundColor Green

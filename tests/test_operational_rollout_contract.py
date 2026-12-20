@@ -50,3 +50,41 @@ def test_legacy_streamlit_retirement_is_opt_in_and_preserves_db():
     assert "pip uninstall -y streamlit" in script
     assert "docker compose down" not in script
     assert "docker compose rm" not in script
+
+
+def test_retirement_never_prints_compose_environment_or_uses_ps51_json():
+    script = Path("scripts/retire_streamlit_local.ps1").read_text(encoding="utf-8")
+    assert "docker compose config --format json | & $py scripts/check_compose_legacy_ports.py" in script
+    assert "ConvertFrom-Json" not in script
+    assert "Write-Output $published" not in script
+
+
+def test_secret_safe_compose_port_scanner():
+    from scripts.check_compose_legacy_ports import find_published_services
+
+    compose = {
+        "services": {
+            "web-console": {
+                "environment": {"API_KEY": "DO_NOT_ECHO_THIS"},
+                "ports": [{"published": "3000", "target": 3000}],
+            },
+            "seller-api": {"ports": [{"published": "8001", "target": 8001}]},
+        }
+    }
+    assert find_published_services(compose, 8501) == []
+    compose["services"]["legacy"] = {"ports": [{"published": "8501", "target": 9000}]}
+    assert find_published_services(compose, 8501) == ["legacy"]
+
+
+def test_secret_safe_scanner_cli_does_not_echo_secrets():
+    import io
+    import contextlib
+    from unittest.mock import patch
+    from scripts.check_compose_legacy_ports import main
+
+    payload = '{"services":{"web":{"ports":[],"environment":{"KEY":"PRIVATE_TEST_TOKEN"}}}}'
+    out = io.StringIO()
+    err = io.StringIO()
+    with patch("sys.stdin", io.StringIO(payload)), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        assert main() == 0
+    assert "PRIVATE_TEST_TOKEN" not in out.getvalue() + err.getvalue()
