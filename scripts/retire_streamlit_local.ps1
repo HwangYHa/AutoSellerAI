@@ -19,7 +19,7 @@ if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
     throw "Docker is required to validate published ports. Nothing was removed."
 }
 # Important: Compose's full JSON contains expanded .env credentials.
-# NEVER print it, use ConvertFrom-Json on it, or include it in exceptions.
+# NEVER print it, feed it into PowerShell's JSON decoder, or log it in exceptions.
 # Python consumes stdin and prints only sanitized port-check status.
 & docker compose config --format json | & $py scripts/check_compose_legacy_ports.py --port 8501
 if ($LASTEXITCODE -ne 0) {
