@@ -747,6 +747,24 @@ def get_product_mapping(
     )
 
 
+@router.get("/product-mapping/live-audit")
+def get_supplier_live_audit(
+    sample_limit: int = Query(default=15, ge=1, le=100),
+    tid: int = Depends(tenant_id),
+) -> dict[str, Any]:
+    from app.os.supplier_live_audit import supplier_live_data_audit
+    return supplier_live_data_audit(tenant_id=tid, sample_limit=sample_limit)
+
+
+@router.get("/product-mapping/sync-history")
+def get_supplier_sync_history(
+    limit: int = Query(default=30, ge=1, le=100),
+    tid: int = Depends(tenant_id),
+) -> dict[str, Any]:
+    from app.os.supplier_live_audit import supplier_sync_history
+    return supplier_sync_history(tenant_id=tid, limit=limit)
+
+
 @router.get("/product-mapping/auto-match/latest")
 def get_latest_supplier_auto_match(tid: int = Depends(tenant_id)) -> dict[str, Any]:
     with get_db() as db:

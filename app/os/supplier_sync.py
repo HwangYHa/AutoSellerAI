@@ -84,30 +84,34 @@ def _restore_compliance(
         db.commit()
 
 
-def _offer_facts(offer: OSSupplierOffer) -> dict[str, int | None]:
+def _offer_facts(offer: OSSupplierOffer) -> dict[str, int | str | None]:
     return {
         "supply_price_krw": offer.supply_price_krw,
         "shipping_fee_krw": offer.shipping_fee_krw,
         "stock_qty": offer.stock_qty,
         "moq": offer.moq,
+        "lead_time_days": offer.lead_time_days,
+        "status": offer.status,
     }
 
 
 def _record_supplier_changes(
     *, tenant_id: int, supplier_id: int, product_id: int, source_id: str,
-    previous: dict[str, dict[str, int | None]],
+    previous: dict[str, dict[str, Any]],
 ) -> int:
-    updated = 0
+    """Append-only audit for changed/new/removed options; does not change offers."""
+    count = 0
     with get_db() as db:
         rows = db.query(OSSupplierOffer).filter(
             OSSupplierOffer.supplier_id == int(supplier_id),
             OSSupplierOffer.product_id == int(product_id),
             OSSupplierOffer.supplier_product_id == str(source_id),
         ).all()
+        remaining = dict(previous)
         for row in rows:
-            before = previous.get(str(row.supplier_variant_id))
-            if before is None:
-                continue
+            option_key = str(row.supplier_variant_id or "__default__")
+            old = remaining.pop(option_key, None)
+            before = old.get("facts", {}) if old else {}
             after = _offer_facts(row)
             if before == after:
                 continue
@@ -119,13 +123,29 @@ def _record_supplier_changes(
                     "supplier_id": int(supplier_id),
                     "product_id": int(product_id),
                     "supplier_product_id": str(source_id),
+                    "supplier_variant_id": str(row.supplier_variant_id or ""),
+                    "change_type": "created" if not old else "updated",
                     "before": before, "after": after,
                 }, ensure_ascii=False),
             ))
-            updated += 1
+            count += 1
+        for option_key, old in remaining.items():
+            db.add(OSAuditEvent(
+                tenant_id=int(tenant_id), actor="supplier-sync",
+                action="supplier.offer.facts.changed",
+                entity_type="supplier_offer", entity_id=str(old["offer_id"]),
+                data_json=json.dumps({
+                    "supplier_id": int(supplier_id),
+                    "product_id": int(product_id),
+                    "supplier_product_id": str(source_id),
+                    "supplier_variant_id": option_key,
+                    "change_type": "removed",
+                    "before": old["facts"], "after": {},
+                }, ensure_ascii=False),
+            ))
+            count += 1
         db.commit()
-    return updated
-
+    return count
 
 def sync_linked_supplier_offers(
     *,
@@ -190,7 +210,9 @@ def sync_linked_supplier_offers(
                     supplier_product_id=str(supplier_product_id),
                 )
                 previous = {
-                    str(row.supplier_variant_id): _offer_facts(row)
+                    str(row.supplier_variant_id or "__default__"): {
+                        "offer_id": int(row.id), "facts": _offer_facts(row),
+                    }
                     for row in db.query(OSSupplierOffer).filter(
                         OSSupplierOffer.supplier_id == int(supplier_id),
                         OSSupplierOffer.product_id == int(product_id),
