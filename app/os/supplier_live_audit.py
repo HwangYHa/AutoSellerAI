@@ -178,6 +178,7 @@ def classify_supplier_remote_offer(
     *, raw_id: str, saved_price: int | None, saved_shipping: int | None,
     saved_stock: int | None, saved_moq: int | None,
     remote: Any, evidence: dict[str, Any] | None = None,
+    saved_evidence: dict[str, bool] | None = None,
 ) -> tuple[str, list[str]]:
     """Classify a provider's exact item without falsely accepting unknown facts.
 
@@ -202,6 +203,11 @@ def classify_supplier_remote_offer(
         return "OUT_OF_STOCK", ["stock_qty"]
 
     saved_missing = []
+    # A stored numeric 0 without the associated known flag is NOT evidence.
+    # Sample is not ready if the verification row is absent.
+    for key in required:
+        if not (saved_evidence or {}).get(key):
+            saved_missing.append(key)
     if saved_price is None or int(saved_price) <= 0:
         saved_missing.append("supply_price_krw")
     if saved_shipping is None or int(saved_shipping) < 0:
@@ -240,8 +246,14 @@ def supplier_remote_sample(*, tenant_id: int = 1, per_supplier: int = 1) -> dict
             db.query(OSSupplier.code, OSSupplierOffer.supplier_product_id,
                      OSSupplierOffer.supply_price_krw,
                      OSSupplierOffer.shipping_fee_krw,
-                     OSSupplierOffer.stock_qty, OSSupplierOffer.moq)
+                     OSSupplierOffer.stock_qty, OSSupplierOffer.moq,
+                     OSOfferVerification.price_known,
+                     OSOfferVerification.shipping_fee_known,
+                     OSOfferVerification.stock_known,
+                     OSOfferVerification.moq_known,
+                     OSOfferVerification.variant_identity_verified)
             .join(OSSupplierOffer, OSSupplierOffer.supplier_id == OSSupplier.id)
+            .outerjoin(OSOfferVerification, OSOfferVerification.offer_id == OSSupplierOffer.id)
             .join(OSProduct, OSProduct.id == OSSupplierOffer.product_id)
             .filter(OSProduct.tenant_id == int(tenant_id),
                     OSSupplier.code.in_(sorted(SUPPORTED)),
@@ -249,9 +261,14 @@ def supplier_remote_sample(*, tenant_id: int = 1, per_supplier: int = 1) -> dict
             .order_by(OSSupplier.code.asc(), OSSupplierOffer.id.asc()).all()
         )
     batches: dict[str, list] = defaultdict(list)
-    for code, raw_id, price, shipping, stock, moq in rows:
+    for code, raw_id, price, shipping, stock, moq, pk, sk, stk, mk, vk in rows:
         if len(batches[code]) < per_supplier and str(raw_id) not in {x[0] for x in batches[code]}:
-            batches[code].append((str(raw_id), price, shipping, stock, moq))
+            batches[code].append((
+                str(raw_id), price, shipping, stock, moq,
+                {"price_known": bool(pk), "shipping_fee_known": bool(sk),
+                 "stock_known": bool(stk), "moq_known": bool(mk),
+                 "variant_identity_verified": bool(vk)},
+            ))
 
     results: list[dict[str, Any]] = []
     for code in sorted(SUPPORTED):
@@ -263,7 +280,7 @@ def supplier_remote_sample(*, tenant_id: int = 1, per_supplier: int = 1) -> dict
             results.append({"supplier": code, "status": "NO_LINKED_SAMPLE", "checked": 0})
             continue
 
-        for raw_id, saved_price, saved_shipping, saved_stock, saved_moq in batches[code]:
+        for raw_id, saved_price, saved_shipping, saved_stock, saved_moq, stored_proof in batches[code]:
             try:
                 remote = adapter.get_product(raw_id)
                 status, fields = classify_supplier_remote_offer(
@@ -274,6 +291,7 @@ def supplier_remote_sample(*, tenant_id: int = 1, per_supplier: int = 1) -> dict
                     saved_moq=saved_moq,
                     remote=remote,
                     evidence=_candidate_evidence(remote) if remote else None,
+                    saved_evidence=stored_proof,
                 )
                 results.append({"supplier": code, "status": status,
                                 "changed_fields": fields, "checked": 1})
