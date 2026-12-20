@@ -18,10 +18,11 @@ if (-not (Test-Path $py)) {
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
     throw "Docker is required to validate published ports. Nothing was removed."
 }
-# Important: Compose's full JSON contains expanded .env credentials.
-# NEVER print it, feed it into PowerShell's JSON decoder, or log it in exceptions.
-# Python consumes stdin and prints only sanitized port-check status.
-& docker compose config --format json | & $py scripts/check_compose_legacy_ports.py --port 8501
+# Important: Compose's expanded config includes real API keys and passwords.
+# Do not pipe the JSON via PowerShell 5.1: native pipeline encoding can corrupt
+# JSON; do not print, log, deserialize or echo Compose environment content.
+# Python captures Docker stdout in memory and prints only sanitized status.
+& $py scripts/check_compose_legacy_ports.py --from-compose --port 8501
 if ($LASTEXITCODE -ne 0) {
     throw "Port validation failed or 8501 is published. No package was removed."
 }

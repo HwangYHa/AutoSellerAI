@@ -54,7 +54,8 @@ def test_legacy_streamlit_retirement_is_opt_in_and_preserves_db():
 
 def test_retirement_never_prints_compose_environment_or_uses_ps51_json():
     script = Path("scripts/retire_streamlit_local.ps1").read_text(encoding="utf-8")
-    assert "docker compose config --format json | & $py scripts/check_compose_legacy_ports.py" in script
+    assert "& $py scripts/check_compose_legacy_ports.py --from-compose --port 8501" in script
+    assert "docker compose config --format json |" not in script
     assert "ConvertFrom-Json" not in script
     assert "Write-Output $published" not in script
 
@@ -88,3 +89,51 @@ def test_secret_safe_scanner_cli_does_not_echo_secrets():
     with patch("sys.argv", ["check_compose_legacy_ports.py"]), patch("sys.stdin", io.StringIO(payload)), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         assert main() == 0
     assert "PRIVATE_TEST_TOKEN" not in out.getvalue() + err.getvalue()
+
+
+
+def test_compose_scanner_captures_native_output_without_power_shell():
+    import json
+    from types import SimpleNamespace
+    from unittest.mock import patch
+    from scripts.check_compose_legacy_ports import capture_compose_config
+
+    fake = {
+        "services": {
+            "seller-api": {
+                "environment": {"SECRET_KEY": "SUPER_PRIVATE"},
+                "ports": [{"published": "8001", "target": 8001}],
+            }
+        }
+    }
+    completed = SimpleNamespace(returncode=0, stdout=json.dumps(fake).encode(), stderr=b"API_KEY=NOT_FOR_OUTPUT")
+    with patch("subprocess.run", return_value=completed) as invoke:
+        assert capture_compose_config() == fake
+        invoke.assert_called_once()
+        args, kwargs = invoke.call_args
+        assert args[0] == ["docker", "compose", "config", "--format", "json"]
+        assert kwargs["stdout"] == -1  # subprocess.PIPE
+        assert kwargs["stderr"] == -1
+        assert kwargs["timeout"] > 0
+
+
+def test_compose_scanner_hides_docker_errors_and_secrets():
+    import contextlib
+    import io
+    from types import SimpleNamespace
+    from unittest.mock import patch
+    from scripts.check_compose_legacy_ports import main
+
+    out = io.StringIO()
+    err = io.StringIO()
+    fail = SimpleNamespace(returncode=1, stdout=b"EXPOSED_SECRET_VALUE", stderr=b"EXPOSED_SECRET_VALUE")
+    with patch("sys.argv", ["scan", "--from-compose"]), patch("subprocess.run", return_value=fail):
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            assert main() == 3
+    assert "EXPOSED_SECRET_VALUE" not in (out.getvalue() + err.getvalue())
+
+
+def test_compose_scanner_detects_published_port_ranges():
+    from scripts.check_compose_legacy_ports import find_published_services
+    entries = {"services": {"legacy": {"ports": [{"published": "8500-8502", "target": 8500}]}}}
+    assert find_published_services(entries, 8501) == ["legacy"]
