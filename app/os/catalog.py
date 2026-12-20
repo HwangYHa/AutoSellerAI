@@ -49,6 +49,15 @@ def _ensure_supplier(db, code: str) -> OSSupplier:
 
 def _resolve_product(db, supplier: OSSupplier, item: SupplierCatalogItem, product_id: int | None) -> OSProduct:
     if product_id:
+        # A supplier product ID belongs to one master product only. Never let
+        # a refresh reparent an offer belonging to an unrelated product.
+        collision = db.query(OSSupplierOffer.id).filter(
+            OSSupplierOffer.supplier_id == int(supplier.id),
+            OSSupplierOffer.supplier_product_id == str(item.supplier_product_id),
+            OSSupplierOffer.product_id != int(product_id),
+        ).first()
+        if collision is not None:
+            raise ValueError("SUPPLIER_IDENTITY_ALREADY_LINKED_TO_ANOTHER_PRODUCT")
         row = db.query(OSProduct).filter_by(id=int(product_id)).first()
         if not row:
             raise ValueError("연결 대상 Product를 찾을 수 없습니다.")
