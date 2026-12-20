@@ -166,6 +166,83 @@ def prune_missing_failed_registry_entries(
         "errors": errors,
     }
 
+def task_journal_diagnostics(*, tenant_id: int = 1, limit: int = 25, now: datetime | None = None) -> dict[str, Any]:
+    """Read-only operational counters; no task deletes or retries.
+
+    Error bodies may contain addresses/keys from remote API responses. Return
+    coarse error categories rather than raw stack traces to the browser.
+    """
+    from sqlalchemy import func
+
+    ensure_os_schema()
+    now = now or datetime.utcnow()
+    queued_before = now - timedelta(minutes=STALE_QUEUED_MINUTES)
+    running_before = now - timedelta(minutes=STALE_RUNNING_MINUTES)
+    failures_since = now - timedelta(hours=24)
+    with get_db() as db:
+        base = db.query(OSBackgroundTask).filter(OSBackgroundTask.tenant_id == int(tenant_id))
+        stale_queued = base.filter(
+            OSBackgroundTask.status == "queued",
+            OSBackgroundTask.created_at < queued_before,
+        ).count()
+        stale_running = base.filter(
+            OSBackgroundTask.status == "running",
+            OSBackgroundTask.started_at.isnot(None),
+            OSBackgroundTask.started_at < running_before,
+        ).count()
+        failures = base.filter(
+            OSBackgroundTask.status.in_(["failed", "orphaned"]),
+            OSBackgroundTask.created_at >= failures_since,
+        )
+        failed_24h = failures.count()
+        grouped = (
+            db.query(OSBackgroundTask.task_type, func.count(OSBackgroundTask.id))
+            .filter(
+                OSBackgroundTask.tenant_id == int(tenant_id),
+                OSBackgroundTask.status.in_(["failed", "orphaned"]),
+                OSBackgroundTask.created_at >= failures_since,
+            )
+            .group_by(OSBackgroundTask.task_type)
+            .order_by(func.count(OSBackgroundTask.id).desc())
+            .limit(12)
+            .all()
+        )
+        recent = failures.order_by(OSBackgroundTask.id.desc()).limit(max(1, min(int(limit), 50))).all()
+        errors = []
+        for task in recent:
+            message = (task.error or "").lower()
+            if "404" in message or "not found" in message:
+                category = "API_NOT_FOUND"
+            elif "401" in message or "403" in message or "unauthorized" in message:
+                category = "API_AUTH"
+            elif "timeout" in message or "timed out" in message:
+                category = "TIMEOUT"
+            elif "stringdatarighttruncation" in message:
+                category = "DATA_LENGTH"
+            elif "locked" in message or "deadlock" in message:
+                category = "DB_CONTENTION"
+            else:
+                category = "OTHER"
+            errors.append({
+                "id": int(task.id),
+                "task_type": task.task_type,
+                "queue": task.queue_name,
+                "status": task.status,
+                "category": category,
+                "created_at": task.created_at.isoformat() if task.created_at else None,
+            })
+    return {
+        "ok": True, "stale_queued": stale_queued, "stale_running": stale_running,
+        "failed_24h": failed_24h,
+        "by_type": [{"task_type": kind, "count": count} for kind, count in grouped],
+        "recent": errors,
+        "safe_recovery_description": (
+            "기록과 Redis 상태를 비교해 안전 작업만 조정합니다. "
+            "기존 실패 작업을 일괄 재실행하거나 발주·상품 등록 작업을 자동 실행하지 않습니다."
+        ),
+    }
+
+
 def recover_stale_safe_tasks(
     redis: Redis | None = None,
     *,

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 
 import type { ProductRow } from "@/lib/api";
+import { MobileProductCards } from "@/components/mobile-workspace-cards";
 import { koStatus } from "@/lib/ko-labels";
 import { createBulkPriceProposals } from "./actions";
 
@@ -129,7 +130,8 @@ export function ProductWorkspace({
       {notice ? <div className="noticeBanner">{notice}</div> : null}
       {error ? <div className="errorBanner">{error}</div> : null}
 
-      <section className="workspaceToolbar panel">
+      <div className="operatorWorkspaceGrid">
+      <section className="workspaceToolbar panel" aria-label="상품 검색·상태 필터">
         <form className="workspaceSearch" action="/products" method="get">
           <div className="searchField">
             <span>⌕</span>
@@ -211,7 +213,9 @@ export function ProductWorkspace({
           </div>
         </div>
 
-        <div className="tableWrap">
+        <MobileProductCards items={items} selected={selected} toggle={toggle}
+          hrefFor={(id) => buildQuery(query, { selected: id })} />
+        <div className="tableWrap mobileCardsTableFallback">
           <table>
             <thead>
               <tr>
@@ -328,6 +332,7 @@ export function ProductWorkspace({
           </Link>
         </div>
       </section>
+      </div>
     </>
   );
 }

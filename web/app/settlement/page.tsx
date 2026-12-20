@@ -3,6 +3,7 @@ import Link from "next/link";
 import { PageShell } from "@/components/page-shell";
 import { commerceGet, type SettlementBoard } from "@/lib/api";
 import { koStatus } from "@/lib/ko-labels";
+import { MobileSettlementCards } from "@/components/mobile-workspace-cards";
 
 const won = new Intl.NumberFormat("ko-KR");
 const pct = (value: number) => `${(value * 100).toFixed(1)}%`;
@@ -220,7 +221,8 @@ export default async function SettlementPage({
         </div>
       </section>
 
-      <section className="workspaceToolbar panel settlementToolbar">
+      <div className="operatorWorkspaceGrid operatorSettlementGrid">
+      <section className="workspaceToolbar panel settlementToolbar" aria-label="정산 검색·위험 필터">
         <form className="workspaceSearch settlementSearch" action="/settlement" method="get">
           <div className="searchField">
             <span>⌕</span>
@@ -289,7 +291,8 @@ export default async function SettlementPage({
           </div>
         </div>
 
-        <div className="tableWrap">
+        <MobileSettlementCards items={data.items} />
+        <div className="tableWrap mobileCardsTableFallback">
           <table>
             <thead>
               <tr>
@@ -420,6 +423,7 @@ export default async function SettlementPage({
           </Link>
         </div>
       </section>
+      </div>
     </PageShell>
   );
 }

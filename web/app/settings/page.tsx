@@ -54,7 +54,7 @@ export default async function SettingsPage() {
       <SettingSection title="일반 설정" rows={[
         { label: "리스트 기본 조회 기간", value: "최근 30일", note: "주문·정산·작업 이력은 최근 30일을 기본 범위로 사용합니다." },
         { label: "표시 언어", value: "한국어", note: "운영 UI/상태/큐/작업명을 한국어로 표시합니다." },
-        { label: "운영 테마", value: "MercantOS Unified Dark", note: "단일 토큰 기반의 다크 운영 테마와 통일된 컴포넌트 규칙을 사용합니다." },
+        { label: "운영 테마", value: "MercantOS Workbench Light", note: "플레이오토형 밝은 통합 운영 콘솔과 남색 작업 바를 사용합니다. 상품·주문·정산 데이터는 유지됩니다." },
         { label: "개인 전용 권한", value: "무제한", note: "Plan_code 제한 없이 전체 기능을 사용합니다.", href: "/account" },
       ]} />
 
@@ -77,9 +77,10 @@ export default async function SettingsPage() {
       ]} />
 
       <SettingSection title="시스템 설정" rows={[
-        { label: "API 연동", value: `${integrations.metrics.marketplaces_configured}개 판매채널 연결`, note: "자격증명 원문을 UI에 노출하지 않고 어댑터 상태만 표시합니다.", href: "/integrations" },
+        { label: "API 연동", value: `${integrations.metrics.marketplaces_configured}개 판매채널 연결`, note: "판매채널·공급처·AI 서비스의 연동 정보를 입력하고 저장합니다.", href: "/settings/integrations#api-settings" },
         { label: "작업 완료 알림", value: "운영 관제", note: "백그라운드 작업·아웃박스·상태전이는 운영 화면에서 추적합니다.", href: "/operations" },
         { label: "사용자·권한", value: koRole(me.role), note: "현재 세션/역할/사용자 상태를 관리합니다.", href: "/account" },
+        { label: "사용자 매뉴얼", value: "운영 가이드", note: "공급처 매칭·주문 수집·모바일 접속까지 단계별 안내합니다.", href: "/help" },
         { label: "출시 준비", value: "운영 게이트", note: "프로덕션 준비상태·보안·백업·연동 검증을 확인합니다.", href: "/release" },
       ]} />
     </PageShell>

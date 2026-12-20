@@ -16,6 +16,7 @@ from app.os.catalog_contracts import SupplierCatalogItem, SupplierCatalogVariant
 from app.os.models import OSProduct, OSProductVariant, OSSupplier, OSSupplierOffer
 from app.os.quality_models import OSOfferVerification
 from app.os.schema import ensure_os_schema
+from app.suppliers.category import category_label
 
 
 def _json(value: Any) -> str:
@@ -48,6 +49,15 @@ def _ensure_supplier(db, code: str) -> OSSupplier:
 
 def _resolve_product(db, supplier: OSSupplier, item: SupplierCatalogItem, product_id: int | None) -> OSProduct:
     if product_id:
+        # A supplier product ID belongs to one master product only. Never let
+        # a refresh reparent an offer belonging to an unrelated product.
+        collision = db.query(OSSupplierOffer.id).filter(
+            OSSupplierOffer.supplier_id == int(supplier.id),
+            OSSupplierOffer.supplier_product_id == str(item.supplier_product_id),
+            OSSupplierOffer.product_id != int(product_id),
+        ).first()
+        if collision is not None:
+            raise ValueError("SUPPLIER_IDENTITY_ALREADY_LINKED_TO_ANOTHER_PRODUCT")
         row = db.query(OSProduct).filter_by(id=int(product_id)).first()
         if not row:
             raise ValueError("연결 대상 Product를 찾을 수 없습니다.")
@@ -73,7 +83,7 @@ def _resolve_product(db, supplier: OSSupplier, item: SupplierCatalogItem, produc
         sku=sku,
         name=item.name.strip(),
         brand=item.brand.strip(),
-        category=item.category.strip(),
+        category=category_label(item.category),
         origin=item.origin.strip(),
         material=item.material.strip(),
         status="review" if quality else "ready",
@@ -82,6 +92,7 @@ def _resolve_product(db, supplier: OSSupplier, item: SupplierCatalogItem, produc
             "images": list(item.images),
             "detail_images": list(item.detail_images),
             "detail_html": item.detail_html,
+            "supplier_category_raw": item.category,
             "supplier_origin": {
                 "supplier_code": item.supplier_code,
                 "supplier_product_id": item.supplier_product_id,
@@ -191,7 +202,7 @@ def ingest_supplier_catalog_item(
         if update_product_fields:
             product.name = item.name.strip() or product.name
             product.brand = item.brand.strip()
-            product.category = item.category.strip()
+            product.category = category_label(item.category)
             product.origin = item.origin.strip()
             product.material = item.material.strip()
             if product.status in {"draft", "review", "ready"}:
@@ -200,6 +211,7 @@ def ingest_supplier_catalog_item(
                 "images": list(item.images),
                 "detail_images": list(item.detail_images),
                 "detail_html": item.detail_html,
+                "supplier_category_raw": item.category,
                 "supplier_origin": {
                     "supplier_code": item.supplier_code,
                     "supplier_product_id": item.supplier_product_id,

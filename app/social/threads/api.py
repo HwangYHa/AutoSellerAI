@@ -154,7 +154,7 @@ def oauth_callback(code: str = Query(...), state: str = Query(...)):
         complete_oauth(code)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Threads OAuth failed: {exc}")
-    target = os.getenv("THREADS_OAUTH_SUCCESS_URL", "").strip() or os.getenv("SELLER_GUI_URL", "http://localhost:8501")
+    target = os.getenv("THREADS_OAUTH_SUCCESS_URL", "").strip() or os.getenv("SELLER_GUI_URL", "http://localhost:3000/threads")
     return RedirectResponse(target, status_code=302)
 
 

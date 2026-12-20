@@ -1,0 +1,501 @@
+/*
+ * MercantOS Workbench Light — original implementation informed by the
+ * user-provided PlayAuto reference screenshots. No PlayAuto assets copied.
+ * Imported AFTER all legacy styles. Shared functional pages/data unchanged.
+ */
+:root {
+  color-scheme: light;
+  --bg: #f4f7fb;
+  --surface: #ffffff;
+  --surface-2: #f6f8fc;
+  --surface-3: #edf3fa;
+  --line: #dce4ed;
+  --line-strong: #aebccc;
+  --text: #233348;
+  --text-strong: #142942;
+  --muted: #63768b;
+  --muted-2: #8091a4;
+  --accent: #0756b8;
+  --accent-strong: #004494;
+  --accent-soft: #e9f3ff;
+  --info: #1362bd;
+  --info-soft: #eaf3fd;
+  --warning: #ac7314;
+  --warning-soft: #fff6e7;
+  --danger: #c83d4b;
+  --danger-soft: #fff0f1;
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --control-h: 36px;
+  --shadow-soft: 0 3px 12px rgba(25,57,96,.06);
+  --shadow-float: 0 18px 48px rgba(19,43,74,.22);
+  --operator-navy: #08265a;
+  --operator-navy-deep: #071b42;
+  --operator-rail: #0a4fa5;
+  --operator-head: #3d5a73;
+}
+html, body { color-scheme:light; background:var(--bg)!important; color:var(--text)!important; }
+body { font-size:13px; line-height:1.55; }
+* { scrollbar-color:#c5d2df #f3f6fa; scrollbar-width:thin; }
+:where(a, button, input, select, textarea, summary):focus-visible {
+  outline:2px solid #1678dd!important; outline-offset:2px!important;
+}
+:where(input,select,textarea) { font:inherit; }
+:where(input,select,textarea)::placeholder { color:#93a1af; opacity:1; }
+:where(input,select,textarea):disabled { opacity:.6; cursor:not-allowed; }
+/* Application chrome: condensed PlayAuto-style left rail, two-layer top bar. */
+.appFrame { grid-template-columns:54px minmax(0,1fr)!important; min-height:100vh; }
+.workbenchFrame { min-width:0; }
+.operatorSidebar, .playautoSidebar {
+  position:sticky!important; z-index:85; top:0; height:100vh;
+  width:54px!important; min-width:54px;
+  display:flex!important; flex-direction:column!important; gap:0!important;
+  padding:0!important; border:0!important; background:var(--operator-rail)!important;
+  box-shadow:2px 0 7px rgba(21,49,93,.12)!important; overflow:visible!important;
+}
+.operatorSidebarLogo {
+  height:43px; width:54px; display:grid; place-items:center;
+  background:var(--operator-navy-deep); color:#fff; border-bottom:1px solid #163b77;
+}
+.operatorGlyph,.operatorBadgeMark {
+  display:grid; place-items:center; font-size:18px; font-weight:900; letter-spacing:-.08em;
+  width:28px; height:28px; border:2px solid currentColor; border-radius:7px;
+}
+.operatorMenuToggle {
+  width:54px; min-height:36px; display:grid; place-items:center; cursor:pointer;
+  border:0; background:#0b458f; color:#e7f4ff;
+}
+.operatorMenuToggle:hover,.operatorMenuToggle[aria-expanded="true"] { background:#0c67c3; }
+.operatorPrimaryRail,.playautoSidebar .operatorPrimaryRail {
+  flex:1 1 auto; overflow:auto; min-height:0; display:flex!important; flex-direction:column!important;
+  background:var(--operator-rail)!important; border:0!important; border-radius:0!important;
+  padding:5px 2px!important; margin:0; gap:0!important;
+}
+.operatorRailSlot { display:block; }
+.operatorPrimaryRail .primaryRailItem {
+  width:50px; min-width:0; min-height:53px; display:flex; flex-direction:column;
+  justify-content:center; align-items:center; gap:3px; padding:5px 1px;
+  border:0!important; border-radius:4px!important; box-shadow:none!important;
+  background:transparent!important; color:#d7e8fc!important;
+  font-size:10px!important; font-weight:650; line-height:1.1;
+}
+.operatorPrimaryRail .primaryRailItem:hover,
+.operatorPrimaryRail .primaryRailItem:focus-visible { background:#1a6dca!important; color:#fff!important; }
+.operatorPrimaryRail .primaryRailItemActive {
+  background:#f5f8fc!important; color:#0a4e9d!important;
+  border-radius:4px 0 0 4px!important; box-shadow:inset 3px 0 0 #80bdff!important;
+}
+.operatorRailHelp {
+  height:46px; color:#fff; border-top:1px solid rgba(255,255,255,.2);
+  display:grid; place-items:center;
+}
+.operatorRailHelp:hover { background:rgba(255,255,255,.13); }
+.operatorSecondaryRail,.operatorSidebar .operatorSecondaryRail {
+  position:absolute!important; z-index:100; top:43px; left:54px; height:calc(100vh - 43px);
+  width:225px; display:flex!important; flex-direction:column; overflow:hidden;
+  background:#fff!important; color:var(--text)!important; border:1px solid var(--line)!important;
+  border-radius:0 8px 8px 0!important; box-shadow:var(--shadow-float)!important;
+}
+.operatorSecondaryRail .secondaryRailHead {
+  background:#e8f1fb!important; height:48px; padding:0 14px;
+  color:var(--operator-navy)!important; font-size:14px; border-color:var(--line)!important;
+}
+.operatorSecondaryRail .secondaryRailHead button {
+  margin-left:auto; border:0; background:transparent; color:#4b6480; cursor:pointer;
+}
+.operatorSecondaryRail .secondaryRailNav { flex:1; padding:12px 9px; display:flex!important; gap:3px; }
+.operatorSecondaryRail .secondaryRailItem {
+  font-size:13px; padding:11px 10px; min-height:42px; color:#4a6078!important;
+  border-radius:5px;
+}
+.operatorSecondaryRail .secondaryRailItem:hover { background:#eaf3ff!important; color:var(--accent)!important; }
+.operatorSecondaryRail .secondaryRailItemActive { background:#dfeefe!important; color:#054e9a!important; font-weight:750; }
+.operatorSecondaryRail .secondaryRailFooter { padding:12px; background:#f7faff!important; border-color:var(--line)!important; }
+.operatorSecondaryRail .secondaryRailFooter a { font-size:12px; color:#55708c!important; }
+.operatorTop, .topWorkbenchBar.operatorTop {
+  position:sticky; top:0; z-index:70; background:#f6f8fb!important;
+  border-bottom:1px solid #cbd5e1!important; box-shadow:none!important; backdrop-filter:none!important;
+}
+.operatorTopBar,.topBrandRow.operatorTopBar {
+  height:43px; padding:0 14px; gap:15px;
+  background:linear-gradient(90deg,#081b42 0%,#0b3270 65%,#071b42 100%)!important;
+  border-bottom:1px solid #25528b!important; color:#fff;
+}
+.sellerCenterBadge {
+  display:inline-flex; align-items:center; gap:8px; padding:0; background:transparent!important;
+  color:#fff!important; font-size:15px!important; letter-spacing:-.02em;
+}
+.sellerCenterBadge .operatorBadgeMark { width:24px; height:24px; font-size:13px; border-radius:6px; }
+.sellerCenterBadge b { font-size:11px; padding:4px 8px; color:#13355b; background:#fff; border-radius:3px; margin-left:4px; }
+.operatorTopLinks { display:flex; gap:5px; align-items:center; min-width:0; }
+.operatorTopLinks a { display:inline-flex; align-items:center; gap:5px; padding:6px 9px; font-size:11px; color:#c1dbfa; border-radius:4px; }
+.operatorTopLinks a:hover { background:#1c4d8e; color:#fff; }
+.operatorTopBar .topAnnouncement { color:#bed3ed!important; font-size:11px; flex:1; }
+.operatorTopBar .topUtilities { margin-left:auto; display:flex; gap:3px; }
+.operatorTopBar .topUtilities a { width:35px; height:34px; color:#e4effb!important; border-radius:2px; }
+.operatorTopBar .topUtilities a:hover { background:#234b87; }
+.operatorTabToolbar,.workbenchTabRow.operatorTabToolbar {
+  display:flex!important; align-items:center; gap:8px;
+  min-height:47px; padding:5px 12px!important;
+  background:linear-gradient(#f7f9fc,#edf2f7)!important;
+}
+.operatorTabToolbar .workspaceTabs {
+  flex:1 1 auto; display:flex; align-items:center; min-width:120px; gap:4px;
+  overflow-x:auto; padding:0 1px 1px; scrollbar-width:thin;
+}
+.operatorTabShell {
+  flex:0 0 auto; display:inline-flex; align-items:center; height:35px;
+  background:#e2ebf4; border:1px solid #c8d5e3;
+  border-radius:6px 6px 0 0; max-width:200px;
+}
+.operatorTabShell:hover { background:#f4f7fa; }
+.operatorTabShellActive {
+  background:#fff; border-bottom-color:#fff; box-shadow:inset 0 3px 0 #0b63bb;
+}
+.operatorTabShell .workspaceTab, .operatorTabShell .workspaceTab:hover {
+  height:32px; min-width:0; display:flex; gap:6px; align-items:center;
+  padding:0 8px 0 12px; border:0!important; border-radius:0!important;
+  background:transparent!important; box-shadow:none!important; color:#47607b!important;
+  font-size:11px; font-weight:600;
+}
+.operatorTabShellActive .workspaceTab { color:#0b3d73!important; }
+.operatorTabShell .workspaceTab span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.operatorTabClose {
+  border:0; width:22px; height:24px; display:grid; place-items:center; cursor:pointer;
+  background:transparent; color:#697e93; margin-right:5px; border-radius:3px;
+}
+.operatorTabClose:hover { background:#dae5ee; color:#b42032; }
+.operatorTabToolbar .globalWorkbenchSearch {
+  height:34px; flex:0 1 310px; min-width:165px; max-width:350px;
+  border-color:#b8cadd!important; background:#fff!important; border-radius:4px!important;
+  grid-template-columns:70px minmax(0,1fr) 35px;
+}
+.operatorTabToolbar .globalWorkbenchSearch select,
+.operatorTabToolbar .globalWorkbenchSearch input,
+.operatorTabToolbar .globalWorkbenchSearch button {
+  color:#294360!important; background:#fff!important; min-width:0;
+  font-size:11px; border:0;
+}
+.operatorTabToolbar .globalWorkbenchSearch select { border-right:1px solid #d5dee8; }
+.operatorTabToolbar .globalWorkbenchSearch button { display:grid; place-items:center; cursor:pointer; color:#1a60a7!important; }
+.operatorTabToolbar .quickActionBar { display:flex; flex:0 0 auto; gap:5px; align-items:center; }
+.operatorTabToolbar .quickActionBar a,
+.operatorTabToolbar .quickActionBar button {
+  display:inline-flex; gap:5px; align-items:center; justify-content:center;
+  min-height:33px!important; padding:0 10px; font-size:11px; font-weight:700; cursor:pointer;
+}
+.operatorTabToolbar .quickRegister,
+.operatorTabToolbar .quickCollect { background:#0a5ab3!important; border-color:#0a5ab3!important; color:#fff!important; }
+.operatorTabToolbar .quickCollect { background:#048fae!important; border-color:#048fae!important; }
+.operatorTabToolbar .quickRegister:hover { background:#034687!important; }
+.operatorTabToolbar .quickCollect:hover { background:#087d99!important; }
+.operatorTabToolbar .quickSettings { background:#fff!important; border:1px solid #c7d5e5!important; color:#2b517b!important; }
+.operatorQuickMenu {
+  position:absolute; right:8px; top:calc(100% - 1px); z-index:120;
+  width:250px; display:grid; padding:7px; border:1px solid #bdcddd;
+  background:#fff; box-shadow:var(--shadow-float); border-radius:5px;
+}
+.operatorQuickMenu a { display:flex; gap:9px; align-items:center; padding:10px 9px; border-radius:4px; color:#233c56; font-size:12px; }
+.operatorQuickMenu a:hover { color:#064f9a; background:#eaf3ff; }
+/* Common content, dashboard and functional surfaces. */
+.mainArea {
+  max-width:none!important; width:100%!important; min-width:0;
+  padding:19px clamp(14px,2vw,34px) 66px!important; margin:0!important;
+  background:#f4f7fb!important;
+}
+.workbenchPageHeader {
+  display:flex; align-items:center; gap:12px; margin:0 0 15px!important;
+  padding:0 0 13px!important; border-bottom:1px solid #dae3ee!important;
+}
+.workbenchPageHeader h1 {
+  font-size:23px!important; line-height:1.2; letter-spacing:-.025em!important; color:#173b62!important;
+  margin:4px 0!important;
+}
+.workbenchPageHeader p { font-size:12px!important; line-height:1.5; color:#64788d!important; max-width:1000px; }
+.workbenchPageHeader .pageModeBadge { background:#eaf1f9!important; color:#6385a5!important; border:1px solid #d0e1f1!important; }
+.workbenchPageHeader .eyebrow, .eyebrow { color:#1467b1!important; letter-spacing:.04em!important; font-size:10px; }
+.liveBadge { background:#eff9f3!important; color:#207a47!important; border-color:#baddc9!important; }
+.statusDot { background:#1bae78!important; box-shadow:none!important; }
+.headerHint { color:#73869a!important; }
+.panel,.metricCard,.placeholderCard,.schedulerQuickCard,.loginCard {
+  background:#fff!important; border:1px solid #dce4ed!important;
+  border-radius:6px!important; box-shadow:0 2px 8px rgba(30,65,103,.035)!important;
+}
+.panel:not(.tablePanel) { padding:16px!important; }
+.panel h2,.panelHead h2 { color:#243d57!important; font-size:15px!important; }
+.panel h3 { color:#284966; }
+.panel p,.panel small { color:var(--muted); }
+.metricGrid { gap:10px!important; margin-bottom:14px!important; }
+.metricCard { min-height:100px!important; padding:15px 17px!important; background:linear-gradient(#fff,#fbfdff)!important; }
+.metricCard span { color:#728398!important; font-size:11px!important; }
+.metricCard strong { color:#103d6a!important; font-size:24px!important; }
+.metricCard small { color:#728398!important; font-size:10px!important; }
+.metricCard:nth-child(2) { border-top:3px solid #2371bc!important; }
+.metricCard:nth-child(3) { border-top:3px solid #4b9eba!important; }
+.metricCard:nth-child(4) { border-top:3px solid #6f88be!important; }
+.metricCard:nth-child(5) { border-top:3px solid #3b9b89!important; }
+.pipeline span,.workflowSafetyIntroGrid>div,.inventorySafetyGrid>div,
+.settlementTruthGrid>div { background:#edf5fd!important; border:1px solid #cbdeef!important; color:#285a85!important; }
+.accentPanel,.workflowSafetyIntro,.inventorySafetyPanel,.settlementTruthPanel {
+  background:linear-gradient(#ffffff,#f7fbff)!important;
+}
+.attentionList div { border-bottom-color:#e4eaf1!important; }
+.attentionList span { color:#5a6e82!important; }
+.attentionList strong { color:#183b66!important; }
+.roadmapPhase,.workspaceHubCard,.settingsTopSummary>div,.costGrid>div,
+.settlementPlatformCard,.schedulerQuickCard {
+  background:#fff!important; border-color:#dce4ed!important; box-shadow:none!important;
+}
+.roadmapPhase:hover,.workspaceHubCard:hover { border-color:#7db3e7!important; background:#f5f9ff!important; }
+.roadmapPhase strong,.workspaceHubCard strong { color:#1d476f!important; }
+.roadmapPercent { color:var(--accent)!important; }
+.progressTrack,.miniProgressTrack { background:#e5edf4!important; border-color:#cddae7!important; }
+.progressFill,.miniProgressFill { background:linear-gradient(90deg,#0051a4,#27a6d2)!important; }
+/* Controls and tables — compact enough for PlayAuto-style operations, but readable. */
+.primaryButton,
+.ghostButton,
+.dangerButton,
+.quickButton,
+.quickSettings,
+.statusTab,
+.gridActionToolbar a,
+.rowActionLinks a {
+  display:inline-flex; align-items:center; justify-content:center; gap:5px;
+  min-height:34px!important; padding:7px 12px;
+  font-size:12px!important; font-weight:650!important;
+  border-radius:4px!important; text-decoration:none;
+}
+.primaryButton {
+  background:#0759b3!important; border:1px solid #0759b3!important; color:#fff!important;
+}
+.primaryButton:hover { background:#00438c!important; }
+.ghostButton,.gridActionToolbar a,.rowActionLinks a,.quickSettings {
+  border:1px solid #cbd8e5!important; background:#fff!important; color:#3d5875!important;
+}
+.ghostButton:hover,.gridActionToolbar a:hover,.rowActionLinks a:hover {
+  background:#edf5ff!important; border-color:#80abd7!important; color:#03519f!important;
+}
+.dangerButton { border-color:#bd6571!important; background:#fff5f5!important; color:#b12336!important; }
+.dangerButton:hover { background:#ffe6e7!important; }
+button:disabled,a[aria-disabled="true"] { opacity:.53; cursor:not-allowed; }
+:where(.workspaceSearch,.batchMatchActions,.workflowForm,.connectionFields,.skuSearch,
+  .operatorHelpSearch,.inventoryPolicyFields,.agentForm) :where(input,select,textarea),
+:where(.orderSyncControls,.connectionFields) :where(input,select) {
+  background:#fff!important; color:#233a51!important;
+  border:1px solid #c9d6e4!important; border-radius:4px!important;
+  min-height:35px!important; font-size:12px!important;
+}
+:where(input,select,textarea):focus { border-color:#1b73c8!important; }
+.searchField { background:#fff!important; border:1px solid #c9d6e4!important; border-radius:4px!important; }
+.searchField>span { color:#6c8dae!important; }
+.workspaceToolbar { background:#fff!important; box-shadow:none!important; border-color:#d9e3ee!important; border-radius:5px!important; }
+.workspaceSearch { gap:7px; }
+.workspaceToolbar .statusTabs { flex-wrap:wrap; padding:0; overflow:visible; }
+.statusTab {
+  color:#526a82!important; background:#fff!important;
+  border:1px solid #cdd9e5!important; border-radius:3px!important; padding:6px 9px!important;
+}
+.statusTab:hover { background:#f1f7fe!important; color:#064d96!important; }
+.statusTabActive {
+  color:#fff!important; background:#0a59ac!important;
+  border-color:#0a59ac!important;
+}
+.tablePanel { background:#fff!important; overflow:hidden; }
+.tablePanel .panelHead {
+  padding:10px 14px!important; background:#f8fafc;
+  border-bottom:1px solid #d8e3ec!important;
+}
+.panelHead { margin-bottom:12px!important; }
+.panelHead .eyebrow { display:block; margin-bottom:2px; }
+.gridHeadRight,.gridActionToolbar { gap:7px; }
+.tableHeadMeta { font-size:11px; color:#70869c; }
+.tableWrap {
+  overflow:auto!important; max-height:min(70vh,820px); background:#fff!important; border-color:#d9e4ed!important;
+  scrollbar-color:#c6d3df #f4f7fb;
+}
+.tableWrap table,table { border-collapse:collapse; background:#fff; }
+.tableWrap th,th {
+  position:sticky; top:0; z-index:4;
+  padding:10px 11px!important;
+  background:var(--operator-head)!important; color:#fff!important;
+  font-size:11px!important; font-weight:650!important; letter-spacing:0;
+  border:1px solid #526f87!important; white-space:nowrap;
+}
+.tableWrap td,td {
+  padding:10px 11px!important; color:#314b62!important; font-size:12px!important;
+  border-bottom:1px solid #e2e9ef!important; border-color:#e2e9ef!important;
+  vertical-align:middle;
+}
+td strong { color:#253e56!important; }
+.cellSub,.mono { color:#8091a2!important; }
+tbody tr:nth-child(even) { background:#f8fafc!important; }
+tbody tr:hover { background:#eaf5ff!important; }
+tbody tr.bulkSelectedRow { background:#e7f2ff!important; }
+thead .checkCell { background:var(--operator-head)!important; }
+.tablePager { background:#fff!important; border-top:1px solid #e0e8f1!important; color:#596f83!important; }
+.rowLink,.tableWrap td a { color:#195f9a; }
+.rowLink:hover,.tableWrap td a:hover { color:#0059b3; text-decoration:underline; }
+.statePill { background:#e6f7ef!important; border:1px solid #b4e3cc!important; color:#1e7f55!important; }
+.riskPill { background:#fff0f0!important; border:1px solid #efc7cc!important; color:#b32a40!important; }
+.channelPill { background:#ecf4fd!important; border-color:#cedff1!important; color:#356f9c!important; }
+.noticeBanner { background:#edf8f2!important; color:#27674a!important; border-color:#bce2ce!important; }
+.errorBanner,.runtimeAttention,.agentProposalNotice {
+  background:#fff4f4!important; color:#a43241!important; border-color:#edc1c6!important;
+}
+.selectionActionBar { background:#eaf4ff!important; border-color:#bcd5ed!important; }
+.selectionSummary strong { color:#174779!important; }
+.selectionSummary span { color:#5e7891!important; }
+/* Settings + API forms mirror the familiar full-row administrator settings. */
+.settingsTopSummary { margin-bottom:16px!important; }
+.settingsTopSummary>div {
+  min-height:76px; border-radius:4px!important;
+  background:#fff!important; padding:12px 14px!important;
+}
+.settingsTopSummary span,.settingsTopSummary small { color:#61788f!important; font-size:11px!important; }
+.settingsTopSummary strong { color:#153d68!important; font-size:17px!important; }
+.settingsSection { margin:0 0 19px; }
+.settingsSection>h2 { font-size:14px!important; font-weight:700; color:#7c8998!important; }
+.settingsRows { background:#fff!important; border:1px solid #d4dce5!important; border-radius:4px!important; }
+.settingsRow { border-color:#dbe3eb!important; }
+.settingsRow summary {
+  min-height:46px; grid-template-columns:minmax(180px,.8fr) minmax(180px,1.5fr) 24px;
+  padding:8px 17px; font-size:12px!important; color:#31495f!important;
+}
+.settingsRow summary span { color:#324a63!important; }
+.settingsRow summary strong { color:#274560!important; font-size:12px; font-weight:550; }
+.settingsRow summary i { color:#3b87bb!important; }
+.settingsRow[open] summary { background:#f2f8ff!important; }
+.settingsRowBody {
+  background:#fafdff!important; border-color:#d7e2ed!important;
+  padding:15px 18px!important; align-items:flex-start;
+}
+.settingsRowBody p { color:#627990!important; font-size:12px!important; }
+.settingsRowBody form { width:100%; }
+.connectionFields label { color:#425e78; }
+.connectionFields input { background:#fff!important; border:1px solid #c7d8e6!important; }
+.integrationToolbar { background:#eaf3ff!important; }
+.integrationToolbar strong { color:#1c4571; }
+.integrationToolbar span { color:#607c97; }
+/* Two pane SKU compare and operational workflows. */
+.playautoConsole,.batchMatchPanel { background:#fff!important; }
+.skuWorkbench { grid-template-columns:minmax(310px,.42fr) minmax(0,.58fr); min-height:610px; }
+.skuPane { padding:14px!important; }
+.skuMasterPane { background:#fafcff; border-right:1px solid #d8e3ee!important; }
+.skuRows { max-height:610px; gap:3px; }
+.skuRow { border:1px solid #e4eaf0; padding:10px 12px; border-radius:3px; color:#253e58; }
+.skuRowSelected { background:#e8f3ff!important; border-color:#85b3e1!important; }
+.skuRow:hover { background:#f0f7ff!important; border-color:#b2cfe9!important; }
+.skuRow strong { color:#24466a; }
+.skuSelected { background:#f2f7fd; border-color:#d4e4f4; border-radius:4px; color:#31506f; }
+.quickCollectCard,.quickChannelCard,.mobileOperatorCard { background:#fff!important; border-color:#dce5ed!important; }
+.quickCollectCard h3 { color:#20476c; }
+.quickCollectCard p { color:#657b90; }
+.statusTabActive,.operatorPrimaryRail .primaryRailItemActive { font-weight:800; }
+.operatorHelpCode { color:#d7e9fc!important; background:#142943!important; border-color:#203e61!important; }
+/* Side drawers and search popovers need light mode, no inherited dark panels. */
+.detailDrawer {
+  background:#fff!important; color:#263d55!important; border-color:#cad8e5!important;
+  box-shadow:-15px 0 48px rgba(20,40,63,.20)!important;
+}
+.drawerBackdrop { background:rgba(16,43,77,.3)!important; }
+.drawerHead { background:#f9fbfe!important; }
+.drawerHead h2 { color:#153f68!important; }
+.drawerClose { color:#43637f!important; }
+.detailFacts>div,.detailSection { border-color:#dce5ed!important; background:#fff!important; }
+.loginCard { background:#fff!important; color:#26415e!important; }
+.operatorManualGrid .manualChapter { background:#fff!important; }
+.operatorHelpSearch input { background:#fff!important; color:#263f58!important; }
+:where(.orderSyncStatus,.muted,.cellSub) { color:#74869b!important; }
+/* Mobile: keep the real card interfaces, avoid tiny desktop grids. */
+@media (max-width:1200px) {
+  .operatorTabToolbar .globalWorkbenchSearch { max-width:250px; }
+  .operatorTopBar .topAnnouncement { display:none; }
+}
+@media (max-width:980px) {
+  .operatorTabToolbar { flex-wrap:wrap!important; }
+  .operatorTabToolbar .workspaceTabs { flex:1 1 100%; }
+  .operatorTabToolbar .globalWorkbenchSearch { flex:1 1 220px; max-width:none; }
+  .metricGrid { grid-template-columns:repeat(2,minmax(0,1fr))!important; }
+  .settingsTopSummary { grid-template-columns:repeat(2,minmax(0,1fr))!important; }
+  .skuWorkbench { grid-template-columns:1fr!important; }
+  .skuMasterPane { border-right:0!important; border-bottom:1px solid #d8e2ec!important; }
+}
+/* Legacy tablet CSS switches the grid off at 900px; keep the desktop rail
+ * until the explicitly-designed mobile header takes over at 760px. */
+@media (min-width:761px) and (max-width:900px) {
+  .appFrame { display:grid!important; grid-template-columns:54px minmax(0,1fr)!important; }
+  .operatorSidebar { width:54px!important; height:100vh!important; position:sticky!important; }
+}
+@media (max-width:760px) {
+  .appFrame { display:block!important; }
+  .operatorSidebar { width:100%!important; height:46px!important; min-height:46px; position:relative!important; flex-direction:row!important; z-index:85; }
+  .operatorSidebarLogo { height:46px; flex:0 0 48px; width:48px; }
+  .operatorMenuToggle { flex:0 0 43px; width:43px; }
+  .operatorPrimaryRail { flex-direction:row!important; flex:1; overflow:auto; padding:0 3px!important; align-items:center; }
+  .operatorRailSlot { flex:0 0 auto; }
+  .operatorPrimaryRail .primaryRailItem { width:51px; min-height:43px; font-size:9px!important; gap:1px; }
+  .operatorPrimaryRail .primaryRailItem svg { width:16px; height:16px; }
+  .operatorRailHelp { height:46px; width:36px; }
+  .operatorSecondaryRail { top:46px!important; left:0!important; height:min(75vh,610px)!important; width:min(310px,92vw)!important; }
+  .operatorTop { position:sticky; top:0; z-index:65; }
+  .operatorTopBar { height:39px; padding:0 8px; }
+  .operatorTopLinks { display:none; }
+  .sellerCenterBadge { font-size:13px!important; }
+  .operatorTopBar .topUtilities { margin-left:auto; }
+  .operatorTabToolbar { gap:6px; min-height:45px; padding:6px 8px!important; }
+  .operatorTabShell { height:32px; }
+  .operatorTabShell .workspaceTab { height:30px; }
+  .mainArea { padding:13px 11px 55px!important; }
+  .workbenchPageHeader { flex-wrap:wrap; }
+  .workbenchPageHeader h1 { font-size:20px!important; }
+  .workbenchPageHeader .headerActions { display:none; }
+  .panel:not(.tablePanel) { padding:12px!important; }
+  .metricCard { padding:12px!important; }
+  .metricCard strong { font-size:21px!important; }
+  .twoCol { grid-template-columns:1fr; }
+  .quickCollectGrid,.quickChannelCards { grid-template-columns:1fr!important; }
+  .mobileOperatorCards { display:grid; }
+  .mobileCardsTableFallback { display:none!important; }
+  .settingsRow summary { grid-template-columns:1fr 20px; gap:5px; }
+  .settingsRow summary strong { grid-column:1; }
+  .settingsRow summary i { grid-column:2; grid-row:1/3; }
+  .operatorTabToolbar .quickActionBar a,.operatorTabToolbar .quickActionBar button { min-height:38px!important; }
+  .tableWrap { max-height:none; }
+}
+@media (max-width:460px) {
+  .operatorTopBar .topUtilities a { width:29px; }
+  .sellerCenterBadge b { display:none; }
+  .operatorTabToolbar .globalWorkbenchSearch { flex:1 1 100%; }
+  .operatorTabToolbar .quickActionBar { margin-left:auto; }
+  .metricGrid,.settingsTopSummary { grid-template-columns:repeat(2,minmax(0,1fr))!important; }
+  .metricCard { min-width:0; }
+  .metricCard strong { font-size:18px!important; }
+  .operatorPrimaryRail .primaryRailItem { width:47px; }
+}
+
+/* Quick registration chooser: a functional workflow menu, no fake registration. */
+.operatorRegisterPopover { position:relative; flex:0 0 auto; }
+.operatorRegisterPopover>summary { list-style:none; cursor:pointer; }
+.operatorRegisterPopover>summary::-webkit-details-marker { display:none; }
+.operatorRegisterPopover .operatorRegisterPanel {
+  position:absolute; z-index:130; top:calc(100% + 7px); left:auto; right:0;
+  display:flex; flex-direction:column; gap:5px; width:min(310px,90vw);
+  padding:14px; color:#25435f!important; background:#fff!important;
+  border:1px solid #aecbe3!important; border-radius:6px!important;
+  box-shadow:0 18px 45px rgba(28,54,92,.22)!important;
+}
+.operatorRegisterPopover .operatorRegisterPanel strong { color:#163f69; font-size:13px; }
+.operatorRegisterPopover .operatorRegisterPanel p { font-size:12px; line-height:1.55; color:#58728b!important; }
+.operatorRegisterPopover .operatorRegisterPanel a {
+  display:flex; align-items:center; justify-content:flex-start;
+  min-height:35px; background:#f8fbff!important; color:#315477!important;
+  border:1px solid #d6e4f0!important; border-radius:4px;
+  text-decoration:none;
+}
+.operatorRegisterPopover .operatorRegisterPanel a:hover {
+  background:#edf6ff!important; color:#0a5ba9!important;
+  border-color:#9dc3e8!important;
+}
+.operatorRegisterPopover .operatorRegisterPanel small { font-size:10px; color:#72879a; }

@@ -8,12 +8,13 @@ import base64
 import io
 import logging
 import time
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import httpx
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
-from app.config import get_settings
+from app.config import Settings, get_settings
 
 logger = logging.getLogger(__name__)
 API = "https://api.commerce.naver.com/external"
@@ -64,8 +65,9 @@ def commerce_secret_valid(value: str) -> bool:
 
 
 class SmartStoreUploader:
-    def __init__(self):
-        s = get_settings()
+    def __init__(self, settings: Settings | None = None):
+        s = settings or get_settings()
+        self._settings = s
         self._client_id = s.naver_client_id.strip()
         self._client_secret = normalize_commerce_secret(s.naver_client_secret)
         self._after_service_phone = (s.naver_after_service_phone or "010-0000-0000").strip()
@@ -99,7 +101,7 @@ class SmartStoreUploader:
             timeout=10,
         )
         if r.status_code not in (200, 201):
-            raise ValueError(f"네이버 Commerce API 인증 실패 HTTP {r.status_code}: {r.text[:300]}")
+            raise ValueError(f"네이버 Commerce API 인증 실패 HTTP {r.status_code}")
         data = r.json()
         self._access_token = data["access_token"]
         self._token_exp = time.time() + data.get("expires_in", 3600)
@@ -315,130 +317,160 @@ class SmartStoreUploader:
         return {"optionCombinationSortType": "CREATE", "optionCombinationGroupNames": groups, "optionCombinations": combinations, "useStockManagement": True}
 
     @staticmethod
-    def _normalize_order_datetime(value: str, *, end_of_day: bool = False) -> str:
-        raw = str(value or "").strip()
+    def _order_datetime(value: str, *, end_of_day: bool = False) -> datetime:
+        raw = str(value).strip()
         if len(raw) == 8 and raw.isdigit():
-            from datetime import datetime, timezone, timedelta
             parsed = datetime.strptime(raw, "%Y%m%d")
             if end_of_day:
                 parsed = parsed.replace(hour=23, minute=59, second=59, microsecond=999000)
-            kst = timezone(timedelta(hours=9))
-            return parsed.replace(tzinfo=kst).isoformat(timespec="milliseconds")
-        return raw
+        else:
+            parsed = datetime.fromisoformat(raw)
+        kst = timezone(timedelta(hours=9))
+        return parsed.astimezone(kst) if parsed.tzinfo else parsed.replace(tzinfo=kst)
+
+    @staticmethod
+    def _parse_product_order(row: dict[str, Any]) -> dict[str, Any]:
+        content = row.get("content", row)
+        order = content["order"]
+        product_order = content["productOrder"]
+        shipping = product_order.get("shippingAddress") or content.get("shippingAddress") or {}
+        order_id = str(order.get("orderId") or "").strip()
+        item_id = str(product_order.get("productOrderId") or row.get("productOrderId") or "").strip()
+        if not order_id or not item_id:
+            raise ValueError("스마트스토어 주문 응답에 주문번호 또는 상품주문번호가 없습니다.")
+
+        quantity = int(next((product_order[key] for key in (
+            "remainQuantity", "quantity", "initialQuantity",
+        ) if product_order.get(key) is not None), 1))
+        listed_price = product_order.get("unitPrice")
+        line_total = next((product_order[key] for key in (
+            "remainProductAmount", "initialProductAmount", "totalProductAmount",
+        ) if product_order.get(key) not in (None, "")), None)
+        paid_total = next((product_order[key] for key in (
+            "remainPaymentAmount", "initialPaymentAmount", "totalPaymentAmount",
+        ) if product_order.get(key) not in (None, "")), 0)
+        if line_total is not None:
+            unit_price = float(line_total) / max(1, quantity)
+        elif listed_price not in (None, ""):
+            unit_price = float(listed_price) + float(product_order.get("optionPrice") or 0)
+        else:
+            unit_price = float(paid_total) / max(1, quantity)
+
+        return {
+            "orderId": order_id,
+            "productOrderId": item_id,
+            "originProductNo": str(product_order.get("originalProductId") or ""),
+            "channelProductNo": str(product_order.get("productId") or ""),
+            "productName": str(product_order.get("productName") or ""),
+            "quantity": quantity,
+            "unitPrice": unit_price,
+            "buyerName": str(order.get("ordererName") or ""),
+            "receiverName": str(shipping.get("name") or ""),
+            "receiverAddr": f"{shipping.get('baseAddress') or ''} {shipping.get('detailedAddress') or ''}".strip(),
+            "receiverPhone": str(shipping.get("tel1") or shipping.get("tel2") or ""),
+            "shippingMessage": str(product_order.get("shippingMemo") or ""),
+            "orderedAt": str(order.get("paymentDate") or order.get("orderDate") or ""),
+            "status": str(product_order.get("productOrderStatus") or ""),
+            "claimStatus": str(product_order.get("claimStatus") or ""),
+        }
+
+    @staticmethod
+    def _order_response(response: httpx.Response) -> Any:
+        if response.status_code != 200:
+            raise ValueError(f"스마트스토어 주문 조회 HTTP {response.status_code}")
+        payload = response.json()
+        if not isinstance(payload, dict) or ("data" not in payload and not payload.get("traceId")):
+            raise ValueError("스마트스토어 주문 응답의 형식이 올바르지 않습니다.")
+        return payload.get("data")
 
     def get_orders(
         self,
         from_date: str = "",
         to_date: str = "",
         pay_status: str = "PAYMENT_DONE",
-        limit: int = 100,
+        limit: int | None = 100,
         *,
         raise_on_error: bool = False,
     ) -> list[dict]:
-        if not from_date or not to_date:
-            from datetime import datetime, timedelta, timezone
-            kst = timezone(timedelta(hours=9))
-            now = datetime.now(kst)
-            from_date = (now - timedelta(hours=24)).isoformat(timespec="milliseconds")
-            to_date = now.isoformat(timespec="milliseconds")
-        else:
-            from_date = self._normalize_order_datetime(from_date)
-            to_date = self._normalize_order_datetime(to_date, end_of_day=True)
-
+        """Read up to limit orders, or all pages and date windows when limit is None."""
         self._ensure_token()
-        status_map = {
-            "PAYMENT_DONE": "PAYED",
-            "PAYED": "PAYED",
-        }
-        params = {
-            "from": from_date,
-            "to": to_date,
-            "rangeType": "PAYED_DATETIME",
-            "page": 1,
-            "pageSize": max(1, min(int(limit), 300)),
-            "quantityClaimCompatibility": "true",
-        }
-        normalized_status = status_map.get(str(pay_status or "").strip().upper())
-        if normalized_status:
-            params["productOrderStatuses"] = normalized_status
-
         try:
-            r = httpx.get(
-                f"{API}/v1/pay-order/seller/product-orders",
-                params=params,
-                headers=self._headers(),
-                timeout=20,
-            )
-            if r.status_code != 200:
-                message = f"스마트스토어 주문 수집 HTTP {r.status_code}: {r.text[:300]}"
-                if raise_on_error:
-                    raise ValueError(message)
-                logger.warning("%s", message)
-                return []
+            kst = timezone(timedelta(hours=9))
+            end = self._order_datetime(to_date, end_of_day=True) if to_date else datetime.now(kst)
+            start = self._order_datetime(from_date) if from_date else end - timedelta(days=1)
+            if start > end:
+                raise ValueError("스마트스토어 주문 조회 시작일이 종료일보다 늦습니다.")
+            start = start.replace(microsecond=start.microsecond // 1000 * 1000)
+            end = end.replace(microsecond=end.microsecond // 1000 * 1000)
+            status = str(pay_status or "").strip().upper()
+            params: dict[str, Any] = {
+                "rangeType": "PAYED_DATETIME",
+                "quantityClaimCompatibility": "true",
+            }
+            if status in {"PAYMENT_DONE", "PAYED"}:
+                params["productOrderStatuses"] = "PAYED"
 
-            data = r.json()
-            contents = (data.get("data") or {}).get("contents", []) if isinstance(data, dict) else []
-            results: list[dict[str, Any]] = []
-            for row in contents if isinstance(contents, list) else []:
-                if not isinstance(row, dict):
-                    continue
-                content = row.get("content") or {}
-                if not isinstance(content, dict):
-                    content = {}
-                order = content.get("order") or {}
-                product_order = content.get("productOrder") or {}
-                shipping = product_order.get("shippingAddress") or content.get("shippingAddress") or {}
-                if not isinstance(order, dict):
-                    order = {}
-                if not isinstance(product_order, dict):
-                    product_order = {}
-                if not isinstance(shipping, dict):
-                    shipping = {}
-
-                quantity = int(
-                    product_order.get("remainQuantity")
-                    or product_order.get("quantity")
-                    or product_order.get("initialQuantity")
-                    or 1
-                )
-                direct_unit_price = product_order.get("unitPrice")
-                if direct_unit_price not in (None, ""):
-                    unit_price = float(direct_unit_price or 0)
-                else:
-                    total_payment = float(
-                        product_order.get("remainPaymentAmount")
-                        or product_order.get("initialPaymentAmount")
-                        or 0
+            remaining = max(1, int(limit)) if limit is not None else None
+            orders: dict[str, dict] = {}
+            while start <= end:
+                window_end = min(end, start + timedelta(days=1))
+                page = 1
+                page_size = min(remaining, 300) if remaining is not None else 300
+                while True:
+                    response = httpx.get(
+                        f"{API}/v1/pay-order/seller/product-orders",
+                        params={
+                            **params,
+                            "from": start.isoformat(timespec="milliseconds"),
+                            "to": window_end.isoformat(timespec="milliseconds"),
+                            "page": page,
+                            "pageSize": page_size,
+                        },
+                        headers=self._headers(),
+                        timeout=20,
                     )
-                    unit_price = total_payment / quantity if quantity > 0 else total_payment
-
-                results.append({
-                    "orderId": str(order.get("orderId") or ""),
-                    "productOrderId": str(
-                        row.get("productOrderId")
-                        or product_order.get("productOrderId")
-                        or ""
-                    ),
-                    "originProductNo": str(product_order.get("originalProductId") or ""),
-                    "productName": str(product_order.get("productName") or ""),
-                    "quantity": quantity,
-                    "unitPrice": unit_price,
-                    "buyerName": str(order.get("ordererName") or ""),
-                    "receiverName": str(shipping.get("name") or ""),
-                    "receiverAddr": (
-                        f"{shipping.get('baseAddress') or ''} {shipping.get('detailedAddress') or ''}"
-                    ).strip(),
-                    "receiverPhone": str(shipping.get("tel1") or ""),
-                    "shippingMessage": str(product_order.get("shippingMemo") or ""),
-                    "orderedAt": str(order.get("paymentDate") or order.get("orderDate") or ""),
-                    "status": str(product_order.get("productOrderStatus") or ""),
-                })
-            return results
+                    data = self._order_response(response)
+                    if data is None:
+                        break
+                    if not isinstance(data, dict) or not isinstance(data.get("contents"), list):
+                        raise ValueError("스마트스토어 주문 목록 응답의 형식이 올바르지 않습니다.")
+                    rows = [self._parse_product_order(row) for row in data["contents"]]
+                    for order in rows:
+                        orders[order["productOrderId"]] = order
+                        if remaining is not None and len(orders) >= remaining:
+                            return list(orders.values())
+                    pagination = data.get("pagination") or {}
+                    if not pagination.get("hasNext"):
+                        break
+                    if not rows or pagination.get("page", page) != page:
+                        raise ValueError("스마트스토어 주문 페이지가 진행되지 않았습니다.")
+                    page += 1
+                if window_end == end:
+                    break
+                # Both boundaries are inclusive and Naver uses millisecond precision.
+                start = window_end + timedelta(milliseconds=1)
+            return list(orders.values())
         except Exception as exc:
             if raise_on_error:
                 raise
-            logger.error("스마트스토어 주문 수집 실패: %s", exc)
+            logger.warning("스마트스토어 주문 수집 실패: %s", type(exc).__name__)
             return []
+
+    def get_product_order(self, product_order_id: str) -> dict[str, Any] | None:
+        """Recover one order using Naver's product order number, without changing it."""
+        response = httpx.post(
+            f"{API}/v1/pay-order/seller/product-orders/query",
+            headers=self._headers(),
+            json={"productOrderIds": [product_order_id], "quantityClaimCompatibility": True},
+            timeout=20,
+        )
+        data = self._order_response(response)
+        if data is None:
+            return None
+        if not isinstance(data, list):
+            raise ValueError("스마트스토어 단건 주문 응답의 형식이 올바르지 않습니다.")
+        orders = [self._parse_product_order(row) for row in data]
+        return next((row for row in orders if row["productOrderId"] == product_order_id), None)
 
     def dispatch_product_order(self, product_order_id: str, delivery_company: str, tracking_number: str) -> dict:
         self._ensure_token()
@@ -679,8 +711,9 @@ _uploader: SmartStoreUploader | None = None
 
 def get_smartstore_uploader() -> SmartStoreUploader:
     global _uploader
-    if _uploader is None:
-        _uploader = SmartStoreUploader()
+    settings = get_settings()
+    if _uploader is None or _uploader._settings is not settings:
+        _uploader = SmartStoreUploader(settings)
     return _uploader
 
 

@@ -28,7 +28,7 @@ export default async function ImageStudioPage({ searchParams }: { searchParams: 
     <PageShell
       eyebrow="AI 콘텐츠 · 이미지 생성"
       title="AI 이미지 스튜디오"
-      description="8501의 Stable Diffusion 인물 이미지 도구를 3000에서 운영합니다. WebUI와 image-worker가 모두 준비된 경우에만 생성 작업을 큐에 등록합니다."
+      description="Stable Diffusion에서 인물 이미지를 생성합니다."
     >
       {notice ? <div className="noticeBanner">{notice}</div> : null}
       {error ? <div className="errorBanner">{error}</div> : null}
@@ -74,7 +74,7 @@ export default async function ImageStudioPage({ searchParams }: { searchParams: 
 
         <article className="panel">
           <span className="eyebrow">체형 프리셋</span>
-          <h2>8501 체형 설정 재사용</h2>
+          <h2>체형 프리셋</h2>
           <p className="muted">키·체중·BMI 등은 참고 메타데이터이며 실제 생성 목표 수치가 아닙니다. 프롬프트에는 인상·실루엣·근육·의상 핏 중심 표현만 사용됩니다.</p>
           <div className="profileChipGrid">{profiles.profiles.map((name) => <span className="channelPill" key={name}>{name}</span>)}</div>
           <div className="drawerList compact">{profiles.notes.map((note) => <article key={note}><small>{note}</small></article>)}</div>

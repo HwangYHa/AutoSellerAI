@@ -76,6 +76,9 @@ class Settings(BaseSettings):
     domemai_api_key: str = ""
     onchannel_login_id: str = ""
     onchannel_login_pw: str = ""
+    onchannel_openapi_token: str = ""
+    domesin_member_id: str = ""
+    domesin_api_key: str = ""
 
     # 오너클랜 판매사 API (JWT + GraphQL)
     ownerclan_username: str = ""
@@ -112,6 +115,16 @@ class Settings(BaseSettings):
     # 네이버 쇼핑 검색 + 데이터랩
     naver_search_client_id: str = ""
     naver_search_client_secret: str = ""
+
+    naver_api_hub_client_id: str = ""
+    naver_api_hub_client_secret: str = ""
+    naver_searchads_api_key: str = ""
+    naver_searchads_secret_key: str = ""
+    naver_searchads_customer_id: str = ""
+
+    sd_webui_url: str = "http://127.0.0.1:7860"
+    sd_webui_username: str = ""
+    sd_webui_password: str = ""
 
     # Claude AI
     claude_api_key: str = ""
@@ -165,7 +178,7 @@ class Settings(BaseSettings):
     threads_app_secret: str = ""
     threads_oauth_redirect_uri: str = ""
     threads_oauth_success_url: str = ""
-    seller_gui_url: str = "http://localhost:8501"
+    seller_gui_url: str = "http://localhost:3000/threads"
     threads_token_encryption_key: str = ""
     threads_verify_token: str = ""
     threads_graph_base_url: str = "https://graph.threads.net"
@@ -197,7 +210,7 @@ class Settings(BaseSettings):
 _settings_cache: Settings | None = None
 
 
-def get_settings() -> Settings:
+def get_base_settings() -> Settings:
     global _settings_cache
     if _settings_cache is None:
         hydrate_secret_environment()
@@ -205,8 +218,28 @@ def get_settings() -> Settings:
     return _settings_cache
 
 
+_effective_cache: tuple[Settings, dict, Settings] | None = None
+
+
+def get_settings() -> Settings:
+    from app.security.integration_settings import ALLOWED_FIELDS, connection_overrides
+
+    global _effective_cache
+    base = get_base_settings()
+    overrides = connection_overrides()
+    if not overrides:
+        return base
+    cached = _effective_cache
+    if cached and cached[0] is base and cached[1] is overrides:
+        return cached[2]
+    settings = base.model_copy(update={key: value for key, value in overrides.items() if key in ALLOWED_FIELDS})
+    _effective_cache = (base, overrides, settings)
+    return settings
+
+
 def reload_settings() -> Settings:
     """설정 캐시를 무효화하고 .env를 재로드한다."""
-    global _settings_cache
+    global _settings_cache, _effective_cache
     _settings_cache = None
+    _effective_cache = None
     return get_settings()

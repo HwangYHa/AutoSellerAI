@@ -1,7 +1,8 @@
 """Stable tenant-aware HTTP contract for AutoSellerAI Commerce OS v4."""
 from __future__ import annotations
 
-from datetime import datetime
+import json
+from datetime import datetime, timezone, timedelta
 from typing import Any, Generic, TypeVar
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
@@ -10,6 +11,7 @@ from pydantic import BaseModel, Field
 from app.db import get_db
 from app.integrations.marketplaces import list_marketplace_adapters
 from app.observability import observability_status
+from app.suppliers.registry import supplier_codes
 from app.os.ai_agent import query_operations_conversation
 from app.os.ad_attribution import ad_cost_fact_status, ingest_ad_cost_facts, reconcile_ad_cost_facts
 from app.os.ai_conversation import conversation_view
@@ -46,7 +48,8 @@ from app.os.control_center_read_model import (
 )
 from app.os.commands import COMMAND_ROUTES, stage_command
 from app.os.commerce_ops import set_shipment_hold
-from app.os.models import OSApprovalRequest, OSSettlementLine
+from app.os.models import OSApprovalRequest, OSBackgroundTask, OSSettlementLine, OSAuditEvent
+from app.os.saas_models import DEFAULT_TENANT_ID
 from app.os.operations import request_order_fulfillment
 from app.os.inventory_ops_service import create_inventory_stock_proposals, update_inventory_policies
 from app.os.product_bulk import create_bulk_price_proposals, create_listing_price_proposals
@@ -120,6 +123,15 @@ class SafeTaskRequest(BaseModel):
     dedupe_key: str = ""
 
 
+class OrderSyncRequest(BaseModel):
+    hours: int = Field(default=168, ge=1, le=720)
+
+
+class IntegrationSettingsRequest(BaseModel):
+    values: dict[str, str] = Field(default_factory=dict, max_length=30)
+    remove: set[str] = Field(default_factory=set, max_length=30)
+
+
 class OrderMappingReconcileRequest(BaseModel):
     limit: int = Field(default=1000, ge=1, le=5000)
 
@@ -187,7 +199,7 @@ class SupplierFailoverRequest(BaseModel):
 
 
 class SupplierSyncRequest(BaseModel):
-    supplier_codes: list[str] = Field(default_factory=lambda: ["onchannel", "ownerclan"])
+    supplier_codes: list[str] = Field(default_factory=lambda: list(supplier_codes()))
     limit: int = Field(default=100, ge=1, le=500)
     create_failover_proposals: bool = True
 
@@ -276,6 +288,21 @@ class BulkInventoryPolicyRequest(BaseModel):
 
 class BulkInventoryStockProposalRequest(BaseModel):
     product_ids: list[int] = Field(min_length=1, max_length=200)
+
+
+class SupplierAutoMatchRequest(BaseModel):
+    limit: int = Field(default=10, ge=1, le=25)
+    start_after: int | None = Field(default=None, ge=0)
+    supplier_codes: list[str] = Field(default_factory=lambda: list(supplier_codes()))
+    candidates_per_supplier: int = Field(default=5, ge=1, le=10)
+    dry_run: bool = True
+
+
+class SupplierAutomationSettingsRequest(BaseModel):
+    auto_match_enabled: bool = False
+    auto_match_interval_minutes: int = Field(default=180, ge=30, le=1440)
+    supplier_refresh_enabled: bool = False
+    supplier_refresh_interval_minutes: int = Field(default=360, ge=30, le=1440)
 
 
 class SupplierLinkRequest(BaseModel):
@@ -720,6 +747,175 @@ def get_product_mapping(
     )
 
 
+@router.get("/product-mapping/live-audit")
+def get_supplier_live_audit(
+    sample_limit: int = Query(default=15, ge=1, le=100),
+    tid: int = Depends(tenant_id),
+) -> dict[str, Any]:
+    from app.os.supplier_live_audit import supplier_live_data_audit
+    return supplier_live_data_audit(tenant_id=tid, sample_limit=sample_limit)
+
+
+@router.get("/product-mapping/sync-history")
+def get_supplier_sync_history(
+    limit: int = Query(default=30, ge=1, le=100),
+    tid: int = Depends(tenant_id),
+) -> dict[str, Any]:
+    from app.os.supplier_live_audit import supplier_sync_history
+    return supplier_sync_history(tenant_id=tid, limit=limit)
+
+
+@router.get("/product-mapping/auto-match/latest")
+def get_latest_supplier_auto_match(tid: int = Depends(tenant_id)) -> dict[str, Any]:
+    with get_db() as db:
+        row = (db.query(OSBackgroundTask)
+               .filter_by(tenant_id=int(tid), task_type="supplier_auto_match")
+               .order_by(OSBackgroundTask.id.desc()).first())
+        if row is None:
+            return {"task_id": None, "status": "not_started", "scanned": 0,
+                    "linked": 0, "review": 0, "failed": 0, "items": []}
+        try:
+            result = json.loads(row.result_json or "{}")
+        except ValueError:
+            result = {}
+        return {"task_id": row.id, "status": row.status,
+                "error": str(row.error or "")[:500],
+                "scanned": int(result.get("scanned", 0)),
+                "linked": int(result.get("linked", 0)),
+                "review": int(result.get("review", 0)),
+                "failed": int(result.get("failed", 0)),
+                "next_cursor": int(result.get("next_cursor", 0)),
+                "dry_run": result.get("dry_run"),
+                "items": result.get("items", [])[:25]}
+
+
+@router.get("/product-mapping/review-queue")
+def get_supplier_review_queue(tid: int = Depends(tenant_id)) -> dict[str, Any]:
+    from app.os.models import OSProduct, OSSupplier, OSSupplierOffer
+    unresolved: dict[int, dict[str, Any]] = {}
+    with get_db() as db:
+        jobs = (db.query(OSBackgroundTask)
+                .filter_by(tenant_id=int(tid), task_type="supplier_auto_match", status="succeeded")
+                .order_by(OSBackgroundTask.id.desc()).limit(100).all())
+        for job in jobs:
+            try:
+                result = json.loads(job.result_json or "{}")
+            except (ValueError, TypeError):
+                continue
+            for row in result.get("items", []):
+                if row.get("status") not in {"REVIEW", "ERROR"}:
+                    continue
+                pid = int(row.get("product_id") or 0)
+                if not pid or pid in unresolved:
+                    continue
+                unresolved[pid] = {
+                    "product_id": pid, "name": str(row.get("name") or "")[:400],
+                    "status": row.get("status"),
+                    "reason": ", ".join(str(x) for x in row.get("reasons", []))[:500],
+                    "job_id": int(job.id),
+                }
+        ids = list(unresolved)
+        if not ids:
+            return {"count": 0, "items": []}
+        active_ids = {int(x[0]) for x in (
+            db.query(OSProduct.id)
+            .filter(OSProduct.tenant_id == int(tid), OSProduct.id.in_(ids),
+                    OSProduct.fulfillment_mode == "dropship").all()
+        )}
+        linked_ids = {int(x[0]) for x in (
+            db.query(OSSupplierOffer.product_id)
+            .join(OSSupplier, OSSupplier.id == OSSupplierOffer.supplier_id)
+            .filter(OSSupplierOffer.product_id.in_(ids),
+                    OSSupplier.code.in_(supplier_codes()),
+                    OSSupplierOffer.status == "active").distinct().all()
+        )}
+        items = [unresolved[pid] for pid in ids if pid in active_ids and pid not in linked_ids]
+        return {"count": len(items), "items": items[:100]}
+
+
+@router.post("/product-mapping/auto-match")
+def post_supplier_auto_match(
+    body: SupplierAutoMatchRequest,
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    _ = actor
+    selected = sorted(set(x.strip().lower() for x in body.supplier_codes))
+    unsupported = set(selected) - set(supplier_codes())
+    if unsupported:
+        raise HTTPException(status_code=422, detail="지원하지 않는 공급처: " + ", ".join(sorted(unsupported)))
+    return enqueue_task(
+        "supplier_auto_match",
+        {"tenant_id": tid, "limit": body.limit, "start_after": body.start_after,
+         "dry_run": body.dry_run, "supplier_codes": selected,
+         "candidates_per_supplier": body.candidates_per_supplier, "source": "manual"},
+        dedupe_key=f"supplier_auto_match:manual:{tid}:{body.start_after}:{body.dry_run}",
+    )
+
+
+def _supplier_scheduler_status() -> dict[str, Any]:
+    from app.os.commerce_automation_models import OSSchedulerRule
+    from app.os.scheduler import ensure_default_scheduler_rules
+    ensure_default_scheduler_rules()
+    with get_db() as db:
+        rows = db.query(OSSchedulerRule).filter(
+            OSSchedulerRule.task_type.in_(["supplier_auto_match", "supplier_offer_sync"])
+        ).all()
+        return {
+            row.task_type: {
+                "enabled": bool(row.enabled),
+                "interval_minutes": int(row.interval_minutes),
+                "last_enqueued_at": row.last_enqueued_at.isoformat() if row.last_enqueued_at else None,
+            }
+            for row in rows
+        }
+
+
+@router.get("/product-mapping/automation")
+def get_supplier_automation(tid: int = Depends(tenant_id)) -> dict[str, Any]:
+    _ = tid
+    return _supplier_scheduler_status()
+
+
+@router.post("/product-mapping/automation")
+def update_supplier_automation(
+    body: SupplierAutomationSettingsRequest,
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    from app.os.commerce_automation_models import OSSchedulerRule
+    from app.os.scheduler import ensure_default_scheduler_rules
+    _ = actor
+    if tid != DEFAULT_TENANT_ID:
+        raise HTTPException(status_code=403, detail="기본 작업공간 관리자만 스케줄을 변경할 수 있습니다.")
+    ensure_default_scheduler_rules()
+    config = {
+        "supplier_auto_match": (body.auto_match_enabled, body.auto_match_interval_minutes),
+        "supplier_offer_sync": (body.supplier_refresh_enabled, body.supplier_refresh_interval_minutes),
+    }
+    with get_db() as db:
+        for task_type, (enabled, interval) in config.items():
+            row = db.query(OSSchedulerRule).filter_by(task_type=task_type).first()
+            if not row:
+                raise HTTPException(status_code=409, detail=f"{task_type} 기본 스케줄 설정을 찾지 못했습니다.")
+            if task_type == "supplier_offer_sync" and enabled and not row.enabled:
+                # Web toggles cannot bypass the actual owner-PC supplier-API gate.
+                proof = (db.query(OSAuditEvent)
+                    .filter_by(tenant_id=int(tid), action="supplier.refresh.activation_gate.passed",
+                               entity_type="scheduler_rule", entity_id=str(row.id))
+                    .order_by(OSAuditEvent.id.desc()).first())
+                checked_at = proof.created_at if proof else None
+                if checked_at is not None and checked_at.tzinfo is None:
+                    checked_at = checked_at.replace(tzinfo=timezone.utc)
+                if checked_at is None or datetime.now(timezone.utc) - checked_at > timedelta(hours=24):
+                    raise HTTPException(status_code=409,
+                        detail="공급처 정기 동기화 활성화 전 운영 PC에서 공급처 API 실데이터 검증이 필요합니다. scripts/operational_rollout.ps1 -SkipDeploy -EnableScheduledSupplierRefresh 실행 후 다시 확인하세요.")
+            row.enabled = enabled
+            row.interval_minutes = interval
+        db.commit()
+    return _supplier_scheduler_status()
+
+
 @router.get("/product-mapping/{product_id}/candidates")
 def get_supplier_mapping_candidates(
     product_id: int,
@@ -884,6 +1080,59 @@ def get_orders(
         offset=offset,
     )
     return CollectionResponse(items=rows, count=len(rows), limit=limit, offset=offset).model_dump()
+
+
+@router.get("/orders/sync/status")
+def order_sync_status(tid: int = Depends(tenant_id)) -> dict[str, Any]:
+    from app.os.commerce_automation_models import OSSchedulerRule
+    from app.os.connections import configured_order_channels
+    from app.os.scheduler import DEFAULT_JOBS, _enabled
+
+    defaults = DEFAULT_JOBS["order_sync"]
+    with get_db() as db:
+        rule = db.query(OSSchedulerRule).filter_by(task_type="order_sync").first()
+        task_query = db.query(OSBackgroundTask).filter_by(task_type="order_sync", tenant_id=tid)
+        latest = task_query.order_by(OSBackgroundTask.id.desc()).first()
+        last_success = task_query.filter_by(status="succeeded").order_by(OSBackgroundTask.finished_at.desc()).first()
+        result = json.loads(latest.result_json or "{}") if latest else {}
+        return {
+            "automatic": _enabled() and (rule.enabled if rule else True),
+            "interval_minutes": rule.interval_minutes if rule else defaults["default_minutes"],
+            "channels": configured_order_channels() if tid == DEFAULT_TENANT_ID else [],
+            "latest": ({
+                "id": latest.id, "status": latest.status,
+                "error": (result.get("order_sync_message") or "주문 동기화에 실패했습니다. 다시 시도하거나 작업 내역을 확인하세요.")
+                if latest.status == "failed" else "",
+                "new": result.get("bridge", {}).get("new_order_items", 0),
+                "collected": {
+                    code: (result.get("orders") or {}).get(code, {}).get("collected", 0)
+                    for code in ("coupang", "smartstore")
+                    if (result.get("orders") or {}).get(code) and not result["orders"][code].get("skipped")
+                },
+            } if latest else None),
+            "last_success_at": last_success.finished_at.replace(tzinfo=timezone.utc)
+            if last_success and last_success.finished_at else None,
+        }
+
+
+@router.post("/orders/collect")
+def queue_order_collection(
+    body: OrderSyncRequest = OrderSyncRequest(),
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    from app.os.connections import configured_order_channels
+
+    if tid != DEFAULT_TENANT_ID:
+        raise HTTPException(status_code=403, detail="기본 작업공간에서 주문을 동기화하세요.")
+    channels = configured_order_channels()
+    if not channels:
+        raise HTTPException(status_code=409, detail="연동 화면에서 쿠팡 또는 스마트스토어 주문 API를 먼저 설정하세요.")
+    return enqueue_task(
+        "order_sync",
+        {"tenant_id": tid, "hours": body.hours, "channels": channels, "source": "manual"},
+        dedupe_key=f"order_sync:manual:{tid}:{body.hours}:{','.join(channels)}",
+    )
 
 
 @router.post("/orders/bulk/shipment-hold")
@@ -1288,6 +1537,19 @@ def shadow_evaluate(
     )
 
 
+@router.post("/suppliers/{code}/probe")
+def probe_supplier_connection(
+    code: str,
+    actor: AuthActor = Depends(require_permission("operate")),
+) -> dict[str, Any]:
+    from app.os.connections import probe_supplier_api
+
+    try:
+        return probe_supplier_api(code)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @router.post("/suppliers/sync-linked")
 def sync_linked_suppliers(
     body: SupplierSyncRequest,
@@ -1298,10 +1560,11 @@ def sync_linked_suppliers(
     codes = sorted({
         str(code or "").strip().lower()
         for code in body.supplier_codes
-        if str(code or "").strip().lower() in {"onchannel", "ownerclan"}
+        if str(code or "").strip().lower() in supplier_codes()
     })
     if not codes:
         raise HTTPException(status_code=422, detail="동기화할 지원 공급처가 없습니다.")
+    minute = int(datetime.now(timezone.utc).timestamp()) // 60
     return enqueue_task(
         "supplier_offer_sync",
         {
@@ -1311,7 +1574,7 @@ def sync_linked_suppliers(
             "create_failover_proposals": body.create_failover_proposals,
         },
         queue_name="auto",
-        dedupe_key=f"supplier_offer_sync:{tid}:{','.join(codes)}",
+        dedupe_key=f"supplier_offer_sync:{tid}:{','.join(codes)}:{body.limit}:{body.create_failover_proposals}:{minute}",
     )
 
 
@@ -1345,6 +1608,54 @@ def get_learning_profile(
     tid: int = Depends(tenant_id),
 ) -> dict[str, Any]:
     return learning_profile(tenant_id=tid, product_id=product_id)
+
+
+@router.get("/integrations/settings")
+def get_integration_settings(
+    actor: AuthActor = Depends(require_permission("integrations.manage")),
+) -> dict[str, Any]:
+    from app.os.connections import connection_settings_view
+
+    if actor.tenant_id != DEFAULT_TENANT_ID:
+        raise HTTPException(status_code=403, detail="기본 작업공간에서 연동을 설정하세요.")
+    return connection_settings_view()
+
+
+@router.put("/integrations/settings/{code}")
+def put_integration_settings(
+    code: str,
+    body: IntegrationSettingsRequest,
+    actor: AuthActor = Depends(require_permission("integrations.manage")),
+) -> dict[str, Any]:
+    from app.os.connections import update_connection_settings
+    from app.security.data_protection import EncryptionKeyUnavailable
+    from app.security.integration_settings import FIELDS
+
+    if actor.tenant_id != DEFAULT_TENANT_ID:
+        raise HTTPException(status_code=403, detail="기본 작업공간에서 연동을 설정하세요.")
+    if code not in FIELDS:
+        raise HTTPException(status_code=404, detail="연동 서비스를 찾을 수 없습니다.")
+    try:
+        update_connection_settings(code, body.values, body.remove)
+    except EncryptionKeyUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"ok": True}
+
+
+@router.post("/integrations/marketplaces/{code}/probe")
+def probe_marketplace(
+    code: str,
+    actor: AuthActor = Depends(require_permission("integrations.manage")),
+) -> dict[str, Any]:
+    from app.os.connections import probe_marketplace_orders
+
+    if actor.tenant_id != DEFAULT_TENANT_ID:
+        raise HTTPException(status_code=403, detail="기본 작업공간에서 연동을 확인하세요.")
+    if code not in {"coupang", "smartstore"}:
+        raise HTTPException(status_code=404, detail="판매채널을 찾을 수 없습니다.")
+    return probe_marketplace_orders(code)
 
 
 @router.get("/integrations")
@@ -1510,6 +1821,29 @@ def get_release_readiness(
     tid: int = Depends(tenant_id),
 ) -> dict[str, Any]:
     return get_production_readiness(tid, strict=strict)
+
+
+@router.get("/operations/tasks/diagnostics")
+def get_task_journal_diagnostics(
+    limit: int = Query(default=25, ge=1, le=50),
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operations.recover")),
+) -> dict[str, Any]:
+    from app.os.task_recovery import task_journal_diagnostics
+    _ = actor
+    return task_journal_diagnostics(tenant_id=tid, limit=limit)
+
+
+@router.post("/operations/tasks/prune-missing-failed-registry")
+def prune_missing_failed_registry(
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operations.recover")),
+) -> dict[str, Any]:
+    from app.os.task_recovery import prune_missing_failed_registry_entries
+    _ = tid, actor
+    # Removes only dangling Redis failed-registry pointers; never deletes
+    # actual jobs, historical DB records or retries dangerous operations.
+    return prune_missing_failed_registry_entries(max_per_queue=500)
 
 
 @router.post("/operations/tasks/recover-safe")
