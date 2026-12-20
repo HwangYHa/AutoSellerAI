@@ -1793,6 +1793,29 @@ def get_release_readiness(
     return get_production_readiness(tid, strict=strict)
 
 
+@router.get("/operations/tasks/diagnostics")
+def get_task_journal_diagnostics(
+    limit: int = Query(default=25, ge=1, le=50),
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operations.recover")),
+) -> dict[str, Any]:
+    from app.os.task_recovery import task_journal_diagnostics
+    _ = actor
+    return task_journal_diagnostics(tenant_id=tid, limit=limit)
+
+
+@router.post("/operations/tasks/prune-missing-failed-registry")
+def prune_missing_failed_registry(
+    tid: int = Depends(tenant_id),
+    actor: AuthActor = Depends(require_permission("operations.recover")),
+) -> dict[str, Any]:
+    from app.os.task_recovery import prune_missing_failed_registry_entries
+    _ = tid, actor
+    # Removes only dangling Redis failed-registry pointers; never deletes
+    # actual jobs, historical DB records or retries dangerous operations.
+    return prune_missing_failed_registry_entries(max_per_queue=500)
+
+
 @router.post("/operations/tasks/recover-safe")
 def recover_safe_tasks(
     tid: int = Depends(tenant_id),
