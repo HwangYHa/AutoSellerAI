@@ -161,7 +161,8 @@ export function OrderWorkspace({
       {notice ? <div className="noticeBanner">{notice}</div> : null}
       {error ? <div className="errorBanner">{error}</div> : null}
 
-      <section className="workspaceToolbar panel">
+      <div className="operatorWorkspaceGrid">
+      <section className="workspaceToolbar panel" aria-label="주문 검색·상태 필터">
         <form className="workspaceSearch" action="/orders" method="get">
           <div className="searchField">
             <span aria-hidden="true">⌕</span>
@@ -416,6 +417,7 @@ export function OrderWorkspace({
           </Link>
         </div>
       </section>
+      </div>
     </>
   );
 }

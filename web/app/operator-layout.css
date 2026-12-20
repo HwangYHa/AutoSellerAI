@@ -1,0 +1,170 @@
+/*
+ * Product / Order / Inventory: PlayAuto-style filters at left, dense data right.
+ * Pages still use the existing validated forms and server actions.
+ */
+.operatorWorkspaceGrid {
+  display:grid; grid-template-columns:222px minmax(0,1fr); gap:12px;
+  align-items:start; margin-bottom:20px; min-width:0;
+}
+.operatorWorkspaceGrid > .workspaceToolbar {
+  grid-column:1; grid-row:1 / span 10;
+  align-self:start; position:sticky!important; top:106px!important;
+  min-width:0; padding:14px!important; margin:0!important;
+  border:1px solid #d4e0ec!important;
+  border-radius:4px!important; background:#f9fbfe!important;
+  box-shadow:none!important;
+  display:flex!important; flex-direction:column!important; gap:15px!important;
+  max-height:calc(100vh - 123px); overflow-y:auto;
+}
+.operatorWorkspaceGrid > .workspaceToolbar::before {
+  content:attr(aria-label);
+  display:block; margin:-14px -14px 4px; padding:12px 13px;
+  background:#e7f0f9; border-bottom:1px solid #cbdbe9;
+  color:#173e67; font-size:13px; font-weight:750;
+}
+.operatorWorkspaceGrid > :not(.workspaceToolbar) { grid-column:2; min-width:0; width:100%; margin:0; }
+.operatorWorkspaceGrid > .selectionActionBar { position:relative!important; top:auto!important; }
+.operatorWorkspaceGrid .workspaceSearch {
+  display:flex!important; flex-direction:column!important; gap:8px!important;
+  align-items:stretch!important; width:100%; min-width:0;
+}
+.operatorWorkspaceGrid .workspaceSearch .searchField {
+  min-width:0!important; width:100%!important; display:grid;
+  grid-template-columns:27px minmax(0,1fr);
+}
+.operatorWorkspaceGrid .workspaceSearch input { width:100%!important; min-width:0!important; }
+.operatorWorkspaceGrid .workspaceSearch select { width:100%!important; min-width:0!important; }
+.operatorWorkspaceGrid .workspaceSearch button,
+.operatorWorkspaceGrid .workspaceSearch a { width:100%; min-height:36px!important; }
+.operatorWorkspaceGrid .statusTabs {
+  border-top:1px solid #dae4ee; padding-top:12px!important;
+  display:grid!important; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px!important;
+  overflow:visible;
+}
+.operatorWorkspaceGrid .statusTab {
+  min-height:34px; font-size:11px!important; padding:6px 5px!important; text-align:center;
+}
+.operatorWorkspaceGrid .orderSyncToolbar {
+  margin-top:0; border-top:1px solid #dbe5ed; padding-top:12px;
+}
+.operatorWorkspaceGrid .orderSyncControls {
+  display:flex; flex-direction:column; align-items:stretch; width:100%; gap:7px;
+}
+.operatorWorkspaceGrid .orderSyncControls select,
+.operatorWorkspaceGrid .orderSyncControls button { width:100%; min-height:36px; }
+.operatorWorkspaceGrid .orderSyncToolbar form:not(.orderSyncControls) { width:100%; }
+.operatorWorkspaceGrid .orderSyncToolbar form:not(.orderSyncControls) button { width:100%; }
+.operatorWorkspaceGrid .orderSyncStatus {
+  display:flex; flex-direction:column; align-items:flex-start; font-size:11px!important;
+  gap:4px; line-height:1.5; border-top:1px dashed #d0dfeb; padding-top:9px;
+}
+.operatorWorkspaceGrid .tablePanel {
+  align-self:stretch; min-width:0; min-height:470px; border-radius:4px!important;
+}
+.operatorWorkspaceGrid .tableWrap { max-height:min(72vh,900px); }
+.operatorWorkspaceGrid .tableHeadMeta { display:flex; gap:9px; }
+.operatorWorkspaceGrid .selectionActionBar { border-radius:4px!important; }
+/* Quick operations live in the same shell and get consistent spacing. */
+.operatorDashboardActions {
+  display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px;
+  margin-bottom:12px;
+}
+.operatorDashboardActions a {
+  display:flex; align-items:center; gap:12px; min-width:0; min-height:80px;
+  padding:12px 14px; border:1px solid #d5e2ee; border-left:3px solid #0e65b6;
+  border-radius:4px; background:#fff; color:#274865; text-decoration:none;
+}
+.operatorDashboardActions a:hover { border-color:#8dbce9; background:#f7fbff; }
+.operatorDashboardActions a:nth-child(2) { border-left-color:#2787af; }
+.operatorDashboardActions a:nth-child(3) { border-left-color:#37a29a; }
+.operatorDashboardActions a:nth-child(4) { border-left-color:#7283bf; }
+.operatorDashboardIcon {
+  flex:0 0 33px; width:33px; height:33px; display:grid; place-items:center;
+  background:#e9f3ff; color:#06529e; font-weight:800; border-radius:4px; font-size:12px;
+}
+.operatorDashboardActions a>span:nth-child(2) { display:flex; flex-direction:column; gap:3px; min-width:0; flex:1; }
+.operatorDashboardActions strong { font-size:13px; color:#204765; }
+.operatorDashboardActions small { font-size:11px; color:#72899d; }
+.operatorDashboardActions a>span:last-child { color:#3179bc; font-size:20px; }
+.operatorProcessFlow { margin-bottom:13px; padding:15px!important; }
+.operatorProcessFlow .panelHead { margin-bottom:11px!important; }
+.operatorProcessSteps {
+  display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:0;
+  border:1px solid #d5e2ed; background:#fff; border-radius:4px; overflow:hidden;
+}
+.operatorProcessSteps a {
+  position:relative; min-width:0; display:flex; align-items:center; gap:9px; flex-wrap:wrap;
+  min-height:78px; padding:14px 12px; border-right:1px solid #dde6ee;
+}
+.operatorProcessSteps a:last-child { border-right:0; }
+.operatorProcessSteps a:hover { background:#edf6ff; }
+.operatorProcessSteps span {
+  display:grid; place-items:center; flex:0 0 27px; width:27px; height:27px;
+  background:#eff5fc; border:1px solid #cfdfee; border-radius:50%;
+  color:#0d61b5; font-size:11px; font-weight:800;
+}
+.operatorProcessSteps strong { color:#234a70; font-size:12px; white-space:nowrap; }
+.operatorProcessSteps small { flex:1 1 100%; margin-left:36px; font-size:10px; color:#7c90a3; }
+/* Stop default dark backgrounds in informative sub-panels and filter widgets. */
+:where(.summaryCard,.operatingCard,.workflowCard,.costCard,
+  .operatorHelpSearch,.mobileOperatorCard,.mobileHomeTile,.mobileHomeRow,
+  .quickCollectCard,.quickChannelCard) {
+  background:#fff!important; border-color:#dce5ec!important; color:#263e55!important;
+}
+:where(.mobileOperatorCard,.mobileHomeRow,.mobileHomeTile) strong { color:#183d64!important; }
+:where(.mobileCardEyebrow,.mobileCardFacts span,.mobileHomeTile small) { color:#6a7d90!important; }
+:where(.mobileCardWarning) { background:#fff7ec!important; color:#906016!important; }
+:where(.workflowSafetyIntro,.runtimePanel,.journalPanel,.integrationToolbar,
+  .inventorySafetyPanel,.settlementTruthPanel) {
+  background:#fff!important; border-color:#d9e5ee!important;
+}
+@media(max-width:1400px) {
+  .operatorWorkspaceGrid { grid-template-columns:200px minmax(0,1fr); gap:10px; }
+  .operatorDashboardActions { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .operatorProcessSteps { grid-template-columns:repeat(5,minmax(0,1fr)); }
+}
+@media(max-width:1100px) {
+  .operatorWorkspaceGrid { grid-template-columns:188px minmax(0,1fr); }
+  .operatorWorkspaceGrid > .workspaceToolbar { top:116px!important; }
+  .operatorProcessSteps strong { white-space:normal; }
+}
+@media(max-width:900px) {
+  .operatorWorkspaceGrid { display:flex!important; flex-direction:column; }
+  .operatorWorkspaceGrid > .workspaceToolbar {
+    width:100%; position:static!important; max-height:none;
+    overflow:visible; padding:12px!important;
+  }
+  .operatorWorkspaceGrid > :not(.workspaceToolbar) { width:100%; }
+  .operatorWorkspaceGrid .workspaceSearch {
+    display:grid!important; grid-template-columns:minmax(0,1fr) minmax(110px,.35fr) auto auto!important;
+    align-items:center!important;
+  }
+  .operatorWorkspaceGrid .workspaceSearch button,
+  .operatorWorkspaceGrid .workspaceSearch a { width:auto; }
+  .operatorWorkspaceGrid .statusTabs {
+    display:flex!important; gap:5px!important; flex-wrap:wrap; padding-top:8px!important;
+  }
+  .operatorWorkspaceGrid .orderSyncControls { flex-direction:row; flex-wrap:wrap; align-items:center; }
+  .operatorWorkspaceGrid .orderSyncControls select,
+  .operatorWorkspaceGrid .orderSyncControls button { width:auto; }
+  .operatorWorkspaceGrid .orderSyncStatus { flex-direction:row; flex-wrap:wrap; }
+}
+@media(max-width:760px) {
+  .operatorWorkspaceGrid .workspaceSearch {
+    display:flex!important; flex-direction:column!important; align-items:stretch!important;
+  }
+  .operatorWorkspaceGrid .workspaceSearch button,
+  .operatorWorkspaceGrid .workspaceSearch a { width:100%; }
+  .operatorProcessSteps { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .operatorProcessSteps a:nth-child(2n) { border-right:0; }
+  .operatorProcessSteps a:last-child { grid-column:span 2; border-top:1px solid #dce4ec; }
+  .operatorWorkspaceGrid .tablePanel { min-height:0; }
+  .operatorDashboardActions { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .operatorDashboardActions a { min-height:78px; padding:10px; gap:8px; }
+}
+@media(max-width:460px) {
+  .operatorDashboardActions { grid-template-columns:1fr; }
+  .operatorProcessSteps { grid-template-columns:1fr; }
+  .operatorProcessSteps a,.operatorProcessSteps a:nth-child(2n) { border-right:0; border-bottom:1px solid #dce4ec; }
+  .operatorProcessSteps a:last-child { grid-column:auto; border:0; }
+}

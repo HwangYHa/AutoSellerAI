@@ -23,6 +23,23 @@ export default async function OverviewPage() {
       title="오늘의 운영 현황"
       description="판매채널·공급처·주문·마진·자동화 상태를 한 화면에서 확인합니다."
     >
+      <nav className="operatorDashboardActions" aria-label="주요 업무 바로가기">
+        <Link href="/orders"><span className="operatorDashboardIcon">01</span><span><strong>주문 수집·관리</strong><small>쿠팡 · 스마트스토어 주문</small></span><span aria-hidden="true">›</span></Link>
+        <Link href="/sku-matching"><span className="operatorDashboardIcon">02</span><span><strong>공급처 SKU 매칭</strong><small>미연결 상품 · 검증 대기</small></span><span aria-hidden="true">›</span></Link>
+        <Link href="/quick-collect"><span className="operatorDashboardIcon">03</span><span><strong>퀵수집</strong><small>주문·공급정보 일괄 수집</small></span><span aria-hidden="true">›</span></Link>
+        <Link href="/operations"><span className="operatorDashboardIcon">04</span><span><strong>작업관리</strong><small>실패·진행·승인 확인</small></span><span aria-hidden="true">›</span></Link>
+      </nav>
+      <section className="operatorProcessFlow panel" aria-label="판매 운영 흐름">
+        <div className="panelHead"><div><span className="eyebrow">실무 흐름 안내</span><h2>주문부터 정산까지</h2></div>
+          <Link className="ghostButton" href="/help">사용 가이드</Link></div>
+        <div className="operatorProcessSteps">
+          <Link href="/quick-collect"><span>01</span><strong>주문 수집</strong><small>채널 API</small></Link>
+          <Link href="/sku-matching"><span>02</span><strong>상품 매칭</strong><small>공급처 검증</small></Link>
+          <Link href="/fulfillment"><span>03</span><strong>발주·배송</strong><small>승인 및 송장</small></Link>
+          <Link href="/inventory"><span>04</span><strong>재고 관리</strong><small>변경 이력</small></Link>
+          <Link href="/settlement"><span>05</span><strong>정산·수익</strong><small>추정 / 확정</small></Link>
+        </div>
+      </section>
       <section className="metricGrid">
         {metrics.map(([label, value, caption]) => (
           <article className="metricCard" key={label}>

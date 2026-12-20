@@ -5,6 +5,8 @@ import { PRODUCT_DESCRIPTION, PRODUCT_TITLE } from "@/lib/brand";
 import "./globals.css";
 import "./mobile-enhancements.css";
 import "./auto-match.css";
+import "./playauto-workbench.css";
+import "./operator-layout.css";
 import { PwaInstaller } from "@/components/pwa-installer";
 
 export const metadata: Metadata = {
@@ -15,7 +17,7 @@ export const metadata: Metadata = {
 };
 export const viewport: Viewport = {
   width: "device-width", initialScale: 1, viewportFit: "cover",
-  themeColor: "#0a0d12",
+  themeColor: "#08265a",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

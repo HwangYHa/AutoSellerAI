@@ -108,7 +108,8 @@ export function InventoryWorkspace({
       {notice ? <div className="noticeBanner">{notice}</div> : null}
       {error ? <div className="errorBanner">{error}</div> : null}
 
-      <section className="workspaceToolbar panel">
+      <div className="operatorWorkspaceGrid">
+      <section className="workspaceToolbar panel" aria-label="재고 검색·상태 필터">
         <form className="workspaceSearch" action="/inventory" method="get">
           <div className="searchField">
             <span>⌕</span>
@@ -544,6 +545,7 @@ export function InventoryWorkspace({
           </Link>
         </div>
       </section>
+      </div>
     </>
   );
 }
