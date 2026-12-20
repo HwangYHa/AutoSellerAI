@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useFormStatus } from "react-dom";
 
 import type { OrderRow, OrderSyncStatus } from "@/lib/api";
+import { MobileOrderCards } from "@/components/mobile-workspace-cards";
 import { koStatus } from "@/lib/ko-labels";
 import { bulkHoldOrders, bulkReleaseOrders, collectMarketplaceOrders, reconcileOrderMappings } from "./actions";
 
@@ -285,7 +286,9 @@ export function OrderWorkspace({
           </div>
         </div>
 
-        <div className="tableWrap">
+        <MobileOrderCards items={items} selected={selected} toggle={toggle}
+          hrefFor={(id) => buildQuery(query, { selected: id })} />
+        <div className="tableWrap mobileCardsTableFallback">
           <table>
             <thead>
               <tr>

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { PageShell } from "@/components/page-shell";
 import { commerceGet, type SettlementBoard } from "@/lib/api";
 import { koStatus } from "@/lib/ko-labels";
+import { MobileSettlementCards } from "@/components/mobile-workspace-cards";
 
 const won = new Intl.NumberFormat("ko-KR");
 const pct = (value: number) => `${(value * 100).toFixed(1)}%`;
@@ -289,7 +290,8 @@ export default async function SettlementPage({
           </div>
         </div>
 
-        <div className="tableWrap">
+        <MobileSettlementCards items={data.items} />
+        <div className="tableWrap mobileCardsTableFallback">
           <table>
             <thead>
               <tr>

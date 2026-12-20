@@ -9,7 +9,6 @@ AutoSellerAI는 현재 단일 Owner가 Windows PC 한 대에서 사용하는 구
 ```text
 127.0.0.1:3000  Commerce OS
 127.0.0.1:8001  Seller API
-127.0.0.1:8501  Streamlit
 127.0.0.1:8000  Social API
 127.0.0.1:8443  Threads local proxy
 ```
@@ -88,13 +87,16 @@ powershell -ExecutionPolicy Bypass -File scripts\deploy_personal.ps1 -SkipBackup
 
 `POSTGRES_PASSWORD`가 비어 있거나 `autoseller_local`이면 실행 중인 PostgreSQL role을 먼저 안전하게 rotate한 뒤 `.env`를 갱신합니다. 이미 사용자 지정 비밀번호가 있으면 보존합니다.
 
+## 외부 HTTPS 안전 접속
+
+Tailscale Serve로 웹 콘솔 3000 포트만 tailnet 내부 HTTPS 공유합니다. API·DB·Redis는 외부에 공개하지 않습니다. [PRIVATE_HTTPS_MOBILE.md](PRIVATE_HTTPS_MOBILE.md)를 참고하세요.
+
 ## 배포 후
 
 ```text
 Commerce OS  http://127.0.0.1:3000
 Release      http://127.0.0.1:3000/release
 Seller API   http://127.0.0.1:8001/health
-Streamlit    http://127.0.0.1:8501
 ```
 
 Strict Readiness에 Blocker가 남아 있으면 stack 자체는 실행 상태로 유지하고 스크립트가 exit code 2로 종료합니다. `/release`에서 정확한 원인과 조치 방법을 확인합니다.

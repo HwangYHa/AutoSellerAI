@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 
 import type { ProductRow } from "@/lib/api";
+import { MobileProductCards } from "@/components/mobile-workspace-cards";
 import { koStatus } from "@/lib/ko-labels";
 import { createBulkPriceProposals } from "./actions";
 
@@ -211,7 +212,9 @@ export function ProductWorkspace({
           </div>
         </div>
 
-        <div className="tableWrap">
+        <MobileProductCards items={items} selected={selected} toggle={toggle}
+          hrefFor={(id) => buildQuery(query, { selected: id })} />
+        <div className="tableWrap mobileCardsTableFallback">
           <table>
             <thead>
               <tr>

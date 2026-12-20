@@ -8,6 +8,7 @@ import { PRODUCT_NAME, PRODUCT_TAGLINE } from "@/lib/brand";
 const tabs = [
   ["⌂", "홈", "/"],
   ["주문", "주문", "/orders"],
+  ["모바일", "모바일", "/mobile"],
   ["상품", "상품", "/products"],
   ["재고", "재고", "/inventory"],
   ["자동화", "자동화", "/automation"],

@@ -18,6 +18,7 @@ type NavGroup = {
 
 const groups: NavGroup[] = [
   { icon: "⌂", label: "홈", href: "/" },
+  { icon: "▣", label: "모바일", href: "/mobile" },
   {
     icon: "🛒",
     label: "주문",
